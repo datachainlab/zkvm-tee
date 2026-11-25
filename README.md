@@ -1,21 +1,26 @@
 # zkvm-tee: execution receipts from a TEE
 
-zkvm-tee runs supported RISC Zero and SP1 programs inside AWS Nitro Enclaves and returns signed
-execution receipts. An application requires a receipt together with a zkVM proof of the same
-public statement: two-factor verification.
+zkvm-tee runs supported RISC Zero and SP1 programs inside AWS Nitro Enclaves, a trusted execution
+environment (TEE), and returns a signed receipt of each execution: a TEE receipt. An application
+requires a TEE receipt together with a zkVM proof of the same public statement. This is
+two-factor verification, a multi-proof design that requires both.
 
-A receipt binds the program's identity to its public output. Nitro attestation binds its signing
-key to an enclave image that the verifier's policy permits. The TEE path authenticates execution
-through that environment instead of generating a ZK proof.
+A TEE receipt binds the program's identity to its public output. Nitro attestation binds its
+signing key to an enclave image that the verifier's policy permits. The TEE path authenticates
+execution through that environment instead of generating a ZK proof.
 
 ## Motivation
 
-A zkVM proof is only as sound as the weakest of the layers that constrain and check it: the circuit
-of the RISC-V machine and its precompiles, the recursion circuits, the Groth16 wrapper and its
-setup, the verifiers in Rust and Solidity, and the libraries beneath them. A missing constraint or
-check in any one layer can let a prover have a false statement accepted, and normal use does not
-reveal it, because proofs of true statements still verify. RISC Zero and SP1 have each published
-advisories on such defects in released versions. For example:
+A zkVM proof lets a verifier check a program's output without re-executing the program. RISC Zero
+and SP1 are general-purpose zkVMs that prove the execution of RISC-V programs, and the soundness
+of their proofs depends on every layer of the stack: the circuit of the RISC-V machine and its
+precompiles, the recursion circuits, the Groth16 wrapper and its setup, the verifiers in Rust and
+Solidity, and the libraries beneath them. Together they make a large and complex system under
+active development, and a soundness defect in one layer, such as a missing constraint or check,
+is hard to find: proofs of true statements still verify, so ordinary tests and normal use do not
+reveal it.
+
+Both projects have disclosed and fixed vulnerabilities of this kind. For example:
 
 | Advisory | Affected part | Effect |
 | --- | --- | --- |
@@ -27,12 +32,12 @@ advisories on such defects in released versions. For example:
 
 Each was fixed in a later release, and the advisories of
 [RISC Zero](https://github.com/risc0/risc0/security/advisories) and
-[SP1](https://github.com/succinctlabs/sp1/security/advisories) list the others. Until a defect is
-found, though, a verifier that accepts a proof alone accepts the false statements that the defect
-admits. zkvm-tee gives an application a second factor that rests on other assumptions: the same
-public statement, authenticated by executing the program in an enclave. Neither factor has to be
-flawless: with both required, a false statement has to defeat the proof system and the TEE path
-together ([what the second factor adds](docs/SECURITY.md#7-what-the-second-factor-adds)).
+[SP1](https://github.com/succinctlabs/sp1/security/advisories) list the others.
+
+zkvm-tee provides defense in depth against such defects. It gives an application a second factor
+that rests on other assumptions: the same public statement, authenticated by executing the
+program in an enclave. With both required, a defect in one factor alone does not let a false
+statement through ([what the second factor adds](docs/SECURITY.md#7-what-the-second-factor-adds)).
 
 ## How it works
 
