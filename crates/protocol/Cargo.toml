@@ -1,0 +1,21 @@
+[package]
+build                  = false
+description            = "Messages and framing between a zkvm-tee host and its enclave"
+edition.workspace      = true
+name                   = "zkvm-tee-protocol"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+postcard       = { workspace = true }
+zkvm-tee-types = { workspace = true }
+serde          = { workspace = true }
+serde_bytes    = { workspace = true }
+
+[package.metadata.cargo-machete]
+# Named only in serde's `with` attributes, as a string.
+ignored = ["serde_bytes"]
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+build                  = false
+description            = "Differential test: zkvm-tee TEE claims against real RISC Zero proofs"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0-difftest"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+anyhow                 = { workspace = true }
+hex                    = { workspace = true, features = ["std"] }
+zkvm-tee-attest        = { workspace = true }
+zkvm-tee-enclave       = { workspace = true }
+zkvm-tee-nitro         = { workspace = true, features = ["sim"] }
+zkvm-tee-protocol      = { workspace = true }
+zkvm-tee-risc0         = { workspace = true, features = ["attest"] }
+zkvm-tee-risc0-core    = { workspace = true }
+zkvm-tee-risc0-exec    = { workspace = true, features = ["execute"] }
+zkvm-tee-risc0-testkit = { workspace = true }
+zkvm-tee-types         = { workspace = true, features = ["crypto"] }
+risc0-zkvm             = { workspace = true, features = ["disable-dev-mode", "prove"] }
+
+[features]
+cuda = ["risc0-zkvm/cuda"]
+
+[lints]
+workspace = true

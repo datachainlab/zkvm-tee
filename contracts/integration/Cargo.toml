@@ -1,0 +1,38 @@
+[package]
+build        = false
+description  = "The zkvm-tee contracts on a local chain, against the Rust implementation of the same rules"
+edition      = "2024"
+name         = "zkvm-tee-contracts-integration"
+publish      = false
+rust-version = "1.91.1"
+version      = "0.1.0"
+
+[workspace]
+
+[dependencies]
+alloy          = { version = "=1.8.3", features = ["node-bindings"] }
+ciborium       = { version = "=0.2.2" }
+zkvm-tee-types = { path = "../../crates/types", features = ["crypto"] }
+serde_json     = { version = "=1.0.151" }
+tokio          = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "time"] }
+
+[dev-dependencies]
+alloy-primitives    = { version = "=1.7.3", default-features = false }
+alloy-sol-types     = { version = "=1.7.3", default-features = false }
+anyhow              = { version = "=1.0.104" }
+clap                = { version = "=4.6.7" }
+hex                 = { version = "=0.4.3" }
+k256                = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
+zkvm-tee-attest     = { path = "../../crates/attest" }
+zkvm-tee-cli        = { path = "../../cli" }
+zkvm-tee-nitro      = { path = "../../crates/nitro", features = ["sim"] }
+zkvm-tee-p384-hints = { path = "../../crates/p384-hints" }
+zkvm-tee-risc0      = { path = "../../risc0/crates/risc0", features = ["attest"] }
+zkvm-tee-sp1        = { path = "../../sp1/crates/sp1", features = ["attest"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all      = "warn"
+pedantic = "warn"

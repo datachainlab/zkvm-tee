@@ -1,0 +1,24 @@
+[package]
+build                  = false
+description            = "zkvm-tee worker: each execution in a new, confined process, for any zkVM"
+edition.workspace      = true
+name                   = "zkvm-tee-worker"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-protocol = { workspace = true }
+serde             = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc        = { workspace = true, optional = true }
+rustix      = { workspace = true, optional = true }
+seccompiler = { workspace = true, optional = true }
+
+[features]
+default = []
+runtime = ["dep:libc", "dep:rustix", "dep:seccompiler"]
+
+[lints]
+workspace = true

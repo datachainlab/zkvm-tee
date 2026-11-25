@@ -1,0 +1,18 @@
+[package]
+build                  = false
+description            = "Confined execution worker for the zkvm-tee enclave"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0-worker-bin"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[[bin]]
+name = "zkvm-tee-risc0-worker"
+path = "src/main.rs"
+
+[dependencies]
+zkvm-tee-risc0-exec = { workspace = true, features = ["worker"] }
+
+[lints]
+workspace = true

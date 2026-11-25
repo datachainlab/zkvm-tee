@@ -1,0 +1,32 @@
+# Build the coordinator and the worker in separate Cargo invocations, so that their features are
+# not unified.
+[workspace]
+members  = ["coordinator", "worker"]
+resolver = "3"
+
+[workspace.package]
+edition      = "2024"
+publish      = false
+rust-version = "1.91.1"
+version      = "0.1.0"
+
+# Dependencies shared with the root workspace use the same versions, revisions and paths.
+[workspace.dependencies]
+zkvm-tee-coordinator = { path = "../../crates/coordinator" }
+zkvm-tee-sp1-core    = { path = "../crates/core" }
+zkvm-tee-sp1-exec    = { path = "../crates/exec" }
+
+anyhow = { version = "=1.0.104" }
+
+# The tests run the debug worker, and SP1's executor is too slow unoptimized.
+[profile.dev.package."*"]
+debug-assertions = false
+opt-level        = 3
+overflow-checks  = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all      = "warn"
+pedantic = "warn"

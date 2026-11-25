@@ -1,0 +1,19 @@
+[package]
+build                  = false
+description            = "Inputs and expected journals of the zkvm-tee test Guests (tests and tools only)"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0-testkit"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+anyhow         = { workspace = true }
+hex            = { workspace = true, features = ["std"] }
+zkvm-tee-risc0 = { workspace = true }
+zkvm-tee-types = { workspace = true, features = ["crypto"] }
+serde_json     = { workspace = true }
+sha2           = { workspace = true }
+
+[lints]
+workspace = true

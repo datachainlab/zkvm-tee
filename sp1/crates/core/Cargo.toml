@@ -1,0 +1,34 @@
+[package]
+build                  = false
+description            = "SP1's engine without SP1's crates: execution reports, request checks, DAG and peer resolution, the budget and the claim checks"
+edition.workspace      = true
+name                   = "zkvm-tee-sp1-core"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-sp1 = { workspace = true }
+serde        = { workspace = true }
+serde_bytes  = { workspace = true }
+
+hex                   = { workspace = true, optional = true }
+sha2                  = { workspace = true, optional = true }
+zkvm-tee-exec-commons = { workspace = true, optional = true, features = ["validation"] }
+zkvm-tee-protocol     = { workspace = true, optional = true }
+zkvm-tee-types        = { workspace = true, optional = true }
+
+[features]
+default = []
+# Needs the claim digest, which the worker must not have.
+engine = [
+  "dep:hex",
+  "dep:sha2",
+  "dep:zkvm-tee-exec-commons",
+  "dep:zkvm-tee-protocol",
+  "dep:zkvm-tee-types",
+  "zkvm-tee-sp1/claim",
+]
+
+[lints]
+workspace = true

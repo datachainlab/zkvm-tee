@@ -1,0 +1,221 @@
+//! Linux confinement of a worker: resource limits and seccomp filters. Nitro enclaves and TDX
+//! or SEV-SNP guests all run Linux.
+use crate::Confinement;
+use std::io;
+
+/// Confine the calling process for good. A worker calls this before it reads its job, while it
+/// has a single thread, so later threads inherit the filters.
+///
+/// - Limits: `confinement`'s CPU time and data size, if it has one; no file growth, no core
+///   dump, no file descriptor beyond stdin, stdout and stderr.
+/// - Seccomp kills the process on any system call but the few the executor makes once confined:
+///   no file, socket, process, signal to another process or executable memory. The executor
+///   needs threads (a segment thread per execution), so `clone` is allowed for threads only.
+/// # Errors
+/// A limit or a filter could not be set; the worker must not go on.
+#[cfg(target_os = "linux")]
+pub fn confine(confinement: Confinement) -> io::Result<()> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, TargetArch};
+
+    let data = confinement.data_bytes.map(|bytes| (Resource::Data, bytes));
+    for (resource, limit) in [
+        (Resource::Cpu, confinement.cpu_seconds),
+        (Resource::Fsize, 0),
+        (Resource::Core, 0),
+        (Resource::Nofile, 3),
+    ]
+    .into_iter()
+    .chain(data)
+    {
+        setrlimit(
+            resource,
+            Rlimit {
+                current: Some(limit),
+                maximum: Some(limit),
+            },
+        )?;
+    }
+    let arch = TargetArch::try_from(std::env::consts::ARCH).map_err(io::Error::other)?;
+    // `clone3` passes its flags behind a pointer, which a filter cannot read. It fails with
+    // ENOSYS instead, and glibc falls back to `clone`, whose flags the allowlist checks. The
+    // allowlist itself lets `clone3` through: the stricter result of the two filters applies.
+    let no_clone3 = SeccompFilter::new(
+        [(libc::SYS_clone3, Vec::new())].into(),
+        SeccompAction::Allow,
+        SeccompAction::Errno(libc::ENOSYS.unsigned_abs()),
+        arch,
+    );
+    let allowlist = SeccompFilter::new(
+        rules()?,
+        SeccompAction::KillProcess,
+        SeccompAction::Allow,
+        arch,
+    );
+    for filter in [no_clone3, allowlist] {
+        let filter: BpfProgram = filter
+            .and_then(TryInto::try_into)
+            .map_err(io::Error::other)?;
+        seccompiler::apply_filter(&filter).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// The system calls a confined worker makes, found by tracing it on the test Guests and on an
+/// application's Guests: reading the job, allocating, the executor's segment thread, writing the
+/// outcome and exiting. Mappings never become executable, `clone` only makes threads, and
+/// `tgkill` only reaches this process, so that `abort` (on an allocation failure) ends it with
+/// `SIGABRT`.
+#[cfg(target_os = "linux")]
+fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::SeccompRule>>> {
+    use seccompiler::{SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompRule};
+
+    let rule = |arg, op, value| {
+        SeccompCondition::new(arg, SeccompCmpArgLen::Dword, op, value)
+            .and_then(|condition| SeccompRule::new(vec![condition]))
+            .map_err(io::Error::other)
+    };
+    let flags = |arg, mask: libc::c_int, value: libc::c_int| {
+        rule(
+            arg,
+            SeccompCmpOp::MaskedEq(mask.unsigned_abs().into()),
+            value.unsigned_abs().into(),
+        )
+    };
+    // `prot` is the third argument of both `mmap` and `mprotect`.
+    let not_executable = flags(2, libc::PROT_EXEC, 0)?;
+    let thread = flags(0, libc::CLONE_THREAD, libc::CLONE_THREAD)?;
+    let this_process = rule(0, SeccompCmpOp::Eq, std::process::id().into())?;
+    let mut rules: std::collections::BTreeMap<_, _> = [
+        libc::SYS_read,
+        libc::SYS_write,
+        libc::SYS_brk,
+        libc::SYS_munmap,
+        libc::SYS_mremap,
+        libc::SYS_madvise,
+        libc::SYS_futex,
+        libc::SYS_getrandom,
+        libc::SYS_clone3,
+        libc::SYS_rseq,
+        libc::SYS_set_robust_list,
+        libc::SYS_getpid,
+        libc::SYS_gettid,
+        libc::SYS_sched_getaffinity,
+        libc::SYS_sigaltstack,
+        libc::SYS_rt_sigaction,
+        libc::SYS_rt_sigprocmask,
+        libc::SYS_rt_sigreturn,
+        libc::SYS_exit,
+        libc::SYS_exit_group,
+    ]
+    .into_iter()
+    .map(|call| (call, Vec::new()))
+    .collect();
+    rules.insert(libc::SYS_mmap, vec![not_executable.clone()]);
+    rules.insert(libc::SYS_mprotect, vec![not_executable]);
+    rules.insert(libc::SYS_clone, vec![thread]);
+    rules.insert(libc::SYS_tgkill, vec![this_process]);
+    Ok(rules)
+}
+
+/// # Errors
+/// Always: confinement needs Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn confine(_: Confinement) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "worker confinement needs Linux",
+    ))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{
+        os::unix::process::ExitStatusExt,
+        process::{Command, Stdio},
+        thread,
+    };
+
+    const CALL: &str = "ZKVM_TEE_CONFINED_CALL";
+
+    /// Confines this test process, makes one call and exits before the test harness goes on.
+    /// Runs only as the child of the tests below.
+    #[test]
+    fn confined_call() {
+        let Some(call) = std::env::var_os(CALL) else {
+            return;
+        };
+        let call = call.to_str().unwrap();
+        // Before the filter, which refuses `getppid` too: the call it stops must be the one tested.
+        let parent = i32::try_from(std::os::unix::process::parent_id()).unwrap();
+        confine(Confinement {
+            cpu_seconds: 30,
+            data_bytes: (call == "limited").then_some(64 << 20),
+        })
+        .unwrap();
+        let allocate = |bytes: usize| {
+            let bytes = std::hint::black_box(bytes);
+            std::hint::black_box(Vec::<u8>::with_capacity(bytes)).capacity() >= bytes
+        };
+        let made = match call {
+            "thread" => thread::scope(|scope| scope.spawn(|| true).join().unwrap()),
+            "open" => std::fs::File::open("/etc/hostname").is_ok(),
+            "socket" => std::net::TcpListener::bind("127.0.0.1:0").is_ok(),
+            "process" => Command::new("/bin/true").status().is_ok(),
+            // More than any address space holds: the mapping fails, and Rust aborts.
+            "huge" => allocate(1 << 50),
+            // 128 MiB, beyond a data limit of 64 MiB, or with no data limit.
+            "limited" | "unlimited" => allocate(128 << 20),
+            // Signal 0 only tests whether the parent exists.
+            "signal" => {
+                rustix::process::test_kill_process(rustix::process::Pid::from_raw(parent).unwrap())
+                    .is_ok()
+            }
+            other => panic!("unknown call {other}"),
+        };
+        std::process::exit(i32::from(!made));
+    }
+
+    /// With no environment, as `Worker` starts a worker: with `RUST_BACKTRACE`, as CI sets it, an
+    /// allocation failure would print a backtrace, whose symbols need files the filter refuses.
+    fn confined(call: &str) -> std::process::ExitStatus {
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "confine::tests::confined_call",
+                "--test-threads=1",
+            ])
+            .env_clear()
+            .env(CALL, call)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+    }
+
+    #[test]
+    fn threads_are_allowed() {
+        assert!(confined("thread").success());
+    }
+
+    /// A refused allocation ends the process with `SIGABRT`, not with a seccomp kill (`SIGSYS`):
+    /// the failed mapping, the message and `abort` are allowed.
+    #[test]
+    fn an_allocation_failure_aborts() {
+        assert_eq!(confined("huge").signal(), Some(libc::SIGABRT));
+    }
+
+    #[test]
+    fn a_data_limit_is_set_only_when_given() {
+        assert_eq!(confined("limited").signal(), Some(libc::SIGABRT));
+        assert!(confined("unlimited").success());
+    }
+
+    #[test]
+    fn forbidden_calls_kill_the_process() {
+        for call in ["open", "socket", "process", "signal"] {
+            assert_eq!(confined(call).signal(), Some(libc::SIGSYS), "{call}");
+        }
+    }
+}

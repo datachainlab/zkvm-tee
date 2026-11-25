@@ -1,0 +1,20 @@
+[package]
+build                  = false
+description            = "zkvm-tee host: enclave client and KMS relay, for any zkVM"
+edition.workspace      = true
+name                   = "zkvm-tee-host"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-kms      = { workspace = true, features = ["signer"] }
+zkvm-tee-protocol = { workspace = true }
+zkvm-tee-types    = { workspace = true }
+serde_json        = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vsock = { workspace = true }
+
+[lints]
+workspace = true

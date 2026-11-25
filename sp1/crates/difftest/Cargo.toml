@@ -1,0 +1,60 @@
+[package]
+build                  = false
+description            = "Differential test: zkvm-tee TEE claims against real SP1 proofs"
+edition.workspace      = true
+name                   = "zkvm-tee-sp1-difftest"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+anyhow               = { workspace = true }
+bincode              = { workspace = true }
+hex                  = { workspace = true, features = ["std"] }
+zkvm-tee-attest      = { workspace = true }
+zkvm-tee-enclave     = { workspace = true }
+zkvm-tee-nitro       = { workspace = true, features = ["sim"] }
+zkvm-tee-protocol    = { workspace = true }
+zkvm-tee-sp1         = { workspace = true, features = ["attest"] }
+zkvm-tee-sp1-core    = { workspace = true, features = ["engine"] }
+zkvm-tee-sp1-exec    = { workspace = true, features = ["engine", "execute"] }
+zkvm-tee-sp1-testkit = { workspace = true }
+zkvm-tee-types       = { workspace = true, features = ["crypto"] }
+serde                = { workspace = true, features = ["std"] }
+serde_bytes          = { workspace = true }
+serde_json           = { workspace = true }
+sha2                 = { workspace = true }
+# Its build script detects the portable executor only through this feature.
+sp1-core-executor-runner = { workspace = true, features = ["portable"] }
+sp1-sdk                  = { workspace = true, features = ["cuda"] }
+sp1-verifier             = { workspace = true }
+tokio                    = { workspace = true, features = ["rt-multi-thread"] }
+
+slop-algebra            = { workspace = true, optional = true }
+slop-bn254              = { workspace = true, optional = true }
+sp1-hypercube           = { workspace = true, optional = true }
+sp1-primitives          = { workspace = true, optional = true }
+sp1-prover              = { workspace = true, optional = true }
+sp1-recursion-circuit   = { workspace = true, optional = true }
+sp1-recursion-executor  = { workspace = true, optional = true }
+sp1-recursion-gnark-ffi = { workspace = true, optional = true }
+
+[features]
+groth16 = [
+  "dep:slop-algebra",
+  "dep:slop-bn254",
+  "dep:sp1-hypercube",
+  "dep:sp1-primitives",
+  "dep:sp1-prover",
+  "dep:sp1-recursion-circuit",
+  "dep:sp1-recursion-executor",
+  "dep:sp1-recursion-gnark-ffi",
+  "sp1-sdk/native-gnark",
+]
+
+[package.metadata.cargo-machete]
+# Taken for its feature alone.
+ignored = ["sp1-core-executor-runner"]
+
+[lints]
+workspace = true

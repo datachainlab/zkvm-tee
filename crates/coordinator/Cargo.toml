@@ -1,0 +1,33 @@
+[package]
+build             = false
+description       = "The coordinator process of a zkvm-tee enclave for any zkVM: Nitro, and the development simulator"
+edition.workspace = true
+name              = "zkvm-tee-coordinator"
+publish.workspace = true
+# The NSM API's minimum: the coordinator always takes it.
+rust-version      = "1.92"
+version.workspace = true
+
+[features]
+default = []
+# Never in an enclave image.
+sim = ["zkvm-tee-nitro/sim"]
+
+[dependencies]
+anyhow            = { workspace = true }
+hex               = { workspace = true }
+zkvm-tee-attest   = { workspace = true }
+zkvm-tee-enclave  = { workspace = true }
+zkvm-tee-kms      = { workspace = true, features = ["enclave"] }
+zkvm-tee-nitro    = { workspace = true, features = ["nsm"] }
+zkvm-tee-protocol = { workspace = true }
+zkvm-tee-types    = { workspace = true }
+zkvm-tee-worker   = { workspace = true }
+rustix            = { workspace = true, features = ["net", "process"] }
+vsock             = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
+
+[lints]
+workspace = true

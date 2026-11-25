@@ -1,0 +1,22 @@
+[package]
+build             = false
+description       = "zkvm-tee Nitro enclave, with an optional development simulator"
+edition.workspace = true
+name              = "zkvm-tee-risc0-nitro-enclave"
+publish.workspace = true
+# The NSM API's minimum: the coordinator always takes it.
+rust-version      = "1.92"
+version.workspace = true
+
+[features]
+default = []
+sim     = ["zkvm-tee-coordinator/sim", "zkvm-tee-risc0-exec/execute"]
+
+[dependencies]
+anyhow               = { workspace = true }
+zkvm-tee-coordinator = { workspace = true }
+zkvm-tee-risc0-core  = { workspace = true }
+zkvm-tee-risc0-exec  = { workspace = true }
+
+[lints]
+workspace = true

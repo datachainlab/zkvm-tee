@@ -1,0 +1,16 @@
+[package]
+build                  = false
+description            = "zkvm-tee platform abstraction, admission policy, simulation platform and verifier models"
+edition.workspace      = true
+name                   = "zkvm-tee-attest"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+getrandom      = { workspace = true }
+k256           = { workspace = true }
+zkvm-tee-types = { workspace = true, features = ["crypto"] }
+
+[lints]
+workspace = true

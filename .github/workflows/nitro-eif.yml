@@ -1,0 +1,72 @@
+# Rebuilds each zkVM's Nitro enclave image and checks that its PCRs equal the committed
+# nitro/ZKVM/pcrs.json.
+name: Nitro EIF
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "risc0/Cargo.toml"
+      - "risc0/crates/**"
+      - "risc0/enclave/**"
+      - "sp1/Cargo.toml"
+      - "sp1/crates/**"
+      - "sp1/enclave/**"
+      - "crates/**"
+      - "nitro/**"
+      - "!nitro/README.md"
+      - ".github/workflows/nitro-eif.yml"
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "risc0/Cargo.toml"
+      - "risc0/crates/**"
+      - "risc0/enclave/**"
+      - "sp1/Cargo.toml"
+      - "sp1/crates/**"
+      - "sp1/enclave/**"
+      - "crates/**"
+      - "nitro/**"
+      - "!nitro/README.md"
+      - ".github/workflows/nitro-eif.yml"
+  workflow_dispatch:
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+jobs:
+  eif:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        zkvm: [risc0, sp1]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # `cargo vendor` runs with the toolchain that rust-toolchain.toml names.
+      - name: Install the toolchain
+        run: rustup toolchain install
+
+      # Without the containerd image store, Docker's default builder cannot write the image
+      # tarball that `make image` needs. Build with BuildKit in a container (nitro/README.md).
+      - name: Create a BuildKit builder
+        run: docker buildx create --name zkvm-tee --driver docker-container --driver-opt image=moby/buildkit:v0.25.2@sha256:0f63d66f8d2de0bd16438284831a3e9ee6ca7cd57b6eb3ed6e38a7a456590fa7
+
+      - name: Build the EIF
+        run: make -C nitro eif ZKVM=${{ matrix.zkvm }} BUILD_FLAGS="--builder zkvm-tee"
+
+      # The build writes the file anew, and `git diff` passes over a file that is not tracked: the
+      # PCRs must be committed to be compared.
+      - name: Check the committed PCRs
+        run: |
+          git ls-files --error-unmatch -- nitro/${{ matrix.zkvm }}/pcrs.json
+          git diff --exit-code -- nitro/${{ matrix.zkvm }}/pcrs.json
