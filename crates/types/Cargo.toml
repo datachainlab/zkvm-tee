@@ -1,0 +1,28 @@
+[package]
+build                  = false
+description            = "zkvm-tee claim digests, document bindings, TEE receipts and evidence types"
+edition.workspace      = true
+name                   = "zkvm-tee-types"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+k256        = { workspace = true, optional = true }
+serde       = { workspace = true }
+serde_bytes = { workspace = true }
+tiny-keccak = { workspace = true, optional = true }
+
+[features]
+default = []
+crypto  = ["dep:k256", "dep:tiny-keccak"]
+
+[dev-dependencies]
+postcard = { workspace = true }
+
+[package.metadata.cargo-machete]
+# Named only in serde's `with` attributes, as a string.
+ignored = ["serde_bytes"]
+
+[lints]
+workspace = true

@@ -1,0 +1,40 @@
+[package]
+build                  = false
+description            = "zkvm-tee on AWS Nitro Enclaves: attestation documents and the NSM platform"
+edition.workspace      = true
+name                   = "zkvm-tee-nitro"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+ciborium       = { workspace = true }
+p384           = { workspace = true }
+zkvm-tee-types = { workspace = true }
+sha2           = { workspace = true }
+x509-cert      = { workspace = true }
+
+zkvm-tee-attest = { workspace = true, optional = true }
+
+aws-nitro-enclaves-nsm-api = { workspace = true, optional = true }
+serde_bytes                = { workspace = true, optional = true }
+
+[dev-dependencies]
+hex  = { workspace = true, features = ["std"] }
+k256 = { workspace = true }
+
+[[test]]
+name              = "simulation"
+required-features = ["sim"]
+
+[features]
+default = ["std"]
+# Without it, the document verifier is `no_std`, for zkVM Guests.
+std = ["dep:zkvm-tee-attest"]
+# Needs Rust 1.92, the NSM API's minimum.
+nsm = ["std", "dep:aws-nitro-enclaves-nsm-api", "dep:serde_bytes"]
+# Never in the Nitro enclave: the simulation root's key is public.
+sim = ["std"]
+
+[lints]
+workspace = true

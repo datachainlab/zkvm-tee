@@ -1,0 +1,17 @@
+[package]
+build                  = false
+description            = "Inputs and expected public values of SP1's test Guests, for tests and the differential tool"
+edition.workspace      = true
+name                   = "zkvm-tee-sp1-testkit"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+bincode      = { workspace = true }
+zkvm-tee-sp1 = { workspace = true }
+serde_json   = { workspace = true }
+sha2         = { workspace = true }
+
+[lints]
+workspace = true

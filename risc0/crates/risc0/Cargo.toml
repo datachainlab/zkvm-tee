@@ -1,0 +1,40 @@
+[package]
+build                  = false
+description            = "zkvm-tee for RISC Zero: the claim a receipt signs, the Attest messages and the receipt checks"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-protocol = { workspace = true }
+zkvm-tee-types    = { workspace = true }
+serde             = { workspace = true }
+serde_bytes       = { workspace = true }
+sha2              = { workspace = true }
+
+zkvm-tee-attest = { workspace = true, optional = true }
+
+[dev-dependencies]
+hex            = { workspace = true, features = ["std"] }
+k256           = { workspace = true }
+postcard       = { workspace = true }
+zkvm-tee-nitro = { workspace = true }
+serde_json     = { workspace = true }
+
+[[test]]
+name              = "claims"
+required-features = ["attest"]
+
+[features]
+default = []
+# Needs the receipt cryptography, which the worker must not have.
+attest = ["dep:zkvm-tee-attest"]
+
+[package.metadata.cargo-machete]
+# Named only in serde's `with` attributes, as a string.
+ignored = ["serde_bytes"]
+
+[lints]
+workspace = true

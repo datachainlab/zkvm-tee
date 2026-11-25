@@ -1,0 +1,24 @@
+[package]
+build                  = false
+description            = "Shared structural validation, program caching and ELF preflight for zkvm-tee engines"
+edition.workspace      = true
+name                   = "zkvm-tee-exec-commons"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+elf               = { workspace = true, optional = true }
+zkvm-tee-protocol = { workspace = true, optional = true }
+sha2              = { workspace = true, optional = true }
+
+[dev-dependencies]
+zkvm-tee-types = { workspace = true }
+
+[features]
+default    = []
+elf        = ["dep:elf"]
+validation = ["dep:zkvm-tee-protocol", "dep:sha2"]
+
+[lints]
+workspace = true

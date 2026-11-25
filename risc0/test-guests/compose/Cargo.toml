@@ -1,0 +1,16 @@
+[package]
+build        = false
+name         = "zkvm-tee-risc0-test-compose"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.91.1"
+publish      = false
+
+[dependencies]
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std", "unstable"] }
+
+[lints.rust]
+unsafe_code = "warn"
+[lints.clippy]
+all      = "warn"
+pedantic = "warn"

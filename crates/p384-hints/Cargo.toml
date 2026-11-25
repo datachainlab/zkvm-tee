@@ -1,0 +1,19 @@
+[package]
+build                  = false
+description            = "The P-384 inverse hints of base/nitro-validator's hinted ECDSA verifier"
+edition.workspace      = true
+name                   = "zkvm-tee-p384-hints"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+p384 = { workspace = true, features = ["arithmetic"] }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+ciborium = { workspace = true }
+hex      = { workspace = true }
+
+[lints]
+workspace = true

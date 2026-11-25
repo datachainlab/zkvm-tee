@@ -1,0 +1,16 @@
+[package]
+build                  = false
+description            = "Support that both zkVMs' tests and test Guest builders share: the simulator tests' process and TCP setup, the list and SHA-256 of a Guest build's inputs, and the choice of Guests by name"
+edition.workspace      = true
+name                   = "zkvm-tee-test-support"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+anyhow     = { workspace = true }
+serde_json = { workspace = true }
+sha2       = { workspace = true }
+
+[lints]
+workspace = true

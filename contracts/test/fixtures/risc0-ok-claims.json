@@ -1,0 +1,35 @@
+{
+  "source": "RISC Zero ReceiptClaim::ok(imageId, journal): its digest, from the image ID and journalDigest = sha256(journal)",
+  "vectors": {
+    "emptyJournalZeroImage": {
+      "imageId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "journal": "0x",
+      "journalDigest": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "claimDigest": "0x8fdb943ec8e96e3168ef10964340b8d4c57af48b47061e3606372534987b2ee6"
+    },
+    "emptyJournal": {
+      "imageId": "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "journal": "0x",
+      "journalDigest": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "claimDigest": "0xd73923da181a21d8822002ac7c5ee51e0ba58dad860b78a67043f986144a010a"
+    },
+    "shortJournal": {
+      "imageId": "0x0707070707070707070707070707070707070707070707070707070707070707",
+      "journal": "0x6578616374206a6f75726e616c206279746573",
+      "journalDigest": "0xf693f7ca459873d7e5fe2692d26f265a82312c2d2bbc7140eb71c224c2a720eb",
+      "claimDigest": "0x4b185fccb7f2ed2e37e947cd186f0e071a59b92c23db3b8230074c35524fae68"
+    },
+    "blockJournal": {
+      "imageId": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "journal": "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "journalDigest": "0xfdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108",
+      "claimDigest": "0x7791022e97b4b007275d6a1decde864c5377a6c0a0fec28eeb4ef68cb7cc6c6c"
+    },
+    "nestedProof": {
+      "imageId": "0xaccc00c28082b9864ac64e798828fec85eb8a51ee8b4f1d1ba9e7c8da6d82169",
+      "journal": "0x00020185ec702fea3cc04de4dd7aa28337ed62d85422d7b337c672215d9b0de19c21007460c162568100be5d9280abba32037a5a394252ed53c1ca7f821569c4742daccc00c28082b9864ac64e798828fec85eb8a51ee8b4f1d1ba9e7c8da6d821698f494ddd8f159052c58c37452ad055001958be3f80d424f36325320bcdcab7f0",
+      "journalDigest": "0x1ed641e3df68640a8d1c72d7908dbd4b056ed8a6d2c00fefe1c0ef02996ff89f",
+      "claimDigest": "0x30ba6c06e5e95789148f67e141a011e1069861c9cc418b58000de85e7955929a"
+    }
+  }
+}

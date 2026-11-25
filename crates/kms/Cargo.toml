@@ -1,0 +1,48 @@
+[package]
+build                  = false
+description            = "AWS KMS sealing of zkvm-tee enclave keys: the key policy, request signing and the enclave's client"
+edition.workspace      = true
+name                   = "zkvm-tee-kms"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+hex        = { workspace = true }
+serde      = { workspace = true, features = ["std"] }
+serde_json = { workspace = true }
+sha2       = { workspace = true }
+
+hmac = { workspace = true, optional = true }
+
+aes             = { workspace = true, optional = true }
+base64          = { workspace = true, optional = true }
+cbc             = { workspace = true, optional = true }
+k256            = { workspace = true, optional = true }
+zkvm-tee-attest = { workspace = true, optional = true }
+zkvm-tee-types  = { workspace = true, optional = true, features = ["crypto"] }
+os-rng          = { workspace = true, optional = true }
+ring            = { workspace = true, optional = true }
+rsa             = { workspace = true, optional = true }
+rustls          = { workspace = true, optional = true }
+
+[dev-dependencies]
+webpki-roots = { workspace = true }
+
+[features]
+enclave = [
+  "dep:aes",
+  "dep:base64",
+  "dep:cbc",
+  "dep:k256",
+  "dep:zkvm-tee-attest",
+  "dep:zkvm-tee-types",
+  "dep:os-rng",
+  "dep:ring",
+  "dep:rsa",
+  "dep:rustls",
+]
+signer = ["dep:hmac"]
+
+[lints]
+workspace = true

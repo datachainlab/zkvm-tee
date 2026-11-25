@@ -1,0 +1,22 @@
+[package]
+build        = false
+name         = "zkvm-tee-sp1-test-guest-builder"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.91.1"
+publish      = false
+
+[workspace]
+
+[dependencies]
+anyhow                = { version = "=1.0.104" }
+serde_json            = { version = "=1.0.151" }
+sp1-build             = { version = "=6.10.0" }
+zkvm-tee-test-support = { path = "../../../crates/test-support" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all      = "warn"
+pedantic = "warn"

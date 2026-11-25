@@ -1,0 +1,22 @@
+[package]
+build                  = false
+description            = "zkvm-tee enclave runtime: boot, request handling and frame server, for any zkVM"
+edition.workspace      = true
+name                   = "zkvm-tee-enclave"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+k256              = { workspace = true }
+zkvm-tee-attest   = { workspace = true }
+zkvm-tee-protocol = { workspace = true }
+zkvm-tee-types    = { workspace = true, features = ["crypto"] }
+
+[dev-dependencies]
+zkvm-tee-host  = { workspace = true }
+zkvm-tee-nitro = { workspace = true, features = ["sim"] }
+serde          = { workspace = true }
+
+[lints]
+workspace = true

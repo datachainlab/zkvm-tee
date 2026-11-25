@@ -1,0 +1,62 @@
+[package]
+build                  = false
+description            = "RISC Zero's adapter for zkvm-tee-risc0-core: programs, the executor and the worker's job"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0-exec"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+anyhow                = { workspace = true, optional = true }
+zkvm-tee-exec-commons = { workspace = true, features = ["elf"] }
+zkvm-tee-risc0-core   = { workspace = true }
+zkvm-tee-types        = { workspace = true }
+zkvm-tee-worker       = { workspace = true }
+risc0-binfmt          = { workspace = true, features = ["std"] }
+risc0-zkos-v1compat   = { workspace = true }
+risc0-zkvm            = { workspace = true }
+serde                 = { workspace = true }
+serde_bytes           = { workspace = true }
+
+[dev-dependencies]
+zkvm-tee-attest        = { workspace = true }
+zkvm-tee-enclave       = { workspace = true }
+zkvm-tee-host          = { workspace = true }
+zkvm-tee-nitro         = { workspace = true, features = ["sim"] }
+zkvm-tee-protocol      = { workspace = true }
+zkvm-tee-risc0         = { workspace = true, features = ["attest"] }
+zkvm-tee-risc0-testkit = { workspace = true }
+zkvm-tee-test-support  = { workspace = true }
+hex                    = { workspace = true, features = ["std"] }
+postcard               = { workspace = true }
+serde_json             = { workspace = true }
+
+# The tests' paths are explicit, so that Cargo loads this manifest where the tests are absent:
+# the EIF build's context has none.
+[[test]]
+name              = "engine"
+path              = "tests/engine.rs"
+required-features = ["execute"]
+
+[[test]]
+name              = "worker"
+path              = "tests/worker.rs"
+required-features = ["execute"]
+
+[[test]]
+name              = "composition"
+path              = "tests/composition.rs"
+required-features = ["execute"]
+
+[features]
+default = []
+execute = ["dep:anyhow", "risc0-zkvm/execute"]
+worker  = ["execute", "zkvm-tee-worker/runtime"]
+
+[package.metadata.cargo-machete]
+# Named only in serde's `with` attributes, as a string.
+ignored = ["serde_bytes"]
+
+[lints]
+workspace = true

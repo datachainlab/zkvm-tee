@@ -1,0 +1,40 @@
+[package]
+build                  = false
+description            = "zkvm-tee for SP1: the claim a receipt signs, the Attest messages and the receipt checks"
+edition.workspace      = true
+name                   = "zkvm-tee-sp1"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-protocol = { workspace = true }
+zkvm-tee-types    = { workspace = true }
+serde             = { workspace = true }
+serde_bytes       = { workspace = true }
+sha2              = { workspace = true }
+
+zkvm-tee-attest = { workspace = true, optional = true }
+
+[dev-dependencies]
+hex            = { workspace = true, features = ["std"] }
+k256           = { workspace = true }
+postcard       = { workspace = true }
+zkvm-tee-nitro = { workspace = true, features = ["sim"] }
+
+[[test]]
+name              = "claims"
+required-features = ["attest"]
+
+[[test]]
+name              = "onchain"
+required-features = ["attest"]
+
+[features]
+default = []
+# The worker must not have the receipt cryptography.
+claim  = ["zkvm-tee-types/crypto"]
+attest = ["claim", "dep:zkvm-tee-attest"]
+
+[lints]
+workspace = true

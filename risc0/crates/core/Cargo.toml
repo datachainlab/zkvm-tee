@@ -1,0 +1,18 @@
+[package]
+build                  = false
+description            = "RISC Zero's engine without RISC Zero's crates: request checks, DAG and peer resolution, budgets and the claim checks"
+edition.workspace      = true
+name                   = "zkvm-tee-risc0-core"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-exec-commons = { workspace = true, features = ["validation"] }
+zkvm-tee-protocol     = { workspace = true }
+zkvm-tee-risc0        = { workspace = true }
+zkvm-tee-types        = { workspace = true }
+serde                 = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,53 @@
+[workspace]
+members = [
+  "crates/core",
+  "crates/difftest",
+  "crates/exec",
+  "crates/risc0",
+  "crates/testkit",
+]
+exclude = ["enclave", "test-guests"]
+resolver = "3"
+
+[workspace.package]
+edition      = "2024"
+publish      = false
+rust-version = "1.91.1"
+version      = "0.1.0"
+
+# Dependencies shared with the root workspace use the same versions, revisions and paths.
+[workspace.dependencies]
+zkvm-tee-attest        = { path = "../crates/attest" }
+zkvm-tee-enclave       = { path = "../crates/enclave" }
+zkvm-tee-exec-commons  = { path = "../crates/exec-commons" }
+zkvm-tee-host          = { path = "../crates/host" }
+zkvm-tee-nitro         = { path = "../crates/nitro" }
+zkvm-tee-protocol      = { path = "../crates/protocol" }
+zkvm-tee-risc0         = { path = "crates/risc0" }
+zkvm-tee-risc0-core    = { path = "crates/core" }
+zkvm-tee-risc0-exec    = { path = "crates/exec" }
+zkvm-tee-risc0-testkit = { path = "crates/testkit" }
+zkvm-tee-test-support  = { path = "../crates/test-support" }
+zkvm-tee-types         = { path = "../crates/types" }
+zkvm-tee-worker        = { path = "../crates/worker" }
+
+# Every risc0 crate comes from this one revision of the fork.
+risc0-binfmt        = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=3.0.6", default-features = false }
+risc0-zkos-v1compat = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=2.2.3" }
+risc0-zkvm          = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=3.1.0", default-features = false }
+
+anyhow      = { version = "=1.0.104" }
+hex         = { version = "=0.4.3", default-features = false, features = ["alloc"] }
+k256        = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
+postcard    = { version = "=1.1.3", default-features = false, features = ["alloc"] }
+serde       = { version = "=1.0.229", default-features = false, features = ["alloc", "derive"] }
+serde_bytes = { version = "=0.11.19", default-features = false, features = ["alloc"] }
+serde_json  = { version = "=1.0.151" }
+sha2        = { version = "=0.10.9", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all      = "warn"
+pedantic = "warn"
