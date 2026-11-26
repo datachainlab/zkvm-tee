@@ -80,14 +80,6 @@ fn a_real_document_verifies_at_its_issue_time() {
 }
 
 #[test]
-fn zkvm_tee_needs_report_data_in_user_data() {
-    assert!(matches!(
-        zkvm_tee_nitro::evidence(TEELS),
-        Err(DocumentError::Format(error)) if error.contains("user_data")
-    ));
-}
-
-#[test]
 fn a_changed_payload_does_not_verify() {
     let changed = with_payload(|entries| {
         *field(entries, "user_data") = Value::Bytes(vec![0; 13]);
@@ -129,7 +121,20 @@ fn malformed_documents_are_refused() {
     let sha256 = with_payload(|entries| {
         *field(entries, "digest") = Value::Text("SHA256".into());
     });
-    for document in [trailing, es512, duplicate, short_pcr, sha256, vec![0xa0]] {
+    // `public_key`, which zkvm-tee does not read, is null or 1 to 1024 bytes, as the registry's
+    // parser requires.
+    let [text_key, long_key] = [Value::Text("key".into()), Value::Bytes(vec![0; 1025])]
+        .map(|key| with_payload(|entries| *field(entries, "public_key") = key));
+    for document in [
+        trailing,
+        es512,
+        duplicate,
+        short_pcr,
+        sha256,
+        text_key,
+        long_key,
+        vec![0xa0],
+    ] {
         assert!(matches!(
             document::verify(&document),
             Err(DocumentError::Format(_))

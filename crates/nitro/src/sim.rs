@@ -10,9 +10,9 @@
 //! at its first document, and a new one at the first document after it ends (its key, like the
 //! root's, comes from [`ROOT_SEED`], here with the leaf's first second); the payload in the
 //! NSM's encoding, an indefinite-length map of its nine fields in its order, with the report
-//! data in `user_data`, the signer's address of a key document in `public_key` (null otherwise),
-//! and a null `nonce`. Its PCRs stand for an image ([`SimulatedNsm::pcrs`]); a debug enclave's
-//! are zeros, as Nitro zeroes them.
+//! data in `user_data`, the caller's key in `public_key` (null without one, as for key and claim
+//! documents), and a null `nonce`. Its PCRs stand for an image ([`SimulatedNsm::pcrs`]); a
+//! debug enclave's are zeros, as Nitro zeroes them.
 use crate::document::{self, EC_PUBLIC_KEY, ECDSA_WITH_SHA384, PROTECTED, SECP384R1};
 use alloc::{
     format,

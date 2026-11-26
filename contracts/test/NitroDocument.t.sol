@@ -20,15 +20,15 @@ contract NitroDocumentTest is Test {
         NitroDocument.Evidence memory evidence = harness.parse(Fixtures.read(Fixtures.GENERATION));
         assertEq(evidence.timestampMs, Fixtures.ISSUED_MS);
         assertEq(registry.nitroMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2), Fixtures.MEASUREMENT);
+        assertEq(evidence.kind, Fixtures.KEY_DOCUMENT);
         assertEq(evidence.signer, Fixtures.SIGNER);
-        assertEq(evidence.reportData, Fixtures.KEY_DOCUMENT);
     }
 
-    function test_RefusesDocumentsOfProtocol2() public {
-        // Their report data was 64 bytes: a key binding and a challenge.
-        _rejects(Fixtures.read(Fixtures.HELLO), NitroDocument.Reason.UserDataLength);
-        // `contracts/integration` expects this reason by its number.
-        assertEq(uint8(NitroDocument.Reason.UserDataLength), 24);
+    function test_ReadsDocumentsOfProtocol2() public view {
+        // Their report data is 64 bytes, a key binding and a challenge, whose first byte is no kind of
+        // zkvm-tee's, so the registry refuses them.
+        NitroDocument.Evidence memory evidence = harness.parse(Fixtures.read(Fixtures.HELLO));
+        assertEq(abi.encode(evidence.kind, evidence.signer), abi.encode(uint8(0xbe), address(0)));
     }
 
     function test_IgnoresOtherPcrs() public view {
@@ -118,15 +118,30 @@ contract NitroDocumentTest is Test {
 
     function test_RejectsPayloadsZkvmTeeCannotRead() public {
         Builder.Payload memory fields = _valid();
-        bytes[3] memory others = [new bytes(31), new bytes(64), bytes("")];
-        for (uint256 i; i < others.length; ++i) {
-            fields.userData = others[i];
-            _rejects(Builder.document(fields), NitroDocument.Reason.UserDataLength);
-        }
-        // A nonce is not read.
-        fields = _valid();
+        fields.userData = "";
+        _rejects(Builder.document(fields), NitroDocument.Reason.NoUserData);
+        // `contracts/integration` expects this reason by its number.
+        assertEq(uint8(NitroDocument.Reason.NoUserData), 24);
+        // The kind is the first byte of the report data, and the signer the 20 bytes after it when
+        // there are 21; neither `public_key` nor `nonce` is read.
+        fields.publicKey = abi.encodePacked(Fixtures.SIGNER);
         fields.nonce = abi.encodePacked(bytes32(uint256(0x42)));
-        assertEq(harness.parse(Builder.document(fields)).reportData, Fixtures.KEY_DOCUMENT);
+        address other = makeAddr("other");
+        fields.userData = Fixtures.keyReportData(other);
+        NitroDocument.Evidence memory evidence = harness.parse(Builder.document(fields));
+        assertEq(abi.encode(evidence.kind, evidence.signer), abi.encode(Fixtures.KEY_DOCUMENT, other));
+        fields.userData = abi.encodePacked(Fixtures.keyReportData(other), uint8(0));
+        evidence = harness.parse(Builder.document(fields));
+        assertEq(abi.encode(evidence.kind, evidence.signer), abi.encode(Fixtures.KEY_DOCUMENT, address(0)));
+        // `public_key` has the form that `zkvm_tee_nitro::document` takes: null, or 1 to 1024 bytes.
+        bytes[] memory entries = Builder.entries(_valid());
+        bytes[2] memory badKeys = [bytes(hex"40"), Builder.bstr(new bytes(1025))];
+        for (uint256 i; i < badKeys.length; ++i) {
+            entries[6] = abi.encodePacked(Builder.text("public_key"), badKeys[i]);
+            _rejects(Builder.cose(Builder.map(entries, true)), NitroDocument.Reason.ByteStringLength);
+        }
+        entries[6] = abi.encodePacked(Builder.text("public_key"), Builder.text("key"));
+        _rejects(Builder.cose(Builder.map(entries, true)), NitroDocument.Reason.NotByteString);
 
         fields = _valid();
         fields.timestampMs = 0;
@@ -135,7 +150,7 @@ contract NitroDocumentTest is Test {
         fields.pcr2 = new bytes(47);
         _rejects(Builder.document(fields), NitroDocument.Reason.PcrLength);
 
-        bytes[] memory entries = Builder.entries(_valid());
+        entries = Builder.entries(_valid());
         entries[1] = abi.encodePacked(Builder.text("digest"), Builder.text("SHA256"));
         _rejects(Builder.cose(Builder.map(entries, true)), NitroDocument.Reason.DigestNotSha384);
         entries = Builder.entries(_valid());

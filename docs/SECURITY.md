@@ -181,16 +181,17 @@ source and dependencies to the measurement a relying party permits. A matching m
 establishes identity, not software correctness or freedom from runtime compromise.
 
 After initialization, the enclave generates a receipt-signing key or restores a sealed key with
-its original generation document. The Nitro key document binds the key's address and the
-`zkvm-tee.key-document.v1` report-data tag to the measurement. Restoration checks the key/document
-binding and the enclave's own measurement. KMS sealing additionally trusts KMS, account IAM and
-the PCR-bound key policy; it does not protect against an implementation authorized to unseal the
-key being compromised. See [key sealing](NITRO.md#seal-a-signing-key-with-kms).
+its original generation document. The Nitro key document binds the key's address to the
+measurement: its report data is `0x01`, the kind of a key document, followed by the 20-byte
+address. Restoration checks the key/document binding and the enclave's own measurement. KMS
+sealing additionally trusts KMS, account IAM and the PCR-bound key policy; it does not protect
+against an implementation authorized to unseal the key being compromised. See
+[key sealing](NITRO.md#seal-a-signing-key-with-kms).
 
 ### Registration
 
-A registry authenticates a key document and checks its permitted measurement, signer address,
-report-data tag, issue time, expiry, revocation and prior registration. It stores the measurement
+A registry authenticates a key document and checks its permitted measurement, report-data kind,
+signer address, issue time, expiry, revocation and prior registration. It stores the measurement
 with the key and rechecks that measurement's permission whenever a receipt is verified.
 
 The two registries differ in who authenticates the document: a trusted registrar, offchain, or

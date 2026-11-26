@@ -14,8 +14,7 @@ use zkvm_tee_sp1::{
     verify_receipt,
 };
 use zkvm_tee_types::{
-    ClaimBinding, Evidence, MeasurementDigest, PeerTimes, PlatformKind, ReportData, TeeReceipt,
-    address,
+    Evidence, MeasurementDigest, PeerTimes, PlatformKind, ReportData, TeeReceipt, address,
 };
 
 const VKEY: ProgramVKey = ProgramVKey([3; 32]);
@@ -70,8 +69,12 @@ fn a_claim_document_checks_against_the_claim_of_its_key_and_public_values() {
         program_vkey: VKEY,
         public_values_digest: public_values_digest(b"public values"),
     };
-    let binding = ClaimBinding::new(&statement.claim_digest(), PeerTimes::NONE);
-    let document: Evidence = nsm.attest(&ReportData::claim(&binding), &[]).unwrap();
+    let document: Evidence = nsm
+        .attest(
+            &ReportData::claim(&statement.claim_digest(), PeerTimes::NONE),
+            &[],
+        )
+        .unwrap();
     let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
     let policy = Policy {
         measurements: [nsm.measurement().unwrap().digest()].into(),

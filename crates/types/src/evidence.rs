@@ -1,5 +1,5 @@
 //! Platform evidence and measurements, independent of any one TEE.
-use crate::{binding::ReportData, bytes32};
+use crate::{ReportData, bytes32};
 #[cfg(feature = "crypto")]
 use crate::{domain, keccak256, labels};
 use alloc::vec::Vec;
@@ -85,10 +85,8 @@ impl Measurement {
 pub struct VerifiedEvidence {
     pub kind: PlatformKind,
     pub measurement: Measurement,
+    /// The signed report data, whatever its kind: policy checks what the document is for.
     pub report_data: ReportData,
-    /// The document's public key field, if the platform has one. A key document puts its
-    /// signer's address there, and `report_data` marks it a key document.
-    pub public_key: Option<Vec<u8>>,
     /// Platform-signed issue time (Unix milliseconds).
     pub issued_at_ms: u64,
     /// End of the validity of the evidence's certificates, if any.

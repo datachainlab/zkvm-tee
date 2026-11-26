@@ -14,9 +14,7 @@ use zkvm_tee_nitro::{
     document::{self, DocumentError, Root},
     sim::{Clock, SimulatedNsm},
 };
-use zkvm_tee_types::{
-    ClaimBinding, Digest, Evidence, Measurement, PeerTimes, ReportData, TeeReceipt, address,
-};
+use zkvm_tee_types::{Digest, Evidence, Measurement, PeerTimes, ReportData, TeeReceipt, address};
 
 const NOW: u64 = 1_800_000_000_000;
 const HOUR_MS: u64 = 3_600_000;
@@ -32,7 +30,7 @@ fn platform(build: &str) -> SimulatedNsm {
 fn evidence(platform: &SimulatedNsm, key_byte: u8) -> Evidence {
     let key = SigningKey::from_bytes(&[key_byte; 32].into()).unwrap();
     platform
-        .attest(&ReportData::key_document(), &address(key.verifying_key()))
+        .attest(&ReportData::key_document(address(key.verifying_key())), &[])
         .unwrap()
 }
 
@@ -117,7 +115,7 @@ fn shape(document: &[u8]) -> (u8, Vec<(String, &'static str)>) {
 #[test]
 fn documents_are_encoded_as_the_nsm_encodes_them() {
     let platform = platform("a");
-    let claim = ReportData::claim(&ClaimBinding::new(&Digest::ZERO, PeerTimes::NONE));
+    let claim = ReportData::claim(&Digest::ZERO, PeerTimes::NONE);
     let claim = platform.attest(&claim, &[]).unwrap().document;
     // An indefinite-length map of the same fields in the same order, null where unset.
     assert_eq!(shape(&evidence(&platform, 5).document), shape(GENERATION));
@@ -201,21 +199,35 @@ fn admits_only_matching_live_documents() {
             .admit(&verifiers, &evidence(&debug, 5), NOW)
             .is_ok()
     );
-    // Only a key document admits a key: a claim document does not, even with an address.
-    let claim = ReportData::claim(&ClaimBinding::new(&Digest::ZERO, PeerTimes::NONE));
-    assert_eq!(
-        policy.admit(
-            &verifiers,
-            &platform.attest(&claim, &signer.address).unwrap(),
-            NOW
-        ),
-        Err(AdmissionError::Binding)
-    );
-    // A key document names its signer by the 20-byte address: not by nothing, nor by a
-    // compressed public key, nor by the zero address, which no signature recovers.
-    let sec1 = key.verifying_key().to_sec1_point(true);
-    for field in [&[][..], sec1.as_bytes(), &[0; 20]] {
-        let document = platform.attest(&ReportData::key_document(), field).unwrap();
+    // Only a key document admits a key: not a claim document, a KMS request's, or report data of
+    // another kind, or of none (zero), with an address.
+    let with_kind = |kind| ReportData([&[kind][..], &signer.address].concat());
+    for report_data in [
+        ReportData::claim(&Digest::ZERO, PeerTimes::NONE),
+        ReportData::kms_request(),
+        with_kind(ReportData::CLAIM_DOCUMENT),
+        with_kind(0),
+    ] {
+        assert_eq!(
+            policy.admit(
+                &verifiers,
+                &platform.attest(&report_data, &[]).unwrap(),
+                NOW
+            ),
+            Err(AdmissionError::Binding)
+        );
+    }
+    // A key document names its signer by the 20 bytes after its kind, which the document's key
+    // field does not replace: not by nothing, fewer or more bytes, or the zero address, which no
+    // signature recovers.
+    let key_document = ReportData::key_document(signer.address).0;
+    for report_data in [
+        ReportData(key_document[..1].to_vec()),
+        ReportData(key_document[..20].to_vec()),
+        ReportData([&key_document[..], &[0]].concat()),
+        ReportData::key_document([0; 20]),
+    ] {
+        let document = platform.attest(&report_data, &signer.address).unwrap();
         assert_eq!(
             policy.admit(&verifiers, &document, NOW),
             Err(AdmissionError::NoSigner)
@@ -327,8 +339,9 @@ fn claim_documents_admit_exactly_the_claim_they_bind() {
         oldest_evidence_ms: NOW - 10,
     };
     let document = |claim: &Digest, peers: PeerTimes| {
-        let binding = ClaimBinding::new(claim, peers);
-        platform.attest(&ReportData::claim(&binding), &[]).unwrap()
+        platform
+            .attest(&ReportData::claim(claim, peers), &[])
+            .unwrap()
     };
     let attested = document(&claim, peers);
     let admitted = policy
@@ -347,11 +360,15 @@ fn claim_documents_admit_exactly_the_claim_they_bind() {
     let newer = PeerTimes {
         oldest_evidence_ms: NOW,
     };
+    let longer = ReportData([ReportData::claim(&claim, peers).0, vec![0]].concat());
+    let longer = platform.attest(&longer, &[]).unwrap();
     for (document, claim, peers) in [
         (&attested, other_claim, peers),
         (&attested, claim, newer),
-        // A key document is not a claim document.
+        // A key document is not a claim document, nor is a claim document's report data with a
+        // byte more.
         (&evidence(&platform, 5), claim, peers),
+        (&longer, claim, peers),
     ] {
         assert_eq!(
             policy.admit_claim(&verifiers, document, claim, peers, NOW),
@@ -360,7 +377,7 @@ fn claim_documents_admit_exactly_the_claim_they_bind() {
     }
     // Claim documents pass the measurement and lifetime rules of any document.
     let foreign = self::platform("b")
-        .attest(&ReportData::claim(&ClaimBinding::new(&claim, peers)), &[])
+        .attest(&ReportData::claim(&claim, peers), &[])
         .unwrap();
     assert!(matches!(
         policy.admit_claim(&verifiers, &foreign, claim, peers, NOW),
@@ -408,7 +425,7 @@ fn a_key_registers_once_and_keeps_its_expiry() {
     let signer = address(key.verifying_key());
     let document = |platform: &SimulatedNsm, key: &SigningKey| {
         platform
-            .attest(&ReportData::key_document(), &address(key.verifying_key()))
+            .attest(&ReportData::key_document(address(key.verifying_key())), &[])
             .unwrap()
     };
     let first = document(&platform, &key);
@@ -453,7 +470,7 @@ fn a_revoked_key_is_inactive_and_never_registers() {
         [5, 6, 7].map(|byte| SigningKey::from_bytes(&[byte; 32].into()).unwrap());
     let document = |key: &SigningKey| {
         platform
-            .attest(&ReportData::key_document(), &address(key.verifying_key()))
+            .attest(&ReportData::key_document(address(key.verifying_key())), &[])
             .unwrap()
     };
     let signer = registry.register(&document(&registered), NOW).unwrap();

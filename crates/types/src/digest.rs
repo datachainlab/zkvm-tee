@@ -2,7 +2,7 @@
 use core::{cmp::Ordering, fmt};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// A 32-byte digest: the claim digest a receipt signs and a claim binding commits to, or a
+/// A 32-byte digest: the claim digest a receipt signs and a claim document names, or a
 /// zkVM's 32-byte program identity or output digest.
 ///
 /// Its encoding and order are those of RISC Zero's `Digest`, eight little-endian 32-bit words:

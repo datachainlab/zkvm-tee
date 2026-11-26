@@ -30,15 +30,15 @@ use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use ciborium::Value;
 use sha2::{Digest as _, Sha384};
 use std::{fmt, time::Duration};
-use zkvm_tee_attest::expiry;
+use zkvm_tee_attest::{expiry, key_document_signer};
 use zkvm_tee_nitro::document::Root;
-use zkvm_tee_types::{MeasurementDigest, ReportData};
+use zkvm_tee_types::MeasurementDigest;
 
 /// What a key document attests, verified offchain as `zkvm_tee_nitro::evidence` verifies it: at its
 /// issue time, under the AWS Nitro root or the simulation root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyDocument {
-    /// The signer's address, which the document carries in `public_key`.
+    /// The signer's address, which the document's report data names.
     pub signer: Address,
     /// The enclave's measurement, by which a registry allows it.
     pub measurement: MeasurementDigest,
@@ -49,21 +49,14 @@ pub struct KeyDocument {
 }
 
 impl KeyDocument {
+    /// Reads `document`, verified under `root`, as a key document. Which images may sign is not
+    /// checked here: a registry allows them by their measurement, which this returns.
     /// # Errors
-    /// `document` does not verify under `root`, or is not the key document of a zkvm-tee enclave.
+    /// `document` does not verify under `root`, or its report data is not a key document's.
     pub fn verify(document: &[u8], root: Root) -> Result<Self> {
         let evidence =
             zkvm_tee_nitro::evidence_under(document, root).map_err(|error| anyhow!("{error}"))?;
-        ensure!(
-            evidence.report_data == ReportData::key_document(),
-            "not a key document: its report data is not zkvm-tee's mark of one"
-        );
-        let signer: [u8; 20] = evidence
-            .public_key
-            .as_deref()
-            .and_then(|key| key.try_into().ok())
-            .filter(|address| *address != [0; 20])
-            .context("the document carries no signer's address in `public_key`")?;
+        let signer = key_document_signer(&evidence.report_data)?;
         Ok(Self {
             signer: Address::from(signer),
             measurement: evidence.measurement.digest(),

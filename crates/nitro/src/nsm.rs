@@ -23,9 +23,8 @@ const CLOCK_REFRESH: Duration = Duration::from_secs(600);
 
 /// The Nitro Security Module of this enclave.
 ///
-/// - Evidence: an attestation document with the report data in `user_data`, the signer's
-///   address of a key document or the RSA key of a KMS request in `public_key` (a claim
-///   document has none), and no `nonce`.
+/// - Evidence: an attestation document with the report data in `user_data`, the RSA key of a
+///   KMS request in `public_key` (key and claim documents have none), and no `nonce`.
 /// - Measurement: PCR0–2, which must be locked.
 /// - Trusted time: the timestamp of an NSM document, advanced by the monotonic clock and read
 ///   again every ten minutes. The host clock is never used.
@@ -127,7 +126,7 @@ impl Platform for NsmPlatform {
         public_key: &[u8],
     ) -> Result<Evidence, PlatformError> {
         let document = self.document(
-            Some(report_data.0.to_vec()),
+            Some(report_data.0.clone()),
             (!public_key.is_empty()).then(|| public_key.to_vec()),
         )?;
         Ok(Evidence {

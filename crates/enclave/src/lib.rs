@@ -26,8 +26,7 @@ use zkvm_tee_protocol::{
     StatusInfo, Zkvm,
 };
 use zkvm_tee_types::{
-    Address, ClaimBinding, Digest, Evidence, Measurement, PeerTimes, ReportData, TeeReceipt,
-    address,
+    Address, Digest, Evidence, Measurement, PeerTimes, ReportData, TeeReceipt, address,
 };
 
 /// Runtime settings outside the image's rules: they bound work and never change what is signed.
@@ -172,7 +171,7 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
         let (key, evidence) = match keys.signing_key(&platform).map_err(BootError::Key)? {
             ProvidedKey::Generated(key) => {
                 let signer = address(key.verifying_key());
-                let evidence = platform.attest(&ReportData::key_document(), &signer)?;
+                let evidence = platform.attest(&ReportData::key_document(signer), &[])?;
                 (key, evidence)
             }
             ProvidedKey::Restored { key, document } => {
@@ -270,8 +269,8 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
         let claim_document = request
             .claim_document()
             .then(|| {
-                let binding = ClaimBinding::new(&claim_digest, admitted.times);
-                self.platform.attest(&ReportData::claim(&binding), &[])
+                self.platform
+                    .attest(&ReportData::claim(&claim_digest, admitted.times), &[])
             })
             .transpose()
             .map_err(|error| report(ErrorCode::Platform, error))?;

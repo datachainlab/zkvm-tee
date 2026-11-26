@@ -17,7 +17,7 @@ use zkvm_tee_attest::{
     onchain::{InvalidMaxAge, RegisterError, Registry},
 };
 use zkvm_tee_contracts_integration::{
-    Anvil, GENERATION, HELLO, annotated, artifact, bytes, re_encoded,
+    Anvil, GENERATION, HELLO, PROBE, annotated, artifact, bytes, re_encoded,
 };
 use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier, document,
@@ -131,8 +131,8 @@ const PROGRAM_VKEY: ProgramVKey = ProgramVKey([3; 32]);
 const PUBLIC_VALUES: &[u8] = b"public values";
 /// `NitroDocument.Reason.NotNsmEnvelope`; Foundry's `test_RejectsBrokenEnvelopes` pins it.
 const NOT_NSM_ENVELOPE: u8 = 1;
-/// `NitroDocument.Reason.UserDataLength`; Foundry's `test_RefusesDocumentsOfProtocol2` pins it.
-const USER_DATA_LENGTH: u8 = 24;
+/// `NitroDocument.Reason.NoUserData`; Foundry's `test_RejectsPayloadsZkvmTeeCannotRead` pins it.
+const NO_USER_DATA: u8 = 24;
 /// `NitroDocument.Reason.ReservedArgument`, of an indefinite-length string; Foundry's
 /// `test_RejectsBrokenEnvelopes` pins it.
 const RESERVED_ARGUMENT: u8 = 28;
@@ -543,51 +543,128 @@ fn zkvm_tee_documents_are_refused_as_the_policy_refuses_them() {
 }
 
 #[test]
-fn a_key_document_of_the_zero_address_is_refused_as_the_policy_refuses_it() {
+fn only_the_address_after_the_kind_registers_as_the_policy_admits_it() {
     let issued_ms = issued_ms(HELLO);
     let platform = SimulatedNsm::new(
         SimulatedNsm::pcrs("zkvm-tee-contracts-integration"),
         Clock::manual(issued_ms),
     );
-    let evidence = platform
-        .attest(&ReportData::key_document(), &[0; 20])
-        .unwrap();
+    let (signer, other) = ([7; 20], [8; 20]);
     let now = issued_ms / 1000 + 10;
     let mut deployment = Deployment::new(now - 100, HOUR_MS);
-    deployment.allow(&evidence.document);
-    deployment.advance(now);
-    let revert = deployment.try_register(&evidence.document).unwrap_err();
-    ZkvmTeeRegistry::NoSigner::abi_decode(&revert).unwrap();
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: HOUR_MS,
     };
     let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    // The signer is the address after the kind, whatever the document's key field holds.
+    let key_document = platform
+        .attest(&ReportData::key_document(signer), &other)
+        .unwrap();
+    deployment.allow(&key_document.document);
+    deployment.advance(now);
+    let registered = deployment.try_register(&key_document.document).unwrap();
+    assert_eq!(&registered[12..], &signer[..]);
     assert_eq!(
-        policy.admit(&verifiers, &evidence, now * 1000),
-        Err(AdmissionError::NoSigner)
+        policy
+            .admit(&verifiers, &key_document, now * 1000)
+            .map(|admitted| admitted.address),
+        Ok(signer)
+    );
+
+    let rsa = [0x30; 294];
+    let no_signer = (
+        ZkvmTeeRegistry::NoSigner::SELECTOR,
+        AdmissionError::NoSigner,
+    );
+    let binding = (
+        ZkvmTeeRegistry::BindingMismatch::SELECTOR,
+        AdmissionError::Binding,
+    );
+    // Refused for the signer: a key document's kind with the zero address, which no signature
+    // recovers, with no address, though the key field holds one, or with a byte fewer or more.
+    // Refused for the kind, which comes first: another kind with an address, a claim document and
+    // a KMS request's.
+    let key_document = ReportData::key_document(signer).0;
+    for (report_data, key_field, (selector, refusal)) in [
+        (
+            ReportData::key_document([0; 20]),
+            &[][..],
+            no_signer.clone(),
+        ),
+        (
+            ReportData(vec![ReportData::KEY_DOCUMENT]),
+            &signer[..],
+            no_signer.clone(),
+        ),
+        (
+            ReportData(key_document[..20].to_vec()),
+            &[][..],
+            no_signer.clone(),
+        ),
+        (
+            ReportData([&key_document[..], &[0]].concat()),
+            &[][..],
+            no_signer,
+        ),
+        (
+            ReportData([&[ReportData::CLAIM_DOCUMENT][..], &signer].concat()),
+            &[][..],
+            binding.clone(),
+        ),
+        (
+            ReportData::claim(&Digest::ZERO, PeerTimes::NONE),
+            &[][..],
+            binding.clone(),
+        ),
+        (ReportData::kms_request(), &rsa[..], binding),
+    ] {
+        let evidence = platform.attest(&report_data, key_field).unwrap();
+        assert_eq!(
+            deployment.try_register(&evidence.document),
+            Err(selector.to_vec())
+        );
+        assert_eq!(
+            policy.admit(&verifiers, &evidence, now * 1000),
+            Err(refusal)
+        );
+    }
+}
+
+#[test]
+fn a_document_without_report_data_is_refused_as_the_policy_refuses_it() {
+    let issued = issued_ms(PROBE);
+    let mut deployment = Deployment::new(issued / 1000 - 100, HOUR_MS);
+    deployment.allow(PROBE);
+    deployment.advance(issued / 1000 + 10);
+    let revert = deployment.try_register(PROBE).unwrap_err();
+    assert_eq!(
+        NitroDocument::MalformedDocument::abi_decode(&revert)
+            .unwrap()
+            .reason,
+        NO_USER_DATA
+    );
+    assert_eq!(
+        admit(&nitro_policy(PROBE, HOUR_MS), PROBE, deployment.now * 1000),
+        Err(AdmissionError::Evidence(EvidenceError::Format(
+            "`user_data` is missing".into()
+        )))
     );
 }
 
 #[test]
 fn documents_of_protocol_2_are_refused_as_the_policy_refuses_them() {
-    // HELLO's report data is 64 bytes, a key binding and a challenge; zkvm-tee's is 32.
+    // HELLO's report data is 64 bytes, a key binding and a challenge, whose first byte is no kind
+    // of zkvm-tee's.
     let issued = issued_ms(HELLO);
     let mut deployment = Deployment::new(issued / 1000 - 100, HOUR_MS);
     deployment.allow(HELLO);
     deployment.advance(issued / 1000 + 10);
     let revert = deployment.try_register(HELLO).unwrap_err();
-    assert_eq!(
-        NitroDocument::MalformedDocument::abi_decode(&revert)
-            .unwrap()
-            .reason,
-        USER_DATA_LENGTH
-    );
+    ZkvmTeeRegistry::BindingMismatch::abi_decode(&revert).unwrap();
     assert_eq!(
         admit(&nitro_policy(HELLO, HOUR_MS), HELLO, deployment.now * 1000),
-        Err(AdmissionError::Evidence(EvidenceError::Format(
-            "`user_data` is not 32 bytes".into()
-        )))
+        Err(AdmissionError::Binding)
     );
 }
 
@@ -728,13 +805,14 @@ struct Registered {
 
 fn register_everywhere(enclave: &SigningKey, k: u64) -> Registered {
     let signer = address(enclave.verifying_key());
-    let report_data = ReportData::key_document();
     let issued_ms = issued_ms(HELLO);
     let platform = SimulatedNsm::new(
         SimulatedNsm::pcrs("zkvm-tee-contracts-integration"),
         Clock::manual(issued_ms),
     );
-    let evidence = platform.attest(&report_data, &signer).unwrap();
+    let evidence = platform
+        .attest(&ReportData::key_document(signer), &[])
+        .unwrap();
 
     // On chain: the registrar submits the document.
     let now = issued_ms / 1000 + 10;
@@ -1261,7 +1339,7 @@ fn measurement_policy_changes_apply_to_existing_seals_as_in_the_rust_verifiers()
         let platform = SimulatedNsm::new(pcrs, Clock::manual(issued_ms));
         let signer = address(key.verifying_key());
         let document = platform
-            .attest(&ReportData::key_document(), &signer)
+            .attest(&ReportData::key_document(signer), &[])
             .unwrap();
         let measurement = platform.measurement().unwrap().digest();
         deployment.allow(&document.document);

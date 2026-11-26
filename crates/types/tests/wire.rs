@@ -1,7 +1,7 @@
 //! Wire fixtures run both with and without the optional cryptographic operations.
 use zkvm_tee_types::{
-    ClaimBinding, Digest, Evidence, Measurement, PeerTimes, PlatformKind, ReportData,
-    SIGNATURE_LEN, SignatureScheme, TeeReceipt,
+    Digest, Evidence, Measurement, PeerTimes, PlatformKind, SIGNATURE_LEN, SignatureScheme,
+    TeeReceipt,
 };
 
 #[test]
@@ -23,7 +23,7 @@ fn receipt_wire_keeps_the_scheme_claim_peer_times_and_signature() {
 }
 
 #[test]
-fn evidence_measurement_and_binding_wire_keep_their_tags_and_lengths() {
+fn evidence_and_measurement_wire_keep_their_tags_and_lengths() {
     let evidence = Evidence {
         kind: PlatformKind::Nitro,
         document: vec![0xaa, 0xbb],
@@ -46,18 +46,5 @@ fn evidence_measurement_and_binding_wire_keep_their_tags_and_lengths() {
     assert_eq!(
         postcard::from_bytes::<Measurement>(&wire).unwrap(),
         measurement
-    );
-
-    let binding = ClaimBinding([4; 32]);
-    let report = ReportData::claim(&binding);
-    assert_eq!(postcard::to_allocvec(&binding).unwrap(), [4; 32]);
-    assert_eq!(postcard::to_allocvec(&report).unwrap(), [4; 32]);
-    assert_eq!(
-        postcard::from_bytes::<ClaimBinding>(&[4; 32]).unwrap(),
-        binding
-    );
-    assert_eq!(
-        postcard::from_bytes::<ReportData>(&[4; 32]).unwrap(),
-        report
     );
 }
