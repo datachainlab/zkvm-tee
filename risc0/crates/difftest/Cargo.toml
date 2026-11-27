@@ -8,18 +8,19 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
-anyhow                 = { workspace = true }
-hex                    = { workspace = true, features = ["std"] }
-zkvm-tee-attest        = { workspace = true }
-zkvm-tee-enclave       = { workspace = true }
-zkvm-tee-nitro         = { workspace = true, features = ["sim"] }
-zkvm-tee-protocol      = { workspace = true }
-zkvm-tee-risc0         = { workspace = true, features = ["attest"] }
-zkvm-tee-risc0-core    = { workspace = true }
-zkvm-tee-risc0-exec    = { workspace = true, features = ["execute"] }
-zkvm-tee-risc0-testkit = { workspace = true }
-zkvm-tee-types         = { workspace = true, features = ["crypto"] }
-risc0-zkvm             = { workspace = true, features = ["disable-dev-mode", "prove"] }
+anyhow                  = { workspace = true }
+hex                     = { workspace = true, features = ["std"] }
+zkvm-tee-attest         = { workspace = true }
+zkvm-tee-enclave        = { workspace = true }
+zkvm-tee-nitro          = { workspace = true, features = ["sim"] }
+zkvm-tee-protocol       = { workspace = true }
+zkvm-tee-registry-model = { workspace = true }
+zkvm-tee-risc0          = { workspace = true, features = ["attest"] }
+zkvm-tee-risc0-core     = { workspace = true }
+zkvm-tee-risc0-exec     = { workspace = true, features = ["execute"] }
+zkvm-tee-risc0-testkit  = { workspace = true }
+zkvm-tee-types          = { workspace = true, features = ["crypto"] }
+risc0-zkvm              = { workspace = true, features = ["disable-dev-mode", "prove"] }
 
 [features]
 cuda = ["risc0-zkvm/cuda"]

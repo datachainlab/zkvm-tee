@@ -1,24 +1,20 @@
 //! zkvm-tee's documents from an enclave of the EIF of measurement `a475fc3f…` (protocol 5), taken
 //! on EC2 (us-east-1): the generation document that `init --document` wrote, a key document that
-//! names the key's address after its kind, and the claim document of the leaf Guest's claim
-//! (`attest --claim-document`).
+//! names the key's address after its kind.
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
 use zkvm_tee_attest::{
-    AdmissionError, ClaimCheckError, EvidenceError, EvidenceVerifier, NO_EXPIRY, Policy, Verifiers,
-    onchain::{RegisterError, Registry},
-    verify_claim_document,
+    AdmissionError, EvidenceError, EvidenceVerifier, NO_EXPIRY, Policy, Verifiers,
 };
 use zkvm_tee_nitro::{NitroVerifier, document};
+use zkvm_tee_registry_model::{RegisterError, Registry};
 use zkvm_tee_types::{
-    Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, ReportData,
-    VerifiedEvidence,
+    Evidence, Measurement, MeasurementDigest, PlatformKind, ReportData, VerifiedEvidence,
 };
 
 const GENERATION: &[u8] = include_bytes!("data/nitro-generation.cbor");
-const CLAIM: &[u8] = include_bytes!("data/nitro-claim.cbor");
 /// The generation document of a debug enclave of the same EIF (`nitro-cli run-enclave
 /// --debug-mode`).
 const DEBUG_GENERATION: &[u8] = include_bytes!("data/nitro-debug-generation.cbor");
@@ -32,9 +28,6 @@ const GENERATED_MS: u64 = 1_795_697_435_375;
 /// Its leaf's `notAfter`, 15:50:34Z. The NSM made the leaf at the enclave's first document, which
 /// the enclave takes for its clock when it starts, before `init`.
 const LEAF_NOT_AFTER_MS: u64 = 1_795_708_234_000;
-/// The leaf Guest's claim: `ReceiptClaim::ok` of its image ID and journal, which `zkvm-tee-risc0`'s
-/// tests compute from them.
-const CLAIM_DIGEST: &str = "8d23e45f7e0e4ee9d33661b27b7f9a10655f61e030050e6ee4b270eaf8e92205";
 const DAY_MS: u64 = 86_400_000;
 
 fn bytes32(hex: &str) -> [u8; 32] {
@@ -161,52 +154,6 @@ fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
         registry().register(&generation, LEAF_NOT_AFTER_MS + 1_000),
         Ok(signer)
     );
-}
-
-#[test]
-fn the_claim_document_attests_the_leaf_claim_without_a_key() {
-    let verifiers = Verifiers::default().with(NitroVerifier);
-    let claim = nitro(CLAIM);
-    let verified = document::verify(CLAIM).unwrap().document;
-    assert_eq!(verified.public_key, None);
-    let issued = verified.timestamp_ms;
-    let claim_digest = Digest::from(bytes32(CLAIM_DIGEST));
-    let admitted = verify_claim_document(
-        &claim,
-        claim_digest,
-        PeerTimes::NONE,
-        &verifiers,
-        &policy(),
-        issued + 1,
-    )
-    .unwrap();
-    assert_eq!(admitted.claim_digest.to_string(), CLAIM_DIGEST);
-    assert_eq!(
-        (admitted.issued_at_ms, admitted.peers),
-        (issued, PeerTimes::NONE)
-    );
-    // The document binds this claim and this peer time only.
-    for (claim_digest, peers) in [
-        (Digest::ZERO, PeerTimes::NONE),
-        (
-            claim_digest,
-            PeerTimes {
-                oldest_evidence_ms: issued,
-            },
-        ),
-    ] {
-        assert!(matches!(
-            verify_claim_document(
-                &claim,
-                claim_digest,
-                peers,
-                &verifiers,
-                &policy(),
-                issued + 1
-            ),
-            Err(ClaimCheckError::Admission(AdmissionError::ClaimBinding))
-        ));
-    }
 }
 
 #[test]

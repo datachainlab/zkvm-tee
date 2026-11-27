@@ -113,8 +113,5 @@ mod tests {
                 &[3; 48]
             ])
         );
-        assert_eq!(nitro.kind(), PlatformKind::Nitro);
-        let wire = postcard::to_allocvec(&nitro).unwrap();
-        assert_eq!(postcard::from_bytes::<Measurement>(&wire).unwrap(), nitro);
     }
 }

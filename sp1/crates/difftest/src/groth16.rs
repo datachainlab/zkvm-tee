@@ -10,7 +10,8 @@
 //! values: the contract hashes them with SHA-256 only.
 use sha2::{Digest as _, Sha256};
 use sp1_verifier::{GROTH16_VK_BYTES, Groth16Verifier, VK_ROOT_BYTES, hash_public_inputs};
-use zkvm_tee_sp1::{ProgramVKey, onchain::InnerVerifier};
+use zkvm_tee_sp1::ProgramVKey;
+use zkvm_tee_sp1_testkit::model::InnerVerifier;
 
 /// The four bytes that select this verifier.
 pub fn selector() -> [u8; 4] {

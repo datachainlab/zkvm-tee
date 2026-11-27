@@ -6,7 +6,7 @@
 //!   Rust models `TeeVerifier` and `ZkvmTeeVerifier` do, for the same key and time, including
 //!   receipts that rely on older peer evidence, under a key lifetime and without expiry, and after
 //!   the key is revoked or its measurement is disallowed;
-//! - so do SP1's, `Sp1TeeVerifier` and `Sp1ZkvmTeeVerifier` against `zkvm_tee_sp1::onchain`,
+//! - so do SP1's, `Sp1TeeVerifier` and `Sp1ZkvmTeeVerifier` against `zkvm_tee_sp1_testkit::model`,
 //!   on the same registry and the same seals over SP1 claims.
 use alloy_primitives::{Address, B256, Bytes, FixedBytes};
 use alloy_sol_types::{SolCall, SolConstructor, SolError, SolEvent, sol};
@@ -14,7 +14,6 @@ use k256::ecdsa::{Signature, SigningKey};
 use serde_json::Value;
 use zkvm_tee_attest::{
     AdmissionError, EvidenceError, NO_EXPIRY, Platform, Policy, Signer, Verifiers,
-    onchain::{InvalidMaxAge, RegisterError, Registry},
 };
 use zkvm_tee_contracts_integration::{
     Anvil, GENERATION, HELLO, PROBE, annotated, artifact, bytes, re_encoded,
@@ -23,17 +22,13 @@ use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier, document,
     sim::{Clock, SimulatedNsm},
 };
-use zkvm_tee_risc0::{
-    ok_claim_digest,
-    onchain::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier},
-};
-use zkvm_tee_sp1::{
-    ProgramVKey, claim_digest,
-    onchain::{
-        MockSp1Verifier, TeeVerifier as Sp1TeeModel, VerifyError as Sp1VerifyError,
-        ZkvmTeeVerifier as Sp1ZkvmTeeModel,
-    },
-    public_values_digest,
+use zkvm_tee_registry_model::{InvalidMaxAge, RegisterError, Registry};
+use zkvm_tee_risc0::ok_claim_digest;
+use zkvm_tee_risc0_testkit::model::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier};
+use zkvm_tee_sp1::{ProgramVKey, claim_digest, public_values_digest};
+use zkvm_tee_sp1_testkit::model::{
+    MockSp1Verifier, TeeVerifier as Sp1TeeModel, VerifyError as Sp1VerifyError,
+    ZkvmTeeVerifier as Sp1ZkvmTeeModel,
 };
 use zkvm_tee_types::{
     Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, ReceiptError,
@@ -1144,23 +1139,22 @@ fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
     let image = Digest::from(IMAGE);
     let mut outcomes = Vec::new();
     let mut sp1_outcomes = Vec::new();
-    // At once, and long after the certificates of every document ended.
+    // The key's seals of the statement, whose verdicts depend on its age, at once and long after
+    // the certificates of every document ended. The other seals never reach the key:
+    // `seals_are_judged_as_the_rust_verifiers_judge_them` judges them.
+    let aging = ["valid", "peers", "stale peers"];
     for at in [deployment.now + 10, issued_ms / 1000 + 10 * 365 * 86_400] {
         deployment.advance(at);
-        for (name, seal, journal) in &cases {
+        for (name, seal, journal) in cases.iter().filter(|(name, ..)| aging.contains(name)) {
             let expected =
                 Outcome::of_model(&tee.verify(seal, image, Digest::from(*journal), at * 1000));
             let chain = deployment.verify(verifiers.tee, seal, *journal);
             assert_eq!(chain, expected, "Risc0TeeVerifier: {name} at {at}");
-            if ["valid", "peers", "stale peers"].contains(name) {
-                outcomes.push((*name, chain));
-            }
+            outcomes.push((*name, chain));
         }
-        for (name, seal, values) in &sp1_cases {
+        for (name, seal, values) in sp1_cases.iter().filter(|(name, ..)| aging.contains(name)) {
             let chain = deployment.judge_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
-            if ["valid", "peers", "stale peers"].contains(name) {
-                sp1_outcomes.push((*name, chain));
-            }
+            sp1_outcomes.push((*name, chain));
         }
     }
     assert_eq!(sp1_outcomes, outcomes);
@@ -1184,7 +1178,6 @@ fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
 #[test]
 fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
     let enclave = SigningKey::from_bytes(&[7; 32].into()).unwrap();
-    let stranger = SigningKey::from_bytes(&[8; 32].into()).unwrap();
     let Registered {
         mut deployment,
         verifiers,
@@ -1192,31 +1185,32 @@ fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
         evidence,
         ..
     } = register_everywhere(&enclave, HOUR_MS);
-    let cases = tee_cases(
+    // The key's seals of each zkVM's statement. The other seals never reach the key:
+    // `seals_are_judged_as_the_rust_verifiers_judge_them` judges them.
+    let valid = TeeReceipt::sign(
         &enclave,
-        &stranger,
         ok_claim_digest(IMAGE.into(), JOURNAL_DIGEST.into()),
-        [JOURNAL_DIGEST, [9; 32]],
-    );
-    let sp1_cases = tee_cases(
-        &enclave,
-        &stranger,
-        sp1_claim(PUBLIC_VALUES),
-        [PUBLIC_VALUES, &b"other public values"[..]],
-    );
-    let valid = &cases[0].1;
-    let sp1_valid = &sp1_cases[0].1;
+        PeerTimes::NONE,
+    )
+    .seal(&[]);
+    let sp1_valid = TeeReceipt::sign(&enclave, sp1_claim(PUBLIC_VALUES), PeerTimes::NONE).seal(&[]);
     let image = Digest::from(IMAGE);
     let journal = Digest::from(JOURNAL_DIGEST);
     let now_ms = (deployment.now + 1) * 1000;
-    let before = TeeVerifier { registry: &model }.verify(valid, image, journal, now_ms);
+    let before = TeeVerifier { registry: &model }.verify(&valid, image, journal, now_ms);
     assert_eq!(
-        deployment.verify(verifiers.tee, valid, JOURNAL_DIGEST),
+        deployment.verify(verifiers.tee, &valid, JOURNAL_DIGEST),
         Outcome::of_model(&before)
     );
     assert_eq!(Outcome::of_model(&before), Outcome::Accepted);
     assert_eq!(
-        deployment.judge_sp1_tee(verifiers.sp1_tee, &model, "valid", sp1_valid, PUBLIC_VALUES),
+        deployment.judge_sp1_tee(
+            verifiers.sp1_tee,
+            &model,
+            "valid",
+            &sp1_valid,
+            PUBLIC_VALUES
+        ),
         Outcome::Accepted
     );
 
@@ -1224,24 +1218,20 @@ fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
     deployment.revoke(&[signer]);
     model.revoke(&[signer]);
     let now_ms = deployment.now * 1000;
-    for (name, seal, journal) in &cases {
-        let expected = Outcome::of_model(&TeeVerifier { registry: &model }.verify(
-            seal,
-            image,
-            Digest::from(*journal),
-            now_ms,
-        ));
-        let chain = deployment.verify(verifiers.tee, seal, *journal);
-        assert_eq!(
-            chain, expected,
-            "Risc0TeeVerifier: {name} after the key was revoked"
-        );
-        assert_ne!(chain, Outcome::Accepted, "{name}");
-    }
-    for (name, seal, values) in &sp1_cases {
-        let chain = deployment.judge_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
-        assert_ne!(chain, Outcome::Accepted, "{name} after the key was revoked");
-    }
+    let after = TeeVerifier { registry: &model }.verify(&valid, image, journal, now_ms);
+    let chain = deployment.verify(verifiers.tee, &valid, JOURNAL_DIGEST);
+    assert_eq!(chain, Outcome::of_model(&after));
+    assert_ne!(chain, Outcome::Accepted);
+    assert_ne!(
+        deployment.judge_sp1_tee(
+            verifiers.sp1_tee,
+            &model,
+            "valid",
+            &sp1_valid,
+            PUBLIC_VALUES
+        ),
+        Outcome::Accepted
+    );
     // The key never registers again, on the chain as in the model.
     let revert = deployment.try_register(&evidence.document).unwrap_err();
     assert_eq!(

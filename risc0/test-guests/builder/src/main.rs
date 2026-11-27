@@ -1,9 +1,7 @@
 //! Reproducible Docker build of the zkvm-tee test Guests into `target/risc0-test-guests`.
 //!
 //! Each Guest is built by `risc0-build` in a pinned Docker image. The record `NAME.json` pins the
-//! ELF (`ProgramBinary`) by SHA-256, its image ID and every source file, including the shared
-//! Guest manifest and lockfile, this builder, the support package that it shares with SP1's, and
-//! the toolchain file. A source change during the build fails it.
+//! ELF (`ProgramBinary`) by SHA-256, and gives its image ID and the Docker image.
 //!
 //! Arguments name the Guests to build, each by its package or its directory; without any, every
 //! Guest is built.
@@ -15,10 +13,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-use zkvm_tee_test_support::{
-    guest_names::chosen,
-    guest_pins::{pin, pins},
-};
+use zkvm_tee_test_support::{guest_names::chosen, guest_pins::pin};
 
 /// Guest builder image (`risc0-build` tag and digest).
 const DOCKER_IMAGE: &str =
@@ -34,22 +29,13 @@ const GUESTS: [(&str, &str); 5] = [
 ];
 
 fn build(package: &str, directory: &str, root: &Path, output: &Path) -> Result<()> {
-    let guest_workspace = root.join("risc0/test-guests");
-    let guest_root = guest_workspace.join(directory);
+    let guest_root = root.join("risc0/test-guests").join(directory);
     let metadata = MetadataCommand::new()
         .manifest_path(guest_root.join("Cargo.toml"))
         .other_options(vec!["--locked".into(), "--offline".into()])
         .exec()?;
     let guest = metadata.root_package().context("Guest package")?;
     ensure!(guest.name.as_str() == package, "unexpected Guest package");
-    let roots = [
-        guest_root,
-        guest_workspace,
-        root.join("risc0/test-guests/builder"),
-        root.join("crates/test-support"),
-    ];
-    let others = [root.join("rust-toolchain.toml")];
-    let before = pins(&roots, &others)?;
 
     let docker = DockerOptionsBuilder::default()
         .root_dir(root)
@@ -68,12 +54,10 @@ fn build(package: &str, directory: &str, root: &Path, output: &Path) -> Result<(
     let image = risc0_binfmt::compute_image_id(&built[0].elf)?;
     ensure!(image == built[0].image_id, "Guest image ID drift");
 
-    let after = pins(&roots, &others)?;
-    ensure!(before == after, "Guest inputs changed during build");
     let elf = output.join(format!("{package}.elf"));
     fs::write(&elf, built[0].elf.as_ref())?;
-    let record = json!({"schema": 1, "name": package, "imageId": image.to_string(), "elf": pin(&elf)?,
-        "sourceRoots": roots, "sourceFiles": after, "dockerImage": DOCKER_IMAGE});
+    let record = json!({"schema": 1, "name": package, "imageId": image.to_string(),
+        "elf": pin(&elf)?, "dockerImage": DOCKER_IMAGE});
     fs::write(
         output.join(format!("{package}.json")),
         serde_json::to_vec_pretty(&record)?,

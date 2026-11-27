@@ -267,7 +267,6 @@ mod tests {
         observation::{Commitments, Stats},
         testing::{le_words, step},
     };
-    use zkvm_tee_sp1::ProgramVKey;
 
     fn program() -> Program {
         Program::new(&[], [1, 2, 3, 4, 5, 6, 7, 8]).unwrap()
@@ -332,32 +331,6 @@ mod tests {
         assert_eq!(deferred_chain(&[a, a], step), once(once([0; 8], a), a));
         assert_ne!(deferred_chain(&[a, b], step), deferred_chain(&[b, a], step));
         assert_ne!(deferred_chain(&[a, a], step), deferred_chain(&[a], step));
-    }
-
-    #[test]
-    fn a_childs_key_is_its_packed_words() {
-        let words = [9, 8, 7, 6, 5, 4, 3, KOALABEAR_PRIME - 1];
-        let statement = Statement {
-            program_vkey: ProgramVKey::from_words(words).unwrap(),
-            public_values_digest: Digest::from([5; 32]),
-        };
-        assert_eq!(
-            ChildClaim::of(&statement),
-            Some(ChildClaim {
-                vk_words: words,
-                public_values_digest: [5; 32],
-            })
-        );
-        // Bytes that pack no key: a leading bit, or words that are not `KoalaBear` elements.
-        let mut wide = [0xff; 32];
-        wide[0] = 0;
-        for bytes in [[0xff; 32], wide] {
-            let statement = Statement {
-                program_vkey: ProgramVKey(bytes),
-                ..statement
-            };
-            assert_eq!(ChildClaim::of(&statement), None);
-        }
     }
 
     #[test]

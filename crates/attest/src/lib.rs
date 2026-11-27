@@ -12,12 +12,9 @@
 //!   sealing provider restores a key with its generation document).
 //! - [`verify_receipt`] and [`verify_claim_document`]: offchain checks of a receipt and of a
 //!   claim document, for a claim the caller recomputed.
-//! - [`onchain`]: the Rust model of the registry a chain would run.
 //!
-//! Nothing here depends on a zkVM: claims are 32-byte digests. Each zkVM's crate computes them,
-//! and holds the models of its verifier contracts (for RISC Zero, `zkvm-tee-risc0`).
+//! Nothing here depends on a zkVM: claims are 32-byte digests, which each zkVM's crate computes.
 mod keys;
-pub mod onchain;
 mod platform;
 mod policy;
 mod verifier;

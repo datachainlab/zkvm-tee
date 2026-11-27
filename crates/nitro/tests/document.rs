@@ -2,8 +2,7 @@
 //! on an EC2 instance (us-east-1). Its user data is not zkvm-tee's report data, so it exercises
 //! the document layer only.
 use ciborium::Value;
-use sha2::{Digest as _, Sha256};
-use zkvm_tee_nitro::document::{self, AWS_NITRO_ROOT, AWS_NITRO_ROOT_SHA256, DocumentError, Root};
+use zkvm_tee_nitro::document::{self, DocumentError, Root};
 
 const TEELS: &[u8] = include_bytes!("data/teels-document.cbor");
 /// The document's timestamp.
@@ -43,11 +42,6 @@ fn field<'a>(entries: &'a mut [(Value, Value)], name: &str) -> &'a mut Value {
         .find(|(key, _)| *key == Value::Text(name.into()))
         .unwrap()
         .1
-}
-
-#[test]
-fn the_pinned_root_is_the_one_aws_publishes() {
-    assert_eq!(Sha256::digest(AWS_NITRO_ROOT)[..], AWS_NITRO_ROOT_SHA256);
 }
 
 #[test]

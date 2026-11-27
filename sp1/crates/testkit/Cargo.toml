@@ -1,6 +1,6 @@
 [package]
 build                  = false
-description            = "Inputs and expected public values of SP1's test Guests, for tests and the differential tool"
+description            = "Inputs and expected public values of SP1's test Guests, and the models of zkvm-tee's SP1 verifier contracts, for tests and the differential tool"
 edition.workspace      = true
 name                   = "zkvm-tee-sp1-testkit"
 publish.workspace      = true
@@ -8,10 +8,17 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
-bincode      = { workspace = true }
-zkvm-tee-sp1 = { workspace = true }
-serde_json   = { workspace = true }
-sha2         = { workspace = true }
+bincode                 = { workspace = true }
+zkvm-tee-registry-model = { workspace = true }
+zkvm-tee-sp1            = { workspace = true, features = ["claim"] }
+zkvm-tee-types          = { workspace = true, features = ["crypto"] }
+serde_json              = { workspace = true }
+sha2                    = { workspace = true }
+
+[dev-dependencies]
+k256            = { workspace = true }
+zkvm-tee-attest = { workspace = true }
+zkvm-tee-nitro  = { workspace = true, features = ["sim"] }
 
 [lints]
 workspace = true

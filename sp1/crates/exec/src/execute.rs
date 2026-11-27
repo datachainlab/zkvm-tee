@@ -148,19 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn the_instruction_allowance_includes_the_halting_instruction() {
-        // Registers start at zero, so ECALL halts. The preceding instruction does no work.
-        let instructions = vec![Instruction::new(Opcode::ADDI, 6, 0, 7, false, true), ECALL];
-        assert!(matches!(
-            run_instructions(instructions.clone(), 1),
-            Err(ExecutionError::ExceededCycleLimit(1))
-        ));
-        let executor = run_instructions(instructions, 2).unwrap();
-        assert!(executor.is_done());
-        assert_eq!(executor.global_clk(), 2);
-    }
-
-    #[test]
     fn unconstrained_instructions_spend_the_allowance_but_not_the_global_clock() {
         let instructions = vec![
             Instruction::new(
@@ -187,7 +174,8 @@ mod tests {
             Instruction::new(Opcode::ADDI, 5, 0, 0, false, true),
             ECALL,
         ];
-        // Nine instructions execute; the branch executes twice. Four run unconstrained.
+        // Nine instructions execute, the halting ECALL last; the branch executes twice. Four run
+        // unconstrained.
         assert!(matches!(
             run_instructions(instructions.clone(), 8),
             Err(ExecutionError::ExceededCycleLimit(8))

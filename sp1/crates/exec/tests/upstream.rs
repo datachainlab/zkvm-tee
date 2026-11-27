@@ -1,7 +1,7 @@
 //! zkvm-tee's SP1 values against the pinned release's crates: what identifies the release's
 //! Groth16 verifier.
 use sha2::{Digest as _, Sha256};
-use zkvm_tee_sp1::onchain::{GROTH16_VERIFIER_HASH, GROTH16_VK_ROOT};
+use zkvm_tee_sp1::{GROTH16_VERIFIER_HASH, GROTH16_VK_ROOT};
 
 #[test]
 fn the_groth16_verifier_is_this_releases() {

@@ -8,22 +8,23 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
-anyhow               = { workspace = true }
-bincode              = { workspace = true }
-hex                  = { workspace = true, features = ["std"] }
-zkvm-tee-attest      = { workspace = true }
-zkvm-tee-enclave     = { workspace = true }
-zkvm-tee-nitro       = { workspace = true, features = ["sim"] }
-zkvm-tee-protocol    = { workspace = true }
-zkvm-tee-sp1         = { workspace = true, features = ["attest"] }
-zkvm-tee-sp1-core    = { workspace = true, features = ["engine"] }
-zkvm-tee-sp1-exec    = { workspace = true, features = ["engine", "execute"] }
-zkvm-tee-sp1-testkit = { workspace = true }
-zkvm-tee-types       = { workspace = true, features = ["crypto"] }
-serde                = { workspace = true, features = ["std"] }
-serde_bytes          = { workspace = true }
-serde_json           = { workspace = true }
-sha2                 = { workspace = true }
+anyhow                  = { workspace = true }
+bincode                 = { workspace = true }
+hex                     = { workspace = true, features = ["std"] }
+zkvm-tee-attest         = { workspace = true }
+zkvm-tee-enclave        = { workspace = true }
+zkvm-tee-nitro          = { workspace = true, features = ["sim"] }
+zkvm-tee-protocol       = { workspace = true }
+zkvm-tee-registry-model = { workspace = true }
+zkvm-tee-sp1            = { workspace = true, features = ["attest"] }
+zkvm-tee-sp1-core       = { workspace = true, features = ["engine"] }
+zkvm-tee-sp1-exec       = { workspace = true, features = ["engine", "execute"] }
+zkvm-tee-sp1-testkit    = { workspace = true }
+zkvm-tee-types          = { workspace = true, features = ["crypto"] }
+serde                   = { workspace = true, features = ["std"] }
+serde_bytes             = { workspace = true }
+serde_json              = { workspace = true }
+sha2                    = { workspace = true }
 # Its build script detects the portable executor only through this feature.
 sp1-core-executor-runner = { workspace = true, features = ["portable"] }
 sp1-sdk                  = { workspace = true, features = ["cuda"] }

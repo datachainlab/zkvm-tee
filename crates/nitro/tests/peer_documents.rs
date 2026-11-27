@@ -1,8 +1,7 @@
 //! Claim documents of a composition between two Nitro enclaves of one EIF (measurement
 //! `a475fc3f…`), taken on EC2. A child enclave attested the leaf Guest's claim
-//! (`attest --peer-claim`), the claim document of `enclave_documents.rs`; a parent enclave,
-//! booted after the child stopped, admitted that claim by its document alone and attested the
-//! compose Guest's claim over it (`attest --peer`).
+//! (`attest --peer-claim`); a parent enclave, booted after the child stopped, admitted that claim
+//! by its document alone and attested the compose Guest's claim over it (`attest --peer`).
 use zkvm_tee_attest::{AdmissionError, ClaimCheckError, Policy, Verifiers, verify_claim_document};
 use zkvm_tee_nitro::{NitroVerifier, document};
 use zkvm_tee_types::{Digest, Evidence, MeasurementDigest, PeerTimes, PlatformKind};

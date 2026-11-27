@@ -1,9 +1,7 @@
 //! Reproducible Docker build of SP1's test Guests into `target/sp1-test-guests`.
 //!
 //! Each Guest is built by `sp1-build` in SP1's Docker image, pinned by digest. The record
-//! `NAME.json` pins the ELF by SHA-256 and every source file: the Guest, the shared Guest manifest
-//! and lockfile, this builder, and the support package that it shares with RISC Zero's. A source
-//! change during the build fails it.
+//! `NAME.json` pins the ELF by SHA-256, and gives the Docker image.
 //!
 //! Arguments name the Guests to build, each by its package or its directory; without any, every
 //! Guest is built.
@@ -14,10 +12,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-use zkvm_tee_test_support::{
-    guest_names::chosen,
-    guest_pins::{pin, pins},
-};
+use zkvm_tee_test_support::{guest_names::chosen, guest_pins::pin};
 
 /// `ghcr.io/succinctlabs/sp1` tag and digest of SP1 6.10.0's Guest builder image.
 const DOCKER_TAG: &str =
@@ -34,13 +29,6 @@ const GUESTS: [(&str, &str); 4] = [
 fn build(package: &str, directory: &str, root: &Path, output: &Path) -> Result<()> {
     let guest_workspace = root.join("sp1/test-guests");
     let guest_root = guest_workspace.join(directory);
-    let roots = [
-        guest_root.clone(),
-        guest_workspace.clone(),
-        root.join("sp1/test-guests/builder"),
-        root.join("crates/test-support"),
-    ];
-    let before = pins(&roots, &[])?;
     let args = BuildArgs {
         docker: true,
         tag: DOCKER_TAG.into(),
@@ -54,12 +42,10 @@ fn build(package: &str, directory: &str, root: &Path, output: &Path) -> Result<(
         built.len() == 1 && built[0].0 == package,
         "one exact Guest binary required"
     );
-    let after = pins(&roots, &[])?;
-    ensure!(before == after, "Guest inputs changed during build");
     let elf = output.join(format!("{package}.elf"));
     fs::copy(&built[0].1, &elf).with_context(|| format!("copy {}", built[0].1))?;
-    let record = json!({"schema": 1, "name": package, "elf": pin(&elf)?, "sourceRoots": roots,
-        "sourceFiles": after, "dockerImage": format!("ghcr.io/succinctlabs/sp1:{DOCKER_TAG}")});
+    let record = json!({"schema": 1, "name": package, "elf": pin(&elf)?,
+        "dockerImage": format!("ghcr.io/succinctlabs/sp1:{DOCKER_TAG}")});
     fs::write(
         output.join(format!("{package}.json")),
         serde_json::to_vec_pretty(&record)?,

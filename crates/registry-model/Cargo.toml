@@ -1,0 +1,15 @@
+[package]
+build                  = false
+description            = "The Rust model of zkvm-tee's registry contracts, which tests run and compare the contracts with (tests and tools only)"
+edition.workspace      = true
+name                   = "zkvm-tee-registry-model"
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+zkvm-tee-attest = { workspace = true }
+zkvm-tee-types  = { workspace = true }
+
+[lints]
+workspace = true

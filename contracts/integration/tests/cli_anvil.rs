@@ -38,9 +38,7 @@ use zkvm_tee_nitro::{
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_risc0::{journal_digest, ok_claim_digest};
-use zkvm_tee_sp1::{
-    ProgramVKey, claim_digest, onchain::GROTH16_VERIFIER_HASH, public_values_digest,
-};
+use zkvm_tee_sp1::{GROTH16_VERIFIER_HASH, ProgramVKey, claim_digest, public_values_digest};
 use zkvm_tee_types::{Digest, Measurement, PeerTimes, ReportData, TeeReceipt, address};
 
 const GENERATION: &str = concat!(

@@ -5042,6 +5042,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zkvm-tee-registry-model"
+version = "0.1.0"
+dependencies = [
+ "zkvm-tee-attest",
+ "zkvm-tee-types",
+]
+
+[[package]]
 name = "zkvm-tee-risc0"
 version = "0.1.0"
 dependencies = [
@@ -5080,6 +5088,7 @@ dependencies = [
  "zkvm-tee-enclave",
  "zkvm-tee-nitro",
  "zkvm-tee-protocol",
+ "zkvm-tee-registry-model",
  "zkvm-tee-risc0",
  "zkvm-tee-risc0-core",
  "zkvm-tee-risc0-exec",
@@ -5106,6 +5115,7 @@ dependencies = [
  "zkvm-tee-host",
  "zkvm-tee-nitro",
  "zkvm-tee-protocol",
+ "zkvm-tee-registry-model",
  "zkvm-tee-risc0",
  "zkvm-tee-risc0-core",
  "zkvm-tee-risc0-testkit",
@@ -5122,6 +5132,7 @@ dependencies = [
  "hex",
  "serde_json",
  "sha2 0.10.9",
+ "zkvm-tee-registry-model",
  "zkvm-tee-risc0",
  "zkvm-tee-types",
 ]

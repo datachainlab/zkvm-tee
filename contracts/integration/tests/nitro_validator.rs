@@ -7,13 +7,11 @@
 //! computes for the same signature.
 use alloy_primitives::{Address, B256, Bytes, keccak256};
 use alloy_sol_types::{Revert, SolCall, SolConstructor, SolError, sol};
-use zkvm_tee_attest::{
-    AdmissionError, EvidenceError, Policy, Verifiers,
-    onchain::{RegisterError, Registry},
-};
+use zkvm_tee_attest::{AdmissionError, EvidenceError, Policy, Verifiers};
 use zkvm_tee_cli::register::Chain;
 use zkvm_tee_contracts_integration::{Anvil, GENERATION, annotated, artifact, re_encoded};
 use zkvm_tee_nitro::{NitroVerifier, document};
+use zkvm_tee_registry_model::{RegisterError, Registry};
 use zkvm_tee_types::{Evidence, Measurement, PeerTimes, PlatformKind};
 
 sol! {

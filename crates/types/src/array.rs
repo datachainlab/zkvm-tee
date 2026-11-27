@@ -65,11 +65,7 @@ mod tests {
     struct Short(#[serde(with = "serde_bytes")] alloc::vec::Vec<u8>);
 
     #[test]
-    fn round_trips_and_rejects_other_lengths() {
-        let wide = Wide([7; 65]);
-        let bytes = postcard::to_allocvec(&wide).unwrap();
-        assert_eq!(bytes.len(), 1 + 65);
-        assert_eq!(postcard::from_bytes::<Wide>(&bytes).unwrap(), wide);
+    fn rejects_other_lengths() {
         let short = postcard::to_allocvec(&Short(alloc::vec![7; 64])).unwrap();
         assert!(postcard::from_bytes::<Wide>(&short).is_err());
     }

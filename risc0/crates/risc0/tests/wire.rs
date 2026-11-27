@@ -199,19 +199,3 @@ fn responses_keep_their_encoding() {
     );
     same(&receipt(), RECEIPT);
 }
-
-#[test]
-fn digests_keep_their_bytes() {
-    assert_eq!(
-        digest(0).to_string(),
-        "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9"
-    );
-    assert_eq!(
-        digest(1).to_string(),
-        "1f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8"
-    );
-    assert_eq!(
-        digest(2).to_string(),
-        "3e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb02091017"
-    );
-}

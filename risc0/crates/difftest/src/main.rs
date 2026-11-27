@@ -18,19 +18,18 @@ use risc0_zkvm::{
 };
 use std::{path::PathBuf, sync::Arc, time::Instant};
 use zk::{Proven, Stage};
-use zkvm_tee_attest::{Ephemeral, Platform, Policy, Verifiers, onchain::Registry};
+use zkvm_tee_attest::{Ephemeral, Platform, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
     SimulatedNitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::ErrorCode;
-use zkvm_tee_risc0::{
-    Attested, Flattened, Tree, journal_digest,
-    onchain::{InnerVerifier, VerifyError, ZkvmTeeVerifier},
-};
+use zkvm_tee_registry_model::Registry;
+use zkvm_tee_risc0::{Attested, Flattened, Tree, journal_digest};
 use zkvm_tee_risc0_core::{Engine, Limits};
 use zkvm_tee_risc0_exec::{InProcess, ReleaseAdapter, from_risc0, to_risc0};
+use zkvm_tee_risc0_testkit::model::{InnerVerifier, VerifyError, ZkvmTeeVerifier};
 use zkvm_tee_risc0_testkit::{
     Bypass, Guests, Probe, Tail, bypass, compose, compose_journal, guest_dir, items, nested, probe,
 };

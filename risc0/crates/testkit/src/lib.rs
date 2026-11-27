@@ -1,5 +1,6 @@
-//! Inputs and expected journals of the zkvm-tee test Guests (`risc0/test-guests/`), shared by tests
-//! and the differential tool. Not part of the library.
+//! Inputs and expected journals of the zkvm-tee test Guests (`risc0/test-guests/`), and the models
+//! of the RISC Zero verifier contracts ([`model`]), shared by tests and the differential tool. Not
+//! part of the library.
 //!
 //! Build the Guests first:
 //! `cargo run --manifest-path risc0/test-guests/builder/Cargo.toml --locked --release`.
@@ -9,6 +10,7 @@ use zkvm_tee_risc0::{Execution, Tree, journal_digest};
 use zkvm_tee_types::{Digest, keccak256};
 
 mod artifact;
+pub mod model;
 pub use artifact::Artifact;
 
 pub const LEAF: &str = "zkvm-tee-risc0-test-leaf";

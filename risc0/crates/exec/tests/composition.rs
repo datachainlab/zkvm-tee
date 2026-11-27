@@ -1,26 +1,23 @@
 //! Compositions on the enclave runtime with RISC Zero's engine and a simulated platform, verified
-//! through the onchain verifier models. Requires the test Guest build records (see
-//! `zkvm-tee-risc0-testkit`):
+//! through the models of the verifier contracts (`zkvm_tee_risc0_testkit::model`). Requires the
+//! test Guest build records (see `zkvm-tee-risc0-testkit`):
 //! `cargo test --manifest-path risc0/Cargo.toml -p zkvm-tee-risc0-exec --features execute -- --include-ignored`.
 use risc0_zkvm::{ReceiptClaim, compute_image_id, sha::Digestible};
 use std::sync::Arc;
-use zkvm_tee_attest::{
-    AdmissionError, Ephemeral, EvidenceError, Platform, Policy, Verifiers,
-    onchain::{RegisterError, Registry},
-};
+use zkvm_tee_attest::{AdmissionError, Ephemeral, EvidenceError, Platform, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ErrorCode, ErrorReport};
+use zkvm_tee_registry_model::{RegisterError, Registry};
 use zkvm_tee_risc0::{
-    Attested, Execution, Tree, journal_digest, ok_claim_digest,
-    onchain::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier},
-    verify_claim_document,
+    Attested, Execution, Tree, journal_digest, ok_claim_digest, verify_claim_document,
 };
 use zkvm_tee_risc0_core::{Engine, Limits};
 use zkvm_tee_risc0_exec::{InProcess, ReleaseAdapter, from_risc0, to_risc0};
+use zkvm_tee_risc0_testkit::model::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier};
 use zkvm_tee_risc0_testkit::{Guests, Tail, compose, compose_journal, leaf, leaf_target, nested};
 use zkvm_tee_types::{Address, Digest, Evidence, NO_PEERS};
 
@@ -408,31 +405,4 @@ fn verifier_requires_both_factors_over_the_same_claim() {
         Err(RegisterError::Admission(AdmissionError::Evidence(EvidenceError::Certificate(error))))
             if error.contains("AWS Nitro root")
     ));
-}
-
-#[test]
-#[ignore = "requires the test Guest build records"]
-fn revoking_a_key_stops_its_receipts_only() {
-    let guests = Guests::load();
-    let platform = simulated("a");
-    let ((a, a_document), (b, b_document)) = (boot(&platform), boot(&platform));
-    let mut registry = registered(&platform, &[&a_document, &b_document]);
-    let now = platform.now_ms();
-    let image = guests.leaf.image_id;
-    let [from_a, from_b] =
-        [&a, &b].map(|enclave| attest(enclave, &leaf(&guests, "leaf", 1, b"a")).unwrap());
-    assert_eq!(submit(&registry, &from_b, image, now), Ok(b.signer()));
-
-    // A revoked key stops at once, whatever its lifetime; the other keys go on.
-    registry.revoke(&[b.signer()]);
-    assert_eq!(
-        submit(&registry, &from_b, image, now),
-        Err(VerifyError::InactiveSigner(b.signer()))
-    );
-    assert_eq!(submit(&registry, &from_a, image, now), Ok(a.signer()));
-    // It never registers again.
-    assert_eq!(
-        registry.register(&b_document, now),
-        Err(RegisterError::Revoked(b.signer()))
-    );
 }

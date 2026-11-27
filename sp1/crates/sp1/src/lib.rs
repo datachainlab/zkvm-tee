@@ -10,16 +10,16 @@
 //!   whose answer is an [`Attested`]; [`Request`] and [`Response`] are the protocol's messages
 //!   for it.
 //! - [`Execution`] and [`Tree`]: composition trees, flattened into requests.
+//! - [`GROTH16_VERIFIER_HASH`] and [`GROTH16_VK_ROOT`]: what identifies the release's Groth16
+//!   verifier.
 //! - With the `attest` feature, `verify_receipt` and `verify_claim_document`, which recompute the
-//!   claim from a verifying key and public values, and `onchain`, the models of
-//!   `Sp1TeeVerifier` and `Sp1ZkvmTeeVerifier`.
+//!   claim from a verifying key and public values.
 //!
 //! Receipts, seals and claim documents are the ones every zkVM shares (`zkvm-tee-types`), with the
 //! same domains as RISC Zero's; only the claim and its tag are SP1's.
 mod claim;
+mod groth16;
 mod message;
-#[cfg(feature = "attest")]
-pub mod onchain;
 mod request;
 #[cfg(feature = "attest")]
 mod verify;
@@ -27,6 +27,7 @@ mod verify;
 #[cfg(feature = "claim")]
 pub use claim::claim_digest;
 pub use claim::{CLAIM_LABEL, KOALABEAR_PRIME, ProgramVKey, Statement, public_values_digest};
+pub use groth16::{GROTH16_VERIFIER_HASH, GROTH16_VK_ROOT};
 pub use message::{AttestRequest, Attested, Node, NodeReport, Request, Response, Sp1, caps};
 pub use request::{Execution, Flattened, RequestBuilder, Tree};
 #[cfg(feature = "attest")]
