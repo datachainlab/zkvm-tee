@@ -232,7 +232,7 @@ Each `crates/NAME` directory contains the `zkvm-tee-NAME` package, and each `ris
 | `crates/nitro`, `crates/kms` | Nitro attestation and KMS-backed key sealing |
 | `crates/p384-hints` | The P-384 hints of nitro-validator's hinted verifier, which the CLI sends to register a key in a `NitroValidator` registry |
 | `crates/host` | TCP/vsock enclave clients and host-side KMS request signing and relay |
-| `crates/test-support` | Support that both zkVMs' tests and test Guest builders share: the simulator tests' process and TCP setup, the list and SHA-256 of a Guest build's inputs, and the choice of Guests by name |
+| `crates/test-support` | Support that both zkVMs' tests and test Guest builders share: the simulator tests' process and TCP setup, the SHA-256 of a Guest's ELF for its build record, and the choice of Guests by name |
 | `crates/registry-model` | The Rust model of the registry contracts, for tests and tools: `contracts/integration` compares the contracts with it, and both zkVMs' verifier models run on it |
 | `risc0/crates/risc0` | RISC Zero claims, its `Attest` messages and their construction, and what identifies the release's Groth16 verifier; the `attest` feature adds receipt checks |
 | `risc0/crates/core` | RISC Zero's engine without RISC Zero's crates: request checks, DAG resolution, budgets and the claim checks |
