@@ -105,7 +105,8 @@ impl KeyArn {
 /// Whether `region` has the form of an AWS region, such as `us-east-1` or `us-gov-west-1`: two
 /// letters, one or more words, and a number. The endpoint is named after it, and a name of
 /// another form could be another service's.
-fn is_region(region: &str) -> bool {
+#[must_use]
+pub fn is_region(region: &str) -> bool {
     let words: Vec<&str> = region.split('-').collect();
     let lowercase = |word: &&str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase());
     let [area, middle @ .., number] = words.as_slice() else {

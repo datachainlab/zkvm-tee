@@ -190,8 +190,9 @@ key/document binding, that the document is a sealed key's, and the enclave's own
 [KMS sealing](NITRO.md#seal-a-signing-key-with-kms) is designed to leave the host and the AWS
 account untrusted: the enclave seals a new key only under a KMS key that it creates itself,
 giving it in the creating call a policy that releases a data key only for an enclave attested
-with its own PCR0–2 and denies every change to itself. The KMS key never has another policy, so
-a principal of the account can keep a sealed key from being restored but cannot open it.
+with its own PCR0–2 and denies every change to itself. The KMS key has no earlier policy, grant
+or data key, so that policy lets a principal of the account keep a sealed key from being
+restored, and gives it no way to open one.
 
 ### Registration
 

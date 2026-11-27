@@ -153,6 +153,8 @@ mod tests {
             simulated.as_str(),
             "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --proxy-port 8001",
             "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --external-proxy",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd --signer 0x0000000000000000000000000000000000000002",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd --signer 0x0000000000000000000000000000000000000002 --created-since 1800000000 --days 30",
             "nitro sealing signer 127.0.0.1:7000 --region REGION --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity document.cbor --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity --sealed sealed.bin --json",
@@ -201,6 +203,22 @@ mod tests {
     }
 
     #[test]
+    fn sealing_needs_the_image_that_the_credentials_serve() {
+        // Before it connects: the enclave at the address would have its KMS requests signed.
+        let line = "nitro init vsock:16:5005 --document D --kms us-east-1 --sealed FILE";
+        let cli = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' '))).unwrap();
+        let error = match cli.command {
+            Command::Nitro(command) => command.run().unwrap_err(),
+            #[cfg(feature = "ethereum")]
+            Command::Ethereum(_) => unreachable!(),
+        };
+        assert!(
+            error.to_string().contains("--kms needs --measurement"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
     fn flags_that_would_do_nothing_are_refused() {
         for line in [
             "nitro init 127.0.0.1:5005 --document D --kms REGION --sealed FILE --simulation",
@@ -216,6 +234,7 @@ mod tests {
             "nitro init vsock:16:5005 --document D --external-proxy",
             "nitro init 127.0.0.1:5005 --document D --sealed FILE",
             "nitro attest --zkvm zisk 127.0.0.1:5005 guest.elf",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd",
         ] {
             parses(line, false);
         }

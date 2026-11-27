@@ -10,11 +10,13 @@
 //! - the test Guests, as for the simulated tests, and Foundry's `anvil`.
 //!
 //! The instance's role signs the enclaves' KMS requests: the instance needs no credentials. A
-//! test that seals a key leaves a KMS key, whose deletion it schedules with the AWS CLI when it
-//! ends: the role needs `kms:ScheduleKeyDeletion` for that, besides what sealing needs. With
-//! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys, which the `sealed.bin` of each
-//! test directory names (`zkvm-tee nitro identity --sealed`) until the next run clears the
-//! directories.
+//! test whose enclave creates a KMS key schedules that key's deletion with the AWS CLI when it
+//! ends, after it has read the key's description: the role needs `kms:DescribeKey` and
+//! `kms:ScheduleKeyDeletion` for that, besides what sealing needs. With
+//! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys. Those, and the keys that a test
+//! could not schedule, are listed in `kms-keys-left.txt` beside the test directories, which no
+//! test clears. The keys of a test that did not end are named in the `.log` files of its
+//! directory, and join that list when the same test starts again.
 use crate::support::{
     Enclave, Platform, Run, STARTUP, Zkvm, enclaves, host_server, nitro_cli, string,
 };
@@ -25,6 +27,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use zkvm_tee_cli::sealing::SIGNED_CREATION;
 use zkvm_tee_protocol::SealedKey;
 
 /// The enclave's port, which its EIF fixes.
@@ -90,6 +93,27 @@ fn a_sealed_key_opens_only_for_its_own_eif() {
         run.refused(&args, "AccessDeniedException");
         drop(enclave);
         assert_eq!(run.read("theirs.bin"), theirs);
+    }
+}
+
+/// `init --kms` signs nothing for an enclave of another image than `--measurement` names: an
+/// enclave of each EIF, booted with the other EIF's measurement, has no KMS key created.
+#[test]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
+fn nothing_is_signed_for_an_enclave_of_another_image() {
+    let _turn = turn();
+    let images = [Zkvm::Risc0, Zkvm::Sp1].map(|zkvm| Image::new(zkvm, "other-image"));
+    for (i, (run, image)) in images.iter().enumerate() {
+        let (_, other) = &images[1 - i];
+        let enclave = image.start(run, "other");
+        let mut init = image.init(&enclave, "sealed.bin", "generation.cbor");
+        let named = init.iter().position(|arg| arg == "--measurement").unwrap() + 1;
+        init[named].clone_from(&other.measurement);
+        run.refused(&init, "which no --measurement names");
+        drop(enclave);
+        assert!(!run.dir.join("sealed.bin").exists());
+        let said = String::from_utf8(run.read("commands.log")).unwrap();
+        assert!(!said.contains(SIGNED_CREATION), "{said}");
     }
 }
 

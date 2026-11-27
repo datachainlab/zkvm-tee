@@ -1,7 +1,7 @@
 //! Generate or restore an enclave signing key sealed with AWS KMS.
 use crate::{
     Connect, KeyArn, Kms, KmsError, Recipient, Signer,
-    policy::key_policy,
+    policy::{key_description, key_policy},
     seal::{seal, unseal},
 };
 use k256::{ecdsa::SigningKey, elliptic_curve::zeroize::Zeroizing};
@@ -81,7 +81,7 @@ impl<S: Signer, C: Connect> KmsKeys<S, C> {
                 let key = Ephemeral::generate(platform).map_err(|e| error(&e))?;
                 let signer = address(key.verifying_key());
                 let policy = key_policy(self.kms.location().account(), [&pcr0, &pcr1, &pcr2]);
-                let description = format!("zkvm-tee sealing key of 0x{}", hex::encode(signer));
+                let description = key_description(&signer);
                 let arn = self
                     .kms
                     .create_key(&policy, &description, now_ms)

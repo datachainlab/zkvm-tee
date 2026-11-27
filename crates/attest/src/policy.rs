@@ -313,7 +313,9 @@ impl std::error::Error for ReceiptCheckError {}
 /// peer evidence fresh. `expected` is the claim the caller recomputed from what it verifies, never
 /// the receipt's: each zkVM's crate does so (for RISC Zero, `zkvm_tee_risc0::verify_receipt` from
 /// the image ID and journal). A cached signer does not bypass a later change to the measurement
-/// allow-list.
+/// allow-list. Whether sealed keys count is not asked again: it is decided when a key is
+/// admitted, as a registry fixes it at its deployment, so admit the key anew under a policy
+/// that changed it.
 /// # Errors
 /// See [`ReceiptCheckError`].
 pub fn verify_receipt(

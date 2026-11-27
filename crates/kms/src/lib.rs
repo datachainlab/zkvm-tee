@@ -2,11 +2,12 @@
 //!
 //! An enclave seals its signing key with a data key of its own. It creates a KMS key for it
 //! (`CreateKey`) whose policy, from the key's creation on, releases data keys only to a document
-//! with the enclave's PCR0–2. KMS generates the data key (`GenerateDataKey`) and returns it
-//! encrypted to a one-time RSA key that such a document binds (`Recipient`). The host stores the
-//! KMS key's ARN, the wrapped data key, the sealed signing key and the key's generation document;
-//! a later boot of the same image unwraps the data key (`Decrypt`), opens the signing key and
-//! returns the stored document, on any instance of the account.
+//! with the enclave's PCR0–2. KMS generates the data key (`GenerateDataKey`), under an encryption
+//! context that only sealing uses, and returns it encrypted to a one-time RSA key that such a
+//! document binds (`Recipient`). The host stores the KMS key's ARN, the wrapped data key, the
+//! sealed signing key and the key's generation document; a later boot of the same image unwraps
+//! the data key (`Decrypt`), opens the signing key and returns the stored document, on any
+//! instance of the account.
 //!
 //! - [`policy`]: the key policy an enclave gives its KMS key, and the key metadata it requires.
 //! - `sigv4` (feature `signer`): the host signs each request with its AWS credentials, which
@@ -32,7 +33,7 @@ mod provider;
 #[cfg(feature = "enclave")]
 mod seal;
 
-pub use arn::{ArnError, KeyArn, Location};
+pub use arn::{ArnError, KeyArn, Location, is_region};
 #[cfg(feature = "enclave")]
 pub use client::{Connect, Kms, KmsError, Recipient, Signer};
 #[cfg(feature = "enclave")]

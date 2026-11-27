@@ -16,5 +16,11 @@ serde_json        = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 vsock = { workspace = true }
 
+# The enclave's KMS client, on a simulated platform: what it asks is what the host's signing is
+# tested with.
+[dev-dependencies]
+zkvm-tee-kms   = { workspace = true, features = ["enclave", "signer"] }
+zkvm-tee-nitro = { workspace = true, features = ["sim"] }
+
 [lints]
 workspace = true

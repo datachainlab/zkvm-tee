@@ -664,6 +664,39 @@ fn zkvm_tee_own_sealed_key_document_registers_as_the_policy_admits_it() {
     }
 }
 
+/// The measurement is checked before the kind: a sealed key's document of an image that is not
+/// allowed is refused for its image, whether sealed keys register or not.
+#[test]
+fn a_sealed_key_of_an_image_that_is_not_allowed_is_refused_for_its_image() {
+    let issued_ms = issued_ms(HELLO);
+    let platform = SimulatedNsm::new(
+        SimulatedNsm::pcrs("zkvm-tee-contracts-integration"),
+        Clock::manual(issued_ms),
+    );
+    let measurement = platform.measurement().unwrap().digest();
+    let now = issued_ms / 1000 + 10;
+    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let sealed = platform
+        .attest(&ReportData::sealed_key_document([7; 20]), &[])
+        .unwrap();
+    for sealed_keys in [false, true] {
+        let mut deployment = Deployment::deploy(now - 100, HOUR_MS, sealed_keys);
+        deployment.advance(now);
+        let revert = deployment.try_register(&sealed.document).unwrap_err();
+        let refused = ZkvmTeeRegistry::MeasurementNotAllowed::abi_decode(&revert).unwrap();
+        assert_eq!(refused.measurement, B256::from(measurement.0));
+        let policy = Policy {
+            measurements: [].into(),
+            max_age_ms: HOUR_MS,
+            sealed_keys,
+        };
+        assert_eq!(
+            policy.admit(&verifiers, &sealed, now * 1000),
+            Err(AdmissionError::Measurement(measurement))
+        );
+    }
+}
+
 #[test]
 fn sealed_keys_register_as_the_policy_admits_them() {
     let issued_ms = issued_ms(HELLO);

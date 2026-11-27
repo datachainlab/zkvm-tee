@@ -12,7 +12,7 @@ use crate::{
     nitro::{Client, Job, Sp1Client, measurement_digest, read, report_risc0, report_sp1},
     now_ms,
     output::Output,
-    sealing::KmsOpts,
+    sealing::{Began, KmsOpts},
     verifiers,
 };
 use anyhow::{Context as _, Result, bail, ensure};
@@ -173,6 +173,8 @@ impl Serve {
     /// already, the document kept from its boot.
     fn boot_or_load(&self) -> Result<Evidence> {
         self.sealing.check_document(&self.document)?;
+        // Before the enclave says anything, its status included.
+        let began = Began::now()?;
         let mut client = Client::open(&self.address)?;
         match client.status() {
             Ok(_) => self.kept(),
@@ -183,7 +185,8 @@ impl Serve {
                         &self.address,
                         &mut client,
                         region,
-                        &self.document,
+                        self.measurement,
+                        began,
                         &mut out,
                     )?,
                     None => client.init()?,

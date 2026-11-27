@@ -13,6 +13,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use zkvm_tee_cli::sealing::{NAMED_KEY as CREATED, SIGNED_CREATION as CREATION};
 use zkvm_tee_protocol::SealedKey;
 
 /// The private key of Anvil's first account.
@@ -242,7 +243,7 @@ impl Drop for Enclave {
 pub fn nitro_cli<S: AsRef<OsStr>>(args: &[S]) -> Output {
     let mut command = Command::new("nitro-cli");
     command.args(args);
-    within(command, COMMAND)
+    within(command, COMMAND, None)
 }
 
 /// One test's directory, where its commands run, on its platform.
@@ -252,34 +253,178 @@ pub struct Run {
     pub dir: PathBuf,
 }
 
-/// On Nitro, a test's enclave creates a KMS key for the key it seals in `sealed.bin`, which
-/// nothing else uses: the test schedules its deletion when it ends, and fails if it cannot,
-/// unless it fails already. With `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the keys are left to
-/// whoever runs the tests.
+/// The file that marks a test directory whose KMS keys are settled.
+const SETTLED: &str = "kms-keys.settled";
+
+/// The KMS keys that a test's enclaves created, as its commands said on their standard error
+/// while they signed the enclaves' requests (the command line's `SIGNED_CREATION`, then its
+/// `NAMED_KEY`): a record that waits neither for a sealed key to be written nor for the
+/// command to end.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct KmsKeys {
+    /// A key that an enclave named as the one it created, and the signing key it is for.
+    created: Vec<(String, String)>,
+    /// A signing key whose KMS key's creation was signed, and no key named for it after.
+    unnamed: Vec<String>,
+}
+
+impl KmsKeys {
+    fn of(log: &str) -> Self {
+        let mut keys = Self::default();
+        for line in log.lines() {
+            if let Some((_, signer)) = line.split_once(CREATION) {
+                keys.unnamed.push(signer.trim().to_owned());
+            } else if let Some((_, named)) = line.split_once(CREATED)
+                && let Some((signer, key)) = named.trim().split_once(": ")
+            {
+                if let Some(creation) = keys.unnamed.iter().position(|unnamed| unnamed == signer) {
+                    keys.unnamed.remove(creation);
+                }
+                keys.created.push((key.to_owned(), signer.to_owned()));
+            }
+        }
+        keys
+    }
+}
+
+/// The list of the KMS keys that tests left, for whoever runs them: a key that a test kept
+/// (`ZKVM_TEE_NITRO_KEEP_KMS_KEYS`) or could not schedule for deletion, and, once the same test
+/// starts again, the keys of a test that did not end: until then those are in the `.log` files
+/// of its directory alone. No test clears the list, which is under Cargo's target directory
+/// with the test directories: read both before that directory is removed.
+fn ledger() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("e2e")
+        .join("kms-keys-left.txt")
+}
+
+/// The output of a test's commands and processes: every `.log` of its directory.
+fn logs(dir: &Path) -> String {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|file| file.extension().is_some_and(|extension| extension == "log"))
+        .collect();
+    files.sort();
+    let mut logs = String::new();
+    for file in files {
+        logs.push_str(&String::from_utf8_lossy(
+            &fs::read(file).unwrap_or_default(),
+        ));
+        logs.push('\n');
+    }
+    logs
+}
+
+/// Schedules the deletion of a KMS key, by its ARN and its signing key.
+type Delete<'a> = &'a mut dyn FnMut(&str, &str) -> Result<(), String>;
+
+/// Settle the KMS keys of the test directory `dir`, and mark it settled. `delete` schedules the
+/// deletion of a key that the test's commands named as created, by its ARN and its signing key,
+/// and of no other. A key that it cannot schedule, or that no `delete` is given for, a creation
+/// that named no key, and a `sealed.bin` whose key no command named, are added to `ledger`.
+/// Returns what went wrong, for the test to fail with.
+fn settle(dir: &Path, ledger: &Path, mut delete: Option<Delete<'_>>) -> Vec<String> {
+    let keys = KmsKeys::of(&logs(dir));
+    let (mut left, mut wrong) = (Vec::new(), Vec::new());
+    for (key, signer) in &keys.created {
+        match delete.as_mut().map(|delete| delete(key, signer)) {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                left.push(format!("{key} of {signer}"));
+                wrong.push(format!("the KMS key {key} of {signer} is left: {error}"));
+            }
+            None => left.push(format!("{key} of {signer}")),
+        }
+    }
+    for signer in &keys.unnamed {
+        left.push(format!("a key of {signer}, if KMS created it"));
+        wrong.push(format!(
+            "the creation of a KMS key of {signer} was signed, and no request named the key"
+        ));
+    }
+    let sealed = fs::read(dir.join("sealed.bin"))
+        .ok()
+        .and_then(|sealed| postcard::from_bytes::<SealedKey>(&sealed).ok());
+    if let Some(sealed) = sealed
+        && keys.created.iter().all(|(key, _)| *key != sealed.key_arn)
+    {
+        left.push(format!("{}, which sealed.bin names", sealed.key_arn));
+        wrong.push(format!(
+            "sealed.bin names the KMS key {}, which no command named as created",
+            sealed.key_arn
+        ));
+    }
+    if !left.is_empty() {
+        let mut list = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(ledger)
+            .unwrap_or_else(|error| panic!("{}: {error}: left {left:?}", ledger.display()));
+        for key in &left {
+            writeln!(list, "{}: {key}", dir.display()).unwrap();
+        }
+    }
+    fs::write(dir.join(SETTLED), "").unwrap();
+    wrong
+}
+
+/// A new, empty test directory at `dir`. The KMS keys of an earlier test there that did not
+/// end, and so did not settle them, go to `ledger` first.
+fn fresh(dir: &Path, ledger: &Path) {
+    if dir.exists() && !dir.join(SETTLED).exists() {
+        settle(dir, ledger, None);
+    }
+    match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            panic!("cannot clear {}: {error}", dir.display())
+        }
+        _ => {}
+    }
+    fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    fs::create_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
+}
+
+/// On Nitro, a test's enclaves create KMS keys for the keys they seal, which nothing else uses.
+/// When the test ends, it schedules the deletion of each key that its commands named as
+/// created, and fails if a key is left, unless it fails already. With
+/// `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, it leaves the keys, listed in `kms-keys-left.txt` beside
+/// the test directories, to whoever runs the tests.
 impl Drop for Run {
     fn drop(&mut self) {
-        if !self.nitro() || std::env::var_os("ZKVM_TEE_NITRO_KEEP_KMS_KEYS").is_some() {
+        if !self.nitro() {
             return;
         }
-        let Ok(sealed) = fs::read(self.dir.join("sealed.bin")) else {
-            return;
+        let mut delete = |key: &str, signer: &str| {
+            let output = self.cli(&[
+                "nitro",
+                "sealing",
+                "delete-kms-key",
+                key,
+                "--signer",
+                signer,
+            ]);
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            }
         };
-        let Ok(sealed) = postcard::from_bytes::<SealedKey>(&sealed) else {
-            return;
-        };
-        let key = sealed.key_arn.as_str();
-        let output = self.cli(&["nitro", "sealing", "delete-kms-key", key]);
-        if output.status.success() {
-            return;
-        }
-        let left = format!(
-            "the KMS key {key} is left: schedule its deletion: {}",
-            String::from_utf8_lossy(&output.stderr)
+        let keep = std::env::var_os("ZKVM_TEE_NITRO_KEEP_KMS_KEYS").is_some();
+        let wrong = settle(
+            &self.dir,
+            &ledger(),
+            if keep { None } else { Some(&mut delete) },
         );
+        if wrong.is_empty() {
+            return;
+        }
+        let wrong = format!("{}: see {}", wrong.join("; "), ledger().display());
         if thread::panicking() {
-            eprintln!("{left}");
+            eprintln!("{wrong}");
         } else {
-            panic!("{left}");
+            panic!("{wrong}");
         }
     }
 }
@@ -289,8 +434,7 @@ impl Run {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("e2e")
             .join(format!("{}-{}-{name}", platform.name(), zkvm.name()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        fresh(&dir, &ledger());
         Self {
             zkvm,
             platform,
@@ -334,7 +478,9 @@ impl Run {
             .key_arn
     }
 
-    /// `zkvm-tee ARGS` in the directory, within `COMMAND`.
+    /// `zkvm-tee ARGS` in the directory, within `COMMAND`. What it says on its standard error
+    /// goes to `commands.log` as it says it: there a command names the KMS key that its enclave
+    /// created, also if the command, or the test, is stopped before its end.
     pub fn cli<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
         command
@@ -342,7 +488,7 @@ impl Run {
             .current_dir(&self.dir)
             .env("ZKVM_TEE_PRIVATE_KEY", KEY)
             .env("NO_COLOR", "1");
-        within(command, COMMAND)
+        within(command, COMMAND, Some(&self.dir.join("commands.log")))
     }
 
     /// The standard output of `zkvm-tee ARGS`, which must succeed.
@@ -1020,24 +1166,46 @@ impl Drop for Process {
     }
 }
 
-/// Run `command` to its end, killing it after `limit`.
-fn within(mut command: Command, limit: Duration) -> Output {
+/// Run `command` to its end, killing it after `limit`. What it says on its standard error is
+/// appended to `log`, if one is given, as it says it: a command that is killed, here or with
+/// the test, leaves there what it had said.
+fn within(mut command: Command, limit: Duration, log: Option<&Path>) -> Output {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
-    let read = |stream: Option<Box<dyn Read + Send>>| {
-        let mut stream = stream.unwrap();
-        thread::spawn(move || {
-            let mut out = Vec::new();
-            let _ = stream.read_to_end(&mut out);
-            out
-        })
-    };
-    let stdout = read(child.stdout.take().map(|s| Box::new(s) as _));
-    let stderr = read(child.stderr.take().map(|s| Box::new(s) as _));
+    let mut log = log.map(|log| {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .unwrap_or_else(|error| panic!("{}: {error}", log.display()))
+    });
+    let mut out = child.stdout.take().unwrap();
+    let stdout = thread::spawn(move || {
+        let mut printed = Vec::new();
+        let _ = out.read_to_end(&mut printed);
+        printed
+    });
+    let mut err = child.stderr.take().unwrap();
+    let stderr = thread::spawn(move || {
+        let (mut said, mut buffer) = (Vec::new(), [0; 4096]);
+        loop {
+            match err.read(&mut buffer) {
+                Ok(0) => break said,
+                Ok(read) => {
+                    if let Some(log) = &mut log {
+                        log.write_all(&buffer[..read]).unwrap();
+                    }
+                    said.extend_from_slice(&buffer[..read]);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break said,
+            }
+        }
+    });
     let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -1046,6 +1214,12 @@ fn within(mut command: Command, limit: Duration) -> Output {
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
+            // All that it said is in the log before the test fails. A process that it left
+            // may hold its standard error open: that one is not waited for.
+            let killed = Instant::now();
+            while !stderr.is_finished() && killed.elapsed() < Duration::from_secs(2) {
+                thread::sleep(Duration::from_millis(20));
+            }
             panic!("{command:?} did not end within {limit:?}");
         }
         thread::sleep(Duration::from_millis(20));
@@ -1167,4 +1341,139 @@ fn described<S: AsRef<OsStr>>(args: &[S], output: &Output) -> String {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
+}
+
+/// A new directory for a test of what these tests do with KMS keys.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("e2e-harness")
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_kms_keys_of_a_test_are_those_that_its_commands_named() {
+    let log = format!(
+        "{CREATION}0xaa\n{CREATED}0xaa: arn:a\nnot signing the KMS \"Decrypt\" request\n\
+         {CREATION}0xbb\n{CREATION}0xcc\nError: the boot failed\n{CREATED}0xcc: arn:c\n"
+    );
+    let named = |key: &str, signer: &str| (key.to_owned(), signer.to_owned());
+    assert_eq!(
+        KmsKeys::of(&log),
+        KmsKeys {
+            created: vec![named("arn:a", "0xaa"), named("arn:c", "0xcc")],
+            unnamed: vec!["0xbb".to_owned()],
+        }
+    );
+    // A restoration creates no key.
+    assert_eq!(
+        KmsKeys::of("sealed      restored from sealed.bin\n"),
+        KmsKeys::default()
+    );
+}
+
+#[test]
+fn a_test_settles_the_kms_keys_that_its_commands_named_and_no_other() {
+    let root = scratch("settle");
+    let (dir, ledger) = (root.join("run"), root.join("left.txt"));
+    let said = |name: &str, lines: &str| fs::write(dir.join(name), lines).unwrap();
+    let listed = || fs::read_to_string(&ledger).unwrap_or_default();
+    fresh(&dir, &ledger);
+    said(
+        "commands.log",
+        &format!("{CREATION}0xaa\n{CREATED}0xaa: arn:a\n{CREATION}0xbb\n{CREATED}0xbb: arn:b\n"),
+    );
+    // It deletes each key that a command named, with its signing key, and lists the one it
+    // could not.
+    let mut deleted = Vec::new();
+    let mut delete = |key: &str, signer: &str| {
+        deleted.push((key.to_owned(), signer.to_owned()));
+        if key == "arn:b" {
+            Err("denied".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    let wrong = settle(&dir, &ledger, Some(&mut delete));
+    assert_eq!(
+        deleted,
+        [
+            ("arn:a".to_owned(), "0xaa".to_owned()),
+            ("arn:b".to_owned(), "0xbb".to_owned())
+        ]
+    );
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    let left = listed();
+    assert!(
+        left.contains("arn:b of 0xbb") && !left.contains("arn:a"),
+        "{left}"
+    );
+    // The next test there starts in an empty directory, and lists nothing again.
+    fresh(&dir, &ledger);
+    assert_eq!(listed(), left);
+    assert!(fs::read_dir(&dir).unwrap().next().is_none());
+
+    // A test that did not end settled nothing: the next one lists its keys, and a creation
+    // that named no key, before it clears the directory.
+    said(
+        "first.log",
+        &format!("{CREATION}0xcc\n{CREATED}0xcc: arn:c\n{CREATION}0xdd\n"),
+    );
+    fresh(&dir, &ledger);
+    let left = listed();
+    assert!(
+        left.contains("arn:c of 0xcc") && left.contains("a key of 0xdd"),
+        "{left}"
+    );
+
+    // Keys that are kept are listed, and none is deleted. A sealed key under a key that no
+    // command named is reported: the record and the commands disagree.
+    said(
+        "commands.log",
+        &format!("{CREATION}0xee\n{CREATED}0xee: arn:e\n"),
+    );
+    assert_eq!(settle(&dir, &ledger, None), Vec::<String>::new());
+    assert!(listed().contains("arn:e of 0xee"), "{}", listed());
+    let sealed = SealedKey {
+        key_arn: "arn:f".to_owned(),
+        data_key: Vec::new(),
+        key: Vec::new(),
+        document: zkvm_tee_types::Evidence {
+            kind: zkvm_tee_types::PlatformKind::Nitro,
+            document: Vec::new(),
+        },
+    };
+    fs::write(
+        dir.join("sealed.bin"),
+        postcard::to_allocvec(&sealed).unwrap(),
+    )
+    .unwrap();
+    let mut deleted = Vec::new();
+    let mut delete = |key: &str, _: &str| {
+        deleted.push(key.to_owned());
+        Ok(())
+    };
+    let wrong = settle(&dir, &ledger, Some(&mut delete));
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    // It is listed, and not deleted: only what a command named is.
+    assert_eq!(deleted, ["arn:e"]);
+    assert!(
+        listed().contains("arn:f, which sealed.bin names"),
+        "{}",
+        listed()
+    );
+}
+
+#[test]
+fn a_command_that_is_stopped_leaves_what_it_said() {
+    let log = scratch("stopped").join("commands.log");
+    let stopped = std::panic::catch_unwind(|| {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo said >&2; exec sleep 30"]);
+        within(command, Duration::from_millis(500), Some(&log))
+    });
+    assert!(stopped.is_err());
+    assert_eq!(fs::read_to_string(&log).unwrap(), "said\n");
 }

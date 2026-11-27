@@ -14,6 +14,9 @@
 //!   customer-managed, single-region symmetric key whose material KMS generated, as the enclave
 //!   asked. Imported material or a custom key store could be known outside KMS, and a replica
 //!   in another region has a policy of its own.
+//! - **Data keys** ([`DATA_KEY_CONTEXT`]): the enclave asks for and unwraps data keys under an
+//!   encryption context of its own, so that its requests open nothing that another use
+//!   encrypted, on whatever KMS key a sealed key names.
 //! - `sealing_policy_pcrs` (feature `signer`): whether a policy's text is that policy for an
 //!   account, and for which PCRs. The host's signer signs the creation of a key only with such a
 //!   policy for its own account; no enclave reads a policy.
@@ -27,6 +30,35 @@ pub const POLICY_ID: &str = "zkvm-tee-sealing-v1";
 /// The tag an enclave puts on the sealing key it creates, so that a host role's IAM policy can
 /// allow sealing keys by tag. Nobody can change a key's tags later.
 pub const KEY_TAG: (&str, &str) = ("zkvm-tee", "sealing");
+
+/// The encryption context of an enclave's data keys. KMS unwraps a data key only with the
+/// context that it was made with, so what an enclave has KMS unwrap is a data key made for
+/// sealing, whatever KMS key a sealed key names: nothing that another use encrypted.
+pub const DATA_KEY_CONTEXT: (&str, &str) = ("zkvm-tee", "sealing");
+
+/// The `EncryptionContext` of an enclave's requests for a data key: [`DATA_KEY_CONTEXT`].
+#[must_use]
+pub fn data_key_context() -> Value {
+    let (name, value) = DATA_KEY_CONTEXT;
+    json!({ name: value })
+}
+
+/// The description an enclave gives the KMS key that it creates for the signing key of
+/// `signer`. The key policy lets nobody change it, so it tells whoever retires a signing key
+/// which KMS key was created for it.
+#[must_use]
+pub fn key_description(signer: &[u8; 20]) -> String {
+    format!("zkvm-tee sealing key of 0x{}", hex::encode(signer))
+}
+
+/// The signer that `description` names, if it is [`key_description`] of one.
+#[cfg(feature = "signer")]
+#[must_use]
+pub fn described_signer(description: &str) -> Option<[u8; 20]> {
+    let mut signer = [0; 20];
+    hex::decode_to_slice(description.rsplit_once("0x")?.1, &mut signer).ok()?;
+    (key_description(&signer) == description).then_some(signer)
+}
 
 /// What a data key is for.
 const USE: [&str; 2] = ["kms:Decrypt", "kms:GenerateDataKey"];

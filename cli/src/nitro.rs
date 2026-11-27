@@ -5,7 +5,7 @@
 use crate::{
     Zkvm, now_ms,
     output::{Output, Written},
-    sealing::{KmsOpts, SealingCommand},
+    sealing::{Began, KmsOpts, SealingCommand},
     verifiers,
 };
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
@@ -109,7 +109,8 @@ impl NitroCommand {
 #[derive(Debug, Args)]
 pub struct Check {
     /// Admit the key: the document must also name this measurement digest. Its age is the
-    /// registry's to judge.
+    /// registry's to judge. `init --kms` needs it, and signs the enclave's KMS requests only
+    /// for an enclave of this image.
     #[arg(long, value_parser = measurement_digest)]
     pub measurement: Option<MeasurementDigest>,
     /// The enclave is simulated: verify its document under the simulation root instead of the
@@ -214,13 +215,28 @@ pub struct Init {
 
 impl Init {
     fn run(&self) -> Result<()> {
+        // With `--kms`, the image whose enclaves have their KMS requests signed: the enclave
+        // at the address is not known before it has booted.
+        let sealing = match &self.sealing.kms {
+            Some(region) => Some((
+                region,
+                self.check.measurement.context(
+                    "--kms needs --measurement: the enclave's KMS requests are signed only for \
+                     an enclave of that image",
+                )?,
+            )),
+            None => None,
+        };
+        self.sealing.check_document(&self.document)?;
+        let began = Began::now()?;
         let mut client = Client::open(&self.address)?;
         let mut out = Output::new(self.check.json);
         let file = &self.document;
-        let document = match &self.sealing.kms {
-            Some(region) => {
+        let address = &self.address;
+        let document = match sealing {
+            Some((region, measurement)) => {
                 self.sealing
-                    .init(&self.address, &mut client, region, file, &mut out)?
+                    .init(address, &mut client, region, measurement, began, &mut out)?
             }
             None => client.init()?,
         };
@@ -240,7 +256,7 @@ pub struct Identity {
     #[arg(required_unless_present = "sealed", conflicts_with = "sealed")]
     pub document: Option<PathBuf>,
     /// The sealed key that `init --kms --sealed` writes, which holds the key's generation
-    /// document and names the KMS key that the enclave created for it.
+    /// document and names a KMS key as the one that the enclave created for it.
     #[arg(long, value_name = "FILE")]
     pub sealed: Option<PathBuf>,
     #[command(flatten)]
@@ -258,10 +274,13 @@ impl Identity {
             (None, Some(file)) => {
                 let sealed = postcard::from_bytes::<SealedKey>(&read(file)?)
                     .with_context(|| format!("{} is not a sealed key", file.display()))?;
-                // The file's word, which no document attests: the key to delete with the file.
+                // The file's word, which no document attests: `sealing delete-kms-key` checks
+                // it against what KMS holds.
                 let key = KeyArn::parse(&sealed.key_arn)
                     .with_context(|| format!("{}: the sealed key's KMS key", file.display()))?;
-                out.put("kms_key", key.as_str(), || format!("KMS key     {key}"))?;
+                out.put("kms_key", key.as_str(), || {
+                    format!("KMS key     {key}, as the file names it")
+                })?;
                 sealed.document
             }
             (None, None) => bail!("give a generation document or --sealed"),
@@ -672,7 +691,7 @@ fn unadmitted() {
     );
 }
 
-fn address(address: &str) -> Result<Address> {
+pub(crate) fn address(address: &str) -> Result<Address> {
     let mut bytes = [0; 20];
     let hex = address
         .strip_prefix("0x")

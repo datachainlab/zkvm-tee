@@ -6,7 +6,7 @@
 //! with a data key it knows, since the RSA key it is encrypted to is in the public document.
 use crate::{
     CONTENT_TYPE, KeyArn, Location, Operation, amazon_roots, cms,
-    policy::{KEY_TAG, KeyMetadata, check_metadata},
+    policy::{KEY_TAG, KeyMetadata, check_metadata, data_key_context},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use k256::elliptic_curve::zeroize::Zeroizing;
@@ -281,8 +281,8 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         Ok(arn)
     }
 
-    /// A new 256-bit data key of `key`: KMS's `CiphertextBlob` of it, and the data key, which
-    /// KMS encrypts to `recipient`.
+    /// A new 256-bit data key of `key`, under the sealing encryption context: KMS's
+    /// `CiphertextBlob` of it, and the data key, which KMS encrypts to `recipient`.
     /// # Errors
     /// See [`KmsError`].
     pub fn generate_data_key(
@@ -294,6 +294,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         let request = json!({
             "KeyId": key.as_str(),
             "KeySpec": "AES_256",
+            "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
         let generated: Generated = self.call(Operation::GenerateDataKey, &request, now_ms)?;
@@ -306,7 +307,9 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         ))
     }
 
-    /// The data key of a `CiphertextBlob` of `key`, which KMS encrypts to `recipient`.
+    /// The data key of a `CiphertextBlob` of `key`, which KMS encrypts to `recipient`. KMS
+    /// unwraps it only if it was made under the sealing encryption context: a ciphertext of
+    /// another use, on a key that the host names, does not open.
     /// # Errors
     /// See [`KmsError`].
     pub fn decrypt(
@@ -319,6 +322,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         let request = json!({
             "KeyId": key.as_str(),
             "CiphertextBlob": STANDARD.encode(data_key),
+            "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
         let decrypted: Decrypted = self.call(Operation::Decrypt, &request, now_ms)?;
