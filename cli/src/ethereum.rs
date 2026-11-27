@@ -53,8 +53,8 @@ use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{fmt, path::PathBuf, str::FromStr};
 use zkvm_tee_attest::NO_EXPIRY;
-use zkvm_tee_risc0::{journal_digest, onchain::GROTH16_SELECTOR};
-use zkvm_tee_sp1::onchain::{GROTH16_VERIFIER_HASH, GROTH16_VK_ROOT};
+use zkvm_tee_risc0::{GROTH16_SELECTOR, journal_digest};
+use zkvm_tee_sp1::{GROTH16_VERIFIER_HASH, GROTH16_VK_ROOT};
 use zkvm_tee_types::{Measurement, NO_PEERS};
 
 /// The key lifetime of a new registry, unless `--max-age-ms` or `--no-key-expiry` says otherwise:

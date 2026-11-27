@@ -1,26 +1,23 @@
 //! Compositions on the enclave runtime with RISC Zero's engine and a simulated platform, verified
-//! through the onchain verifier models. Requires the test Guest build records (see
-//! `zkvm-tee-risc0-testkit`):
+//! through the models of the verifier contracts (`zkvm_tee_risc0_testkit::model`). Requires the
+//! test Guest build records (see `zkvm-tee-risc0-testkit`):
 //! `cargo test --manifest-path risc0/Cargo.toml -p zkvm-tee-risc0-exec --features execute -- --include-ignored`.
 use risc0_zkvm::{ReceiptClaim, compute_image_id, sha::Digestible};
 use std::sync::Arc;
-use zkvm_tee_attest::{
-    AdmissionError, Ephemeral, EvidenceError, Platform, Policy, Verifiers,
-    onchain::{RegisterError, Registry},
-};
+use zkvm_tee_attest::{AdmissionError, Ephemeral, EvidenceError, Platform, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ErrorCode, ErrorReport};
+use zkvm_tee_registry_model::{RegisterError, Registry};
 use zkvm_tee_risc0::{
-    Attested, Execution, Tree, journal_digest, ok_claim_digest,
-    onchain::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier},
-    verify_claim_document,
+    Attested, Execution, Tree, journal_digest, ok_claim_digest, verify_claim_document,
 };
 use zkvm_tee_risc0_core::{Engine, Limits};
 use zkvm_tee_risc0_exec::{InProcess, ReleaseAdapter, from_risc0, to_risc0};
+use zkvm_tee_risc0_testkit::model::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier};
 use zkvm_tee_risc0_testkit::{Guests, Tail, compose, compose_journal, leaf, leaf_target, nested};
 use zkvm_tee_types::{Address, Digest, Evidence, NO_PEERS};
 

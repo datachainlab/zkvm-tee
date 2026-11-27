@@ -225,7 +225,7 @@ Each `crates/NAME` directory contains the `zkvm-tee-NAME` package, and each `ris
 | Path | Role |
 | --- | --- |
 | `crates/types`, `crates/protocol` | Claim digests, receipts, evidence, and host/enclave messages, for any zkVM; a zkVM's `Attest` messages and engine plug into the protocol's `Zkvm` and `Engine` traits |
-| `crates/attest` | Attestation policy, receipt and claim-document checks, and the Rust model of the registry |
+| `crates/attest` | Attestation policy, and receipt and claim-document checks |
 | `crates/enclave`, `crates/worker` | Enclave runtime and worker client, generic over the zkVM's engine; the worker's `runtime` feature enables confinement |
 | `crates/coordinator` | Each zkVM's coordinator binary but for its engine: the Nitro enclave (vsock, NSM, KMS sealing, startup protections) and, with `sim`, the development simulator |
 | `crates/exec-commons` | Structural request checks and FIFO program caching shared by both zkVMs' cores, and ELF size preflight shared by their adapters |
@@ -233,17 +233,18 @@ Each `crates/NAME` directory contains the `zkvm-tee-NAME` package, and each `ris
 | `crates/p384-hints` | The P-384 hints of nitro-validator's hinted verifier, which the CLI sends to register a key in a `NitroValidator` registry |
 | `crates/host` | TCP/vsock enclave clients and host-side KMS request signing and relay |
 | `crates/test-support` | Support that both zkVMs' tests and test Guest builders share: the simulator tests' process and TCP setup, the list and SHA-256 of a Guest build's inputs, and the choice of Guests by name |
-| `risc0/crates/risc0` | RISC Zero claims, its `Attest` messages and their construction; the `attest` feature adds receipt checks and the Rust models of the verifiers |
+| `crates/registry-model` | The Rust model of the registry contracts, for tests and tools: `contracts/integration` compares the contracts with it, and both zkVMs' verifier models run on it |
+| `risc0/crates/risc0` | RISC Zero claims, its `Attest` messages and their construction, and what identifies the release's Groth16 verifier; the `attest` feature adds receipt checks |
 | `risc0/crates/core` | RISC Zero's engine without RISC Zero's crates: request checks, DAG resolution, budgets and the claim checks |
 | `risc0/crates/exec` | The core's adapter on the pinned release: program loading and the digests the checks compare; execution behind `execute`, the worker's entry behind `worker` |
-| `risc0/crates/testkit`, `risc0/crates/difftest` | Test fixtures and proof comparison tools |
+| `risc0/crates/testkit`, `risc0/crates/difftest` | Test fixtures and the Rust models of the verifier contracts, and proof comparison tools |
 | `risc0/enclave/` | Separate Cargo workspace for the coordinator and worker binaries; the coordinator's `sim` feature provides local simulation |
 | `risc0/test-guests/` | Guest workspace with one shared lockfile; `builder/` is a separate workspace for the pinned Docker builder |
-| `sp1/crates/sp1` | SP1 claims, its `Attest` messages and their construction; `claim` adds the claim digest and `attest` the receipt checks and the Rust models of SP1's verifiers |
+| `sp1/crates/sp1` | SP1 claims, its `Attest` messages and their construction, and what identifies the release's Groth16 verifier; `claim` adds the claim digest and `attest` the receipt checks |
 | `sp1/crates/core` | SP1's engine without SP1's crates: execution reports and, with `engine`, request checks, DAG resolution, the budget and the claim checks |
 | `sp1/crates/exec` | The core's adapter on the pinned release: program parsing and, with `engine`, key derivation with SP1's core setup and the deferred-proofs digest's step; execution (`execute`) and the worker's entry (`worker`) |
 | `sp1/enclave/` | Separate Cargo workspace for SP1's coordinator (`zkvm-tee-sp1-nitro-enclave`) and worker (`zkvm-tee-sp1-worker`) binaries; the coordinator's `sim` feature provides local simulation |
-| `sp1/crates/testkit`, `sp1/test-guests/` | SP1's test fixtures, and four test Guests in one workspace; `builder/` builds them in SP1's Docker image, pinned by digest |
+| `sp1/crates/testkit`, `sp1/test-guests/` | SP1's test fixtures and the Rust models of its verifier contracts, and four test Guests in one workspace; `builder/` builds them in SP1's Docker image, pinned by digest |
 | `sp1/crates/difftest` | Comparison of the enclave's SP1 claims with real SP1 proofs, and of its verifying keys with SP1's setup |
 | `nitro/` | Reproducible EIF builds and measurements, one per zkVM (`nitro/ZKVM/pcrs.json`) |
 | `cli/` | Separate command-line workspace: Nitro operations and simulation, and the default `ethereum` (contract operations) and `serve` (`nitro serve`) features |
@@ -284,9 +285,9 @@ builder are the exception: they use crates.io's crates of the supported release,
 with the standard SDK does.
 
 Each zkVM's claim library names what identifies the Groth16 verifier of the supported release,
-which `ethereum deploy` checks: RISC Zero's `SELECTOR` (`zkvm_tee_risc0::onchain`), and SP1's
-`VERIFIER_HASH` and `VK_ROOT`, the root of the recursion verifying keys that its proofs carry
-(`zkvm_tee_sp1::onchain`). The command line resolves no zkVM crate, so each zkVM's workspace
+which `ethereum deploy` checks: RISC Zero's `SELECTOR` (`zkvm_tee_risc0::GROTH16_SELECTOR`), and
+SP1's `VERIFIER_HASH` and `VK_ROOT`, the root of the recursion verifying keys that its proofs carry
+(`zkvm_tee_sp1::GROTH16_VERIFIER_HASH` and `GROTH16_VK_ROOT`). The command line resolves no zkVM crate, so each zkVM's workspace
 tests compare these constants with the pinned crates.
 
 ## New zkVM releases

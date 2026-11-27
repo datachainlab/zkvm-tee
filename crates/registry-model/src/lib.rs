@@ -1,7 +1,7 @@
-//! The Rust model of the onchain registry. It takes the same inputs as the contracts would, so
-//! tests exercise the whole path without a chain. The models of each zkVM's verifiers, which
-//! accept receipts from a registry's active signers, are in that zkVM's crate (for RISC Zero,
-//! `zkvm_tee_risc0::onchain`).
+//! The Rust model of the onchain registry, for tests and tools. It takes the same inputs as the
+//! contracts would, so tests exercise the whole path without a chain. The models of each zkVM's
+//! verifiers, which accept receipts from a registry's active signers, are in that zkVM's testkit
+//! (for RISC Zero, `zkvm_tee_risc0_testkit::model`).
 //!
 //! [`Registry`]: evidence admission, registration, measurement policy, and key revocation. Each
 //! key registers once, with a fixed expiry; peer evidence uses the current key lifetime. A key's
@@ -10,15 +10,14 @@
 //! ([`Registry::checking_certificates_at_registration`]).
 //!
 //! Contract role authorization and pause state are outside this model.
-use crate::{
-    policy::{AdmissionError, Policy, Signer},
-    verifier::Verifiers,
-};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
 };
-use zkvm_tee_types::{Address, Evidence, MeasurementDigest, PeerTimes};
+use zkvm_tee_attest::{AdmissionError, EvidenceError, EvidenceVerifier, Policy, Signer, Verifiers};
+use zkvm_tee_types::{
+    Address, Evidence, MeasurementDigest, PeerTimes, PlatformKind, VerifiedEvidence,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegisterError {
@@ -73,6 +72,19 @@ impl fmt::Display for InvalidMaxAge {
 }
 
 impl std::error::Error for InvalidMaxAge {}
+
+/// A document verified already, which [`Policy::admit`] takes as its verifier's result.
+struct Verified(VerifiedEvidence);
+
+impl EvidenceVerifier for Verified {
+    fn kind(&self) -> PlatformKind {
+        self.0.kind
+    }
+
+    fn verify(&self, _: &Evidence) -> Result<VerifiedEvidence, EvidenceError> {
+        Ok(self.0.clone())
+    }
+}
 
 pub struct Registry {
     policy: Policy,
@@ -158,7 +170,13 @@ impl Registry {
                 now_ms,
             });
         }
-        let signer = self.policy.admit_verified(&verified, now_ms)?;
+        // The policy admits what its verifiers return: given this result, it does not verify the
+        // document again.
+        let signer = self.policy.admit(
+            &Verifiers::default().with(Verified(verified)),
+            evidence,
+            now_ms,
+        )?;
         let address = signer.address;
         if self.revoked.contains(&address) {
             return Err(RegisterError::Revoked(address));

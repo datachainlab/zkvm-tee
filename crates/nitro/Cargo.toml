@@ -20,8 +20,9 @@ aws-nitro-enclaves-nsm-api = { workspace = true, optional = true }
 serde_bytes                = { workspace = true, optional = true }
 
 [dev-dependencies]
-hex  = { workspace = true, features = ["std"] }
-k256 = { workspace = true }
+hex                     = { workspace = true, features = ["std"] }
+k256                    = { workspace = true }
+zkvm-tee-registry-model = { workspace = true }
 
 [[test]]
 name              = "simulation"

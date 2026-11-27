@@ -1,5 +1,6 @@
-//! Inputs and expected public values of SP1's test Guests (`sp1/test-guests/`), shared by tests
-//! and the differential tool. Not part of the library.
+//! Inputs and expected public values of SP1's test Guests (`sp1/test-guests/`), and the models of
+//! zkvm-tee's SP1 verifier contracts ([`model`]), shared by tests and the differential tool. Not
+//! part of the library.
 //!
 //! Build the Guests first:
 //! `cargo run --manifest-path sp1/test-guests/builder/Cargo.toml --locked --release`.
@@ -11,6 +12,8 @@ use std::{
     sync::Arc,
 };
 use zkvm_tee_sp1::Execution;
+
+pub mod model;
 
 pub const LEAF: &str = "zkvm-tee-sp1-test-leaf";
 pub const BYPASS: &str = "zkvm-tee-sp1-test-bypass";

@@ -8,10 +8,10 @@ use std::sync::{
 };
 use zkvm_tee_attest::{
     AdmissionError, ClaimCheckError, EvidenceError, EvidenceVerifier, NO_EXPIRY, Policy, Verifiers,
-    onchain::{RegisterError, Registry},
     verify_claim_document,
 };
 use zkvm_tee_nitro::{NitroVerifier, document};
+use zkvm_tee_registry_model::{RegisterError, Registry};
 use zkvm_tee_types::{
     Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, ReportData,
     VerifiedEvidence,

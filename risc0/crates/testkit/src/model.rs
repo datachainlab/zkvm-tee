@@ -1,6 +1,6 @@
 //! Rust models of the RISC Zero verifiers on a registry: they take the same inputs as the
 //! contracts and recover signers with the same `ecrecover` rules, so tests exercise the whole path
-//! without a chain. The registry's model is `zkvm_tee_attest::onchain::Registry`.
+//! without a chain. The registry's model is `zkvm_tee_registry_model::Registry`.
 //!
 //! - [`TeeVerifier`] (`Risc0TeeVerifier`): the TEE receipt alone. Placed next to a RISC Zero
 //!   verifier in a router, it makes either factor sufficient.
@@ -8,9 +8,9 @@
 //!   same claim through `verify(seal, imageId, journalDigest)`.
 //!
 //! Contract role authorization and pause state are outside this model.
-use crate::ok_claim_digest;
 use std::fmt;
-use zkvm_tee_attest::onchain::Registry;
+use zkvm_tee_registry_model::Registry;
+use zkvm_tee_risc0::ok_claim_digest;
 use zkvm_tee_types::{Address, Digest, ReceiptError, TeeReceipt};
 
 /// The RISC Zero factor (`IRiscZeroVerifier.verifyIntegrity` of an `ok` claim).
@@ -43,12 +43,6 @@ impl InnerVerifier for MockRisc0Verifier {
         }
     }
 }
-
-/// The `SELECTOR` of RISC Zero's `RiscZeroGroth16Verifier` for the RISC Zero release that the
-/// enclave executes: the first four bytes of the digest of its Groth16 verifier parameters
-/// (control root, BN254 control ID and verifying key), with which the prover's Groth16 seals
-/// begin. The RISC Zero workspace's tests compare it with the pinned crates.
-pub const GROTH16_SELECTOR: [u8; 4] = [0xe7, 0x1e, 0x66, 0x20];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VerifyError {

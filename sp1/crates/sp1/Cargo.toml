@@ -26,10 +26,6 @@ zkvm-tee-nitro = { workspace = true, features = ["sim"] }
 name              = "claims"
 required-features = ["attest"]
 
-[[test]]
-name              = "onchain"
-required-features = ["attest"]
-
 [features]
 default = []
 # The worker must not have the receipt cryptography.

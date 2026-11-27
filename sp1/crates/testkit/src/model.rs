@@ -1,7 +1,7 @@
 //! Rust models of zkvm-tee's SP1 verifiers on a registry: they take the same inputs as the
 //! contracts, `ISP1Verifier.verifyProof(programVKey, publicValues, proofBytes)`, and recover
 //! signers with the same `ecrecover` rules, so tests exercise the whole path without a chain.
-//! The registry's model is `zkvm_tee_attest::onchain::Registry`. The seals are those of every zkVM
+//! The registry's model is `zkvm_tee_registry_model::Registry`. The seals are those of every zkVM
 //! (`zkvm_tee_types::TeeReceipt`); only the claim they sign is SP1's.
 //!
 //! - [`TeeVerifier`] (`Sp1TeeVerifier`): the TEE receipt alone. As a route of an
@@ -10,9 +10,9 @@
 //!   statement, `proofBytes = TEE seal || SP1 proof`.
 //!
 //! Contract role authorization and pause state are outside this model.
-use crate::{ProgramVKey, claim_digest, public_values_digest};
 use std::fmt;
-use zkvm_tee_attest::onchain::Registry;
+use zkvm_tee_registry_model::Registry;
+use zkvm_tee_sp1::{ProgramVKey, claim_digest, public_values_digest};
 use zkvm_tee_types::{Address, ReceiptError, TeeReceipt};
 
 /// The SP1 factor: `ISP1Verifier.verifyProof` of a fixed verifier, such as SP1's
@@ -62,22 +62,6 @@ impl InnerVerifier for MockSp1Verifier {
         }
     }
 }
-
-/// The `VERIFIER_HASH` of SP1's `SP1VerifierGroth16` for the SP1 release that the enclave
-/// executes: the SHA-256 of its Groth16 verifying key, whose first four bytes begin the prover's
-/// Groth16 proofs. SP1's workspace tests compare it and [`GROTH16_VK_ROOT`] with the pinned
-/// crates.
-pub const GROTH16_VERIFIER_HASH: [u8; 32] = [
-    0x43, 0x88, 0xa2, 0x1c, 0x68, 0x7f, 0xdd, 0x5f, 0x21, 0x8d, 0x7e, 0x3d, 0x13, 0x19, 0x0c, 0xac,
-    0x4c, 0x53, 0x55, 0x81, 0x8d, 0x36, 0x05, 0xfd, 0x5f, 0xb8, 0x11, 0xdf, 0x46, 0x8e, 0xe6, 0x96,
-];
-
-/// The `VK_ROOT` of that verifier: the root of the release's recursion verifying keys, which its
-/// proofs carry.
-pub const GROTH16_VK_ROOT: [u8; 32] = [
-    0x00, 0x2f, 0x85, 0x0e, 0xe9, 0x98, 0x97, 0x4d, 0x6c, 0xc0, 0x0e, 0x50, 0xcd, 0x08, 0x14, 0xb0,
-    0x98, 0xc0, 0x5b, 0xfa, 0xde, 0x46, 0x6d, 0x28, 0x57, 0x32, 0x40, 0xd0, 0x57, 0xf2, 0x53, 0x52,
-];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VerifyError {

@@ -1287,6 +1287,7 @@ dependencies = [
  "sha2 0.10.9",
  "x509-cert",
  "zkvm-tee-attest",
+ "zkvm-tee-registry-model",
  "zkvm-tee-types",
 ]
 
@@ -1307,6 +1308,14 @@ dependencies = [
  "postcard",
  "serde",
  "serde_bytes",
+ "zkvm-tee-types",
+]
+
+[[package]]
+name = "zkvm-tee-registry-model"
+version = "0.1.0"
+dependencies = [
+ "zkvm-tee-attest",
  "zkvm-tee-types",
 ]
 

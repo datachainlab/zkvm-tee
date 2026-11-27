@@ -6,7 +6,7 @@ use risc0_zkvm::{
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
-use zkvm_tee_risc0::{journal_digest, ok_claim_digest, onchain::GROTH16_SELECTOR};
+use zkvm_tee_risc0::{GROTH16_SELECTOR, journal_digest, ok_claim_digest};
 use zkvm_tee_risc0_exec::{from_risc0, to_risc0};
 use zkvm_tee_types::Digest;
 

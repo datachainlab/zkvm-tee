@@ -5,9 +5,9 @@ import {ISP1Verifier} from "sp1-contracts/src/ISP1Verifier.sol";
 
 /// @dev A stand-in for an SP1 verifier that names the statement it accepts:
 /// `proofBytes = SELECTOR || programVKey || sha256(publicValues)`, as
-/// `zkvm_tee_sp1::onchain::MockSp1Verifier`. It checks that both factors of `Sp1ZkvmTeeVerifier`
-/// name the same statement; it is not a proof. SP1's own `SP1MockVerifier` accepts an empty proof
-/// of any statement instead.
+/// `zkvm_tee_sp1_testkit::model::MockSp1Verifier`. It checks that both factors of
+/// `Sp1ZkvmTeeVerifier` name the same statement; it is not a proof. SP1's own `SP1MockVerifier`
+/// accepts an empty proof of any statement instead.
 contract MockSp1Verifier is ISP1Verifier {
     bytes4 public immutable SELECTOR;
 

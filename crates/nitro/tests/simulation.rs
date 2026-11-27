@@ -1,19 +1,18 @@
 //! Simulated Nitro enclaves: their documents are Nitro documents under the simulation root, which
-//! only the simulated verifier trusts; and zkvm-tee's policy, receipts and onchain models, run on
-//! them.
+//! only the simulated verifier trusts; and zkvm-tee's policy, receipts and models of the
+//! contracts, run on them.
 use ciborium::Value;
 use k256::ecdsa::SigningKey;
 use zkvm_tee_attest::{
     AdmissionError, ClaimCheckError, EvidenceError, EvidenceVerifier, NO_EXPIRY, Platform, Policy,
-    ReceiptCheckError, Verifiers,
-    onchain::{InvalidMaxAge, RegisterError, Registry},
-    verify_claim_document, verify_receipt,
+    ReceiptCheckError, Verifiers, verify_claim_document, verify_receipt,
 };
 use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier,
     document::{self, DocumentError, Root},
     sim::{Clock, SimulatedNsm},
 };
+use zkvm_tee_registry_model::{InvalidMaxAge, RegisterError, Registry};
 use zkvm_tee_types::{Digest, Evidence, Measurement, PeerTimes, ReportData, TeeReceipt, address};
 
 const NOW: u64 = 1_800_000_000_000;

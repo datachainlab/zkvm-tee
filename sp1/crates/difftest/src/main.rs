@@ -9,8 +9,8 @@
 //! prover has exited ([`wrap`]); SP1's Groth16 circuit is downloaded for the first one. Use a
 //! release build.
 //!
-//! A Groth16 root goes through the models of the onchain verifiers, `zkvm_tee_sp1::onchain`, with
-//! the model of SP1's Solidity Groth16 verifier ([`groth16`]) as the zkvm-tee verifier's SP1
+//! A Groth16 root goes through the models of the onchain verifiers, `zkvm_tee_sp1_testkit::model`,
+//! with the model of SP1's Solidity Groth16 verifier ([`groth16`]) as the zkvm-tee verifier's SP1
 //! factor. Its statement and proof are written to `OUT/fixtures/NAME.json`, which the Foundry
 //! tests of `Sp1ZkvmTeeVerifier` take with SP1's own Solidity verifier.
 mod groth16;
@@ -26,20 +26,20 @@ use std::{
     time::{Duration, Instant},
 };
 use zk::{Expected, Light, Mode, Proven, ProvenNode, ProverKind, Zk};
-use zkvm_tee_attest::{Ephemeral, Platform as _, Policy, Verifiers, onchain::Registry};
+use zkvm_tee_attest::{Ephemeral, Platform as _, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
     SimulatedNitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ChildRef, ErrorCode};
+use zkvm_tee_registry_model::Registry;
 use zkvm_tee_sp1::{
-    Attested, Execution, Flattened, Node, ProgramVKey, RequestBuilder, Tree,
-    onchain::{TeeVerifier, VerifyError, ZkvmTeeVerifier},
-    verify_receipt,
+    Attested, Execution, Flattened, Node, ProgramVKey, RequestBuilder, Tree, verify_receipt,
 };
 use zkvm_tee_sp1_core::{Engine, Limits};
 use zkvm_tee_sp1_exec::{CoreSetup, InProcess, ReleaseAdapter, load_program};
+use zkvm_tee_sp1_testkit::model::{TeeVerifier, VerifyError, ZkvmTeeVerifier};
 use zkvm_tee_sp1_testkit::{
     BYPASS, Bypass, COMPOSE, Guests, LEAF, bypass_stdin, compose_stdin, compose_values, guest_dir,
     leaf, leaf_values,

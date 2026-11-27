@@ -1,15 +1,15 @@
 //! The models of zkvm-tee's SP1 verifiers, on a registry of a simulated enclave's key. The
 //! contracts are compared with them on a chain in `contracts/integration`.
 use k256::ecdsa::SigningKey;
-use zkvm_tee_attest::{Platform, Policy, Verifiers, onchain::Registry};
+use zkvm_tee_attest::{Platform, Policy, Verifiers};
 use zkvm_tee_nitro::{
     SimulatedNitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
-use zkvm_tee_sp1::{
-    ProgramVKey, claim_digest,
-    onchain::{InnerVerifier, MockSp1Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier},
-    public_values_digest,
+use zkvm_tee_registry_model::Registry;
+use zkvm_tee_sp1::{ProgramVKey, claim_digest, public_values_digest};
+use zkvm_tee_sp1_testkit::model::{
+    InnerVerifier, MockSp1Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier,
 };
 use zkvm_tee_types::{PeerTimes, ReceiptError, ReportData, TeeReceipt, address};
 

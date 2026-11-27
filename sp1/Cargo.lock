@@ -6049,6 +6049,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zkvm-tee-registry-model"
+version = "0.1.0"
+dependencies = [
+ "zkvm-tee-attest",
+ "zkvm-tee-types",
+]
+
+[[package]]
 name = "zkvm-tee-sp1"
 version = "0.1.0"
 dependencies = [
@@ -6105,6 +6113,7 @@ dependencies = [
  "zkvm-tee-enclave",
  "zkvm-tee-nitro",
  "zkvm-tee-protocol",
+ "zkvm-tee-registry-model",
  "zkvm-tee-sp1",
  "zkvm-tee-sp1-core",
  "zkvm-tee-sp1-exec",
@@ -6145,9 +6154,14 @@ name = "zkvm-tee-sp1-testkit"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "k256 0.14.0",
  "serde_json",
  "sha2 0.10.9",
+ "zkvm-tee-attest",
+ "zkvm-tee-nitro",
+ "zkvm-tee-registry-model",
  "zkvm-tee-sp1",
+ "zkvm-tee-types",
 ]
 
 [[package]]

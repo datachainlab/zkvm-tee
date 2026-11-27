@@ -6,7 +6,7 @@
 //!   Rust models `TeeVerifier` and `ZkvmTeeVerifier` do, for the same key and time, including
 //!   receipts that rely on older peer evidence, under a key lifetime and without expiry, and after
 //!   the key is revoked or its measurement is disallowed;
-//! - so do SP1's, `Sp1TeeVerifier` and `Sp1ZkvmTeeVerifier` against `zkvm_tee_sp1::onchain`,
+//! - so do SP1's, `Sp1TeeVerifier` and `Sp1ZkvmTeeVerifier` against `zkvm_tee_sp1_testkit::model`,
 //!   on the same registry and the same seals over SP1 claims.
 use alloy_primitives::{Address, B256, Bytes, FixedBytes};
 use alloy_sol_types::{SolCall, SolConstructor, SolError, SolEvent, sol};
@@ -14,7 +14,6 @@ use k256::ecdsa::{Signature, SigningKey};
 use serde_json::Value;
 use zkvm_tee_attest::{
     AdmissionError, EvidenceError, NO_EXPIRY, Platform, Policy, Signer, Verifiers,
-    onchain::{InvalidMaxAge, RegisterError, Registry},
 };
 use zkvm_tee_contracts_integration::{
     Anvil, GENERATION, HELLO, PROBE, annotated, artifact, bytes, re_encoded,
@@ -23,17 +22,13 @@ use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier, document,
     sim::{Clock, SimulatedNsm},
 };
-use zkvm_tee_risc0::{
-    ok_claim_digest,
-    onchain::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier},
-};
-use zkvm_tee_sp1::{
-    ProgramVKey, claim_digest,
-    onchain::{
-        MockSp1Verifier, TeeVerifier as Sp1TeeModel, VerifyError as Sp1VerifyError,
-        ZkvmTeeVerifier as Sp1ZkvmTeeModel,
-    },
-    public_values_digest,
+use zkvm_tee_registry_model::{InvalidMaxAge, RegisterError, Registry};
+use zkvm_tee_risc0::ok_claim_digest;
+use zkvm_tee_risc0_testkit::model::{MockRisc0Verifier, TeeVerifier, VerifyError, ZkvmTeeVerifier};
+use zkvm_tee_sp1::{ProgramVKey, claim_digest, public_values_digest};
+use zkvm_tee_sp1_testkit::model::{
+    MockSp1Verifier, TeeVerifier as Sp1TeeModel, VerifyError as Sp1VerifyError,
+    ZkvmTeeVerifier as Sp1ZkvmTeeModel,
 };
 use zkvm_tee_types::{
     Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, ReceiptError,
