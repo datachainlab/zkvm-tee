@@ -15,7 +15,7 @@ fn bytes32(hex: &str) -> [u8; 32] {
 }
 
 /// The leaf and compose Guests of the EC2 documents in `zkvm-tee-nitro`'s tests (measurement
-/// `e798a33c…`): their image IDs and journals, and the claims those documents bind.
+/// `a475fc3f…`): their image IDs and journals, and the claims those documents bind.
 const LEAF_IMAGE: &str = "0185ec702fea3cc04de4dd7aa28337ed62d85422d7b337c672215d9b0de19c21";
 const LEAF_JOURNAL: &str = "d52fad4a48611758968e0b0bd1a1e137d00b51466e26f6993af5c5b3318ac82f";
 const LEAF_CLAIM: &str = "8d23e45f7e0e4ee9d33661b27b7f9a10655f61e030050e6ee4b270eaf8e92205";
@@ -24,7 +24,7 @@ const COMPOSE_IMAGE: &str = "accc00c28082b9864ac64e798828fec85eb8a51ee8b4f1d1ba9
 const COMPOSE_JOURNAL: &str = "00010185ec702fea3cc04de4dd7aa28337ed62d85422d7b337c672215d9b0de19c2136d80986dc534036ebfb38a02144863c7d5ba86fe8ec7f4d66ce91f7bf1bac16";
 const COMPOSE_CLAIM: &str = "46c6b15ea2853cc33fc2bd654b15ebbe636a61863e6ce5e83f89f1e8780accd0";
 const LEAF_DOCUMENT: &[u8] = include_bytes!("../../../../crates/nitro/tests/data/nitro-claim.cbor");
-const MEASUREMENT: &str = "e798a33cc88d75e07a4d5ca153c0e946e6f9c4535e423f1123514ffe23b35775";
+const MEASUREMENT: &str = "a475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc";
 
 #[test]
 fn the_claims_of_the_ec2_documents_are_ok_claims_of_their_guests() {

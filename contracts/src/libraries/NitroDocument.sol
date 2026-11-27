@@ -13,10 +13,11 @@ import {SafeCast} from "openzeppelin-contracts/contracts/utils/math/SafeCast.sol
 /// the payload are signed; with the rest fixed too, a document has one encoding besides its tag,
 /// and base/nitro-validator finds the signed payload at the same offset. The payload map is read field by
 /// field for the fields that `zkvm_tee_nitro::document` and `zkvm_tee_nitro::evidence` read:
-/// `user_data` is the 32-byte report data, and PCR0, PCR1 and PCR2 are present; other PCRs and
-/// `nonce` are not read. Maps and arrays may have an indefinite length, as the NSM's payload map
-/// does; strings may not. The Rust reader takes some encodings that the NSM does not write and
-/// this one refuses, and the reverse; on a document that both take, they read the same values.
+/// `user_data` is the report data, its kind, one byte, then the kind's values, and PCR0, PCR1 and
+/// PCR2 are present; other PCRs, `public_key` and `nonce` are checked for their form only. Maps and
+/// arrays may have an indefinite length, as the NSM's payload map does; strings may not. The Rust
+/// reader takes some encodings that the NSM does not write and this one refuses, and the reverse;
+/// on a document that both take, they read the same values.
 // A document counts only whole, so the parser reverts at its first fault, in a loop or not.
 // forge-lint: disable-next-item(require-revert-in-loop)
 library NitroDocument {
@@ -28,11 +29,11 @@ library NitroDocument {
         bytes pcr0;
         bytes pcr1;
         bytes pcr2;
-        /// @dev The `public_key` field as zkvm-tee key documents fill it, the signer's 20-byte address;
-        /// zero when the document has no such field, or one of another length.
+        /// @dev The kind of the report data, `user_data`: its first byte.
+        uint8 kind;
+        /// @dev The 20 bytes after the kind when the report data is 21 bytes, as a key document's
+        /// signer; zero otherwise.
         address signer;
-        /// @dev The report data, all of `user_data`.
-        bytes32 reportData;
     }
 
     /// @dev Largest document accepted. NSM documents are a few KiB.
@@ -41,7 +42,7 @@ library NitroDocument {
     /// @dev Not a document that zkvm-tee accepts; `reason` is the first rule it breaks.
     error MalformedDocument(Reason reason);
 
-    /// @dev The rules a document can break, in the order `parse` meets them.
+    /// @dev The rules a document can break. `parse` does not check them in this order.
     enum Reason {
         TooLarge, // more than 16 KiB
         NotNsmEnvelope, // not the NSM's: `84 44 a1 01 38 22 a0` after an optional `d2`, lengths in the fewest bytes
@@ -67,7 +68,7 @@ library NitroDocument {
         EmptyCabundleCertificate,
         EmptyCabundle,
         ByteStringLength, // `public_key`, `user_data` or `nonce` is empty or too long
-        UserDataLength, // not the 32 bytes of report data
+        NoUserData, // no report data: `user_data` is absent or null
         MissingPcr, // PCR0, PCR1 or PCR2 is missing
         FieldTwice, // a payload field appears twice
         TruncatedItem,
@@ -86,7 +87,7 @@ library NitroDocument {
     uint256 private constant MAX_NONCE = 512;
     uint256 private constant PCR_LENGTH = 48;
     uint256 private constant SIGNATURE_LENGTH = 96;
-    uint256 private constant REPORT_DATA_LENGTH = 32;
+    uint256 private constant KEY_DOCUMENT_LENGTH = 21;
     /// @dev Nesting allowed in the fields that zkvm-tee does not read.
     uint256 private constant MAX_DEPTH = 16;
     /// @dev The CBOR tag of `COSE_Sign1`, which may precede a document.
@@ -128,8 +129,6 @@ library NitroDocument {
         uint64 timestampMs;
         /// @dev PCR0, PCR1 and PCR2.
         uint256[3] pcrs;
-        uint256 publicKey;
-        uint256 publicKeyLength;
         uint256 userData;
         uint256 userDataLength;
     }
@@ -218,8 +217,9 @@ library NitroDocument {
             _once(fields, CABUNDLE);
             next = _cabundle(data, next, end);
         } else if (key == keccak256("public_key")) {
+            // Not read, but of the type `zkvm_tee_nitro::document` accepts.
             _once(fields, PUBLIC_KEY);
-            (fields.publicKey, fields.publicKeyLength, next) = _optionalBytes(data, next, end, MAX_PUBLIC_KEY);
+            (,, next) = _optionalBytes(data, next, end, MAX_PUBLIC_KEY);
         } else if (key == keccak256("user_data")) {
             _once(fields, USER_DATA);
             (fields.userData, fields.userDataLength, next) = _optionalBytes(data, next, end, MAX_USER_DATA);
@@ -289,16 +289,17 @@ library NitroDocument {
 
     /// @dev Apply zkvm-tee's rules to the fields and copy out what the registry needs.
     function _evidence(bytes calldata data, Fields memory fields) private pure returns (Evidence memory evidence) {
-        if (fields.userDataLength != REPORT_DATA_LENGTH) revert MalformedDocument(Reason.UserDataLength);
-        evidence.reportData = bytes32(data[fields.userData:fields.userData + REPORT_DATA_LENGTH]);
+        uint256 start = fields.userData;
+        if (fields.userDataLength == 0) revert MalformedDocument(Reason.NoUserData);
+        evidence.kind = uint8(data[start]);
+        if (fields.userDataLength == KEY_DOCUMENT_LENGTH) {
+            evidence.signer = address(bytes20(data[start + 1:start + KEY_DOCUMENT_LENGTH]));
+        }
         if (fields.pcrsSeen & 7 != 7) revert MalformedDocument(Reason.MissingPcr);
         evidence.timestampMs = fields.timestampMs;
         evidence.pcr0 = data[fields.pcrs[0]:fields.pcrs[0] + PCR_LENGTH];
         evidence.pcr1 = data[fields.pcrs[1]:fields.pcrs[1] + PCR_LENGTH];
         evidence.pcr2 = data[fields.pcrs[2]:fields.pcrs[2] + PCR_LENGTH];
-        if (fields.publicKeyLength == 20) {
-            evidence.signer = address(bytes20(data[fields.publicKey:fields.publicKey + 20]));
-        }
     }
 
     function _once(Fields memory fields, uint256 field) private pure {

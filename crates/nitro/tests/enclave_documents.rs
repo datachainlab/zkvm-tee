@@ -1,6 +1,6 @@
-//! zkvm-tee's documents from an enclave of the EIF of measurement `e798a33c…` (protocol 5), taken
-//! on EC2 (us-east-1): the generation document that `init --document` wrote, a key document whose
-//! `public_key` is the key's address, and the claim document of the leaf Guest's claim
+//! zkvm-tee's documents from an enclave of the EIF of measurement `a475fc3f…` (protocol 5), taken
+//! on EC2 (us-east-1): the generation document that `init --document` wrote, a key document that
+//! names the key's address after its kind, and the claim document of the leaf Guest's claim
 //! (`attest --claim-document`).
 use std::sync::{
     Arc,
@@ -22,16 +22,16 @@ const CLAIM: &[u8] = include_bytes!("data/nitro-claim.cbor");
 /// The generation document of a debug enclave of the same EIF (`nitro-cli run-enclave
 /// --debug-mode`).
 const DEBUG_GENERATION: &[u8] = include_bytes!("data/nitro-debug-generation.cbor");
-const DEBUG_SIGNER: &str = "0dd867300992e690798146986751453561a8de25";
+const DEBUG_SIGNER: &str = "033bc28f4b539f03eefcf5c866929414220bea8a";
 /// `Measurement::Nitro` of three zero PCRs, the registry's `DEBUG_MEASUREMENT`.
 const DEBUG_MEASUREMENT: &str = "32eb126dc2f652c267e5be3d6cfaf673791c8941a7c48b330033f0d8e8ce1e7e";
-const MEASUREMENT: &str = "e798a33cc88d75e07a4d5ca153c0e946e6f9c4535e423f1123514ffe23b35775";
-const SIGNER: &str = "1e8b0ba67e954bc30a3b0307b6410b52168a487a";
-/// The generation document's timestamp, 03:03:50.928Z.
-const GENERATED_MS: u64 = 1_795_057_430_928;
-/// Its leaf's `notAfter`, 06:03:49Z. The NSM made the leaf at the enclave's first document, which
+const MEASUREMENT: &str = "a475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc";
+const SIGNER: &str = "ac22812942f5768b830e02d0e232861e41b12742";
+/// The generation document's timestamp, 12:50:35.375Z.
+const GENERATED_MS: u64 = 1_795_697_435_375;
+/// Its leaf's `notAfter`, 15:50:34Z. The NSM made the leaf at the enclave's first document, which
 /// the enclave takes for its clock when it starts, before `init`.
-const LEAF_NOT_AFTER_MS: u64 = 1_795_068_229_000;
+const LEAF_NOT_AFTER_MS: u64 = 1_795_708_234_000;
 /// The leaf Guest's claim: `ReceiptClaim::ok` of its image ID and journal, which `zkvm-tee-risc0`'s
 /// tests compute from them.
 const CLAIM_DIGEST: &str = "8d23e45f7e0e4ee9d33661b27b7f9a10655f61e030050e6ee4b270eaf8e92205";
@@ -75,15 +75,13 @@ fn the_generation_document_binds_the_key() {
         (signer.issued_at_ms, signer.expires_at_ms),
         (GENERATED_MS, GENERATED_MS + DAY_MS)
     );
-    // The document names the signer by its address, and its report data marks a key document.
+    // The report data names the signer by its address after the kind of a key document, and the
+    // document has no `public_key`.
     let verified = document::verify(GENERATION).unwrap().document;
+    let address = hex::decode(SIGNER).unwrap().try_into().unwrap();
     assert_eq!(
-        verified.public_key.map(hex::encode).as_deref(),
-        Some(SIGNER)
-    );
-    assert_eq!(
-        verified.user_data.as_deref(),
-        Some(&ReportData::key_document().as_bytes()[..])
+        (verified.user_data, verified.public_key),
+        (Some(ReportData::key_document(address).0), None)
     );
     // The enclave locks no user PCR: the document carries PCR0 to PCR15 only.
     assert_eq!(verified.pcrs.keys().copied().max(), Some(15));

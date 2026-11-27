@@ -32,11 +32,11 @@ use document::{DocumentError, Root};
 use zkvm_tee_types::{Measurement, PlatformKind, ReportData, VerifiedEvidence};
 
 /// zkvm-tee's reading of a verified document ([`document::verify`]):
-/// - `user_data` is the 32-byte report data: the mark of a key document or a claim binding;
-/// - PCR0, PCR1 and PCR2 are the measurement; a debug enclave's are zeros, whatever its image;
-/// - `public_key` is the signer's address in a key document (checked by policy).
+/// - `user_data` must be present: it is the report data ([`ReportData`]), whatever its kind;
+/// - PCR0, PCR1 and PCR2 are the measurement; a debug enclave's are zeros, whatever its image.
 ///
-/// `nonce` is not read: zkvm-tee enclaves set none.
+/// Policy checks the report data's kind and values. `public_key` and `nonce` are checked only for
+/// form: key and claim documents set neither, and only KMS uses a KMS request's `public_key`.
 /// # Errors
 /// The document does not verify, or does not follow these rules.
 pub fn evidence(document: &[u8]) -> Result<VerifiedEvidence, DocumentError> {
@@ -51,10 +51,8 @@ pub fn evidence_under(document: &[u8], root: Root) -> Result<VerifiedEvidence, D
     let document = verified.document;
     let report_data = document
         .user_data
-        .as_deref()
-        .and_then(|user_data| <[u8; 32]>::try_from(user_data).ok())
         .map(ReportData)
-        .ok_or_else(|| DocumentError::Format("`user_data` is not 32 bytes".into()))?;
+        .ok_or_else(|| DocumentError::Format("`user_data` is missing".into()))?;
     let pcr = |index| {
         document
             .pcrs
@@ -67,7 +65,6 @@ pub fn evidence_under(document: &[u8], root: Root) -> Result<VerifiedEvidence, D
         kind: PlatformKind::Nitro,
         measurement: Measurement::Nitro { pcr0, pcr1, pcr2 },
         report_data,
-        public_key: document.public_key,
         issued_at_ms: document.timestamp_ms,
         not_after_ms: Some(verified.not_after_ms),
     })

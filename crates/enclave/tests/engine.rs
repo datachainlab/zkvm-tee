@@ -160,7 +160,7 @@ fn peers_need_a_claim_document_of_the_same_measurement() {
             ..honest.clone()
         },
     ] {
-        assert!(peer_error(forged).contains("does not bind the claim"));
+        assert!(peer_error(forged).contains("is not a claim document's"));
     }
     assert!(
         b.attest(&request(b"parent", vec![honest.clone()], false))

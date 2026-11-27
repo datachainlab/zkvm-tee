@@ -406,7 +406,9 @@ need no longer be accepted, revoke it with `zkvm-tee ethereum revoke --registry 
 
 Moving to an image with a different set of PCR0–2 takes the same steps with the new EIF and, for
 a sealed key, a KMS key of its own, after the registry's policy role allows its measurement.
-Disallow the old measurement once its keys are out of use. If the image's
+If the new image's key documents take a format that the registry's contracts do not read, deploy
+a registry and verifiers that read it, as below for another circuit, and move to them. Disallow
+the old measurement once its keys are out of use. If the image's
 [zkVM release](../README.md#supported-zkvm-releases) changes the Guest's identity (image ID or
 program verifying key), make the application expect the new one. If the release's proofs need
 another Groth16 verifier, the image needs a zkvm-tee verifier with that `INNER`, and, if the

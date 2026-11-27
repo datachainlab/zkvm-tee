@@ -96,8 +96,9 @@ input-freshness check or replay guard.
 
 A registry admits an enclave key using the generation document saved by
 `zkvm-tee nitro init --document`. Registration authenticates the document and checks its
-measurement, key binding and lifetime. The two concrete registries differ in how they authenticate
-it. A deployment chooses one with `--scheme`, and it cannot be changed on that registry:
+measurement, the signer its report data names, and its lifetime. The two concrete registries
+differ in how they authenticate it. A deployment chooses one with `--scheme`, and it cannot be
+changed on that registry:
 
 | Registry | `--scheme` | Who can register | Authentication and trust |
 | --- | --- | --- | --- |
@@ -355,8 +356,8 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,694 |
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 238,208 with 13 bytes of public values, 238,244 with 36; SP1's verifier alone takes 220,007 and 220,022 of them |
 | `ZkvmTeeRegistry.isActive` | 9,554 on either registry |
-| `ZkvmTeeRegistrarRegistry.register`, a generation document (4.5 KB) | 243,875 as a transaction; 156,699 for the call |
-| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,256,902 as a transaction; 12,637,370 for the call; certificate-cache transactions are additional |
+| `ZkvmTeeRegistrarRegistry.register`, a generation document (4.5 KB) | 241,564 as a transaction; 155,004 for the call |
+| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,237,032 as a transaction; 12,620,568 for the call; certificate-cache transactions are additional |
 
 These are input-dependent estimates, not transaction limits or guarantees. Check the target
 chain's gas schedule and per-transaction limits, especially for certificate caching and

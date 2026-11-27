@@ -306,7 +306,7 @@ time across the composition. The security model says what the parent checks in a
 | SP1 commitments | [Executor](../sp1/crates/exec/src/execute.rs), [adapter](../sp1/crates/exec/src/adapter.rs) |
 | SP1 child statements | [Checks](../sp1/crates/core/src/check.rs), [engine](../sp1/crates/core/src/engine.rs) |
 | Request validation and limits | [Shared validation](../crates/exec-commons/src/validation.rs), [ELF preflight](../crates/exec-commons/src/elf.rs) |
-| Peer admission and signing | [Enclave runtime](../crates/enclave/src/lib.rs), [evidence policy](../crates/attest/src/policy.rs), [claim binding](../crates/types/src/binding.rs) |
+| Peer admission and signing | [Enclave runtime](../crates/enclave/src/lib.rs), [evidence policy](../crates/attest/src/policy.rs), [report data](../crates/types/src/report_data.rs) |
 | Worker confinement | [Confinement](../crates/worker/src/confine.rs), [lifecycle](../crates/worker/src/lib.rs), [RISC Zero job](../risc0/crates/exec/src/worker.rs), [SP1 job](../sp1/crates/exec/src/worker.rs) |
 | Enclave startup and transport | [Startup protections](../crates/coordinator/src/startup.rs), [transport](../crates/coordinator/src/nitro.rs) |
 | Registration and receipt verification | [Registry](../contracts/src/ZkvmTeeRegistry.sol), [receipt library](../contracts/src/libraries/ZkvmTeeReceipt.sol), [RISC Zero verification](../risc0/crates/risc0/src/verify.rs), [SP1 verification](../sp1/crates/sp1/src/verify.rs) |

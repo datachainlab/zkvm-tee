@@ -14,8 +14,8 @@ impl std::error::Error for PlatformError {}
 
 /// The TEE as seen from inside an enclave.
 ///
-/// Attestation authenticates caller-supplied report data and a public-key field.
-/// Callers define their meaning through domain tags and document-specific checks.
+/// Attestation authenticates caller-supplied report data and, where the platform has one, a key
+/// field. Callers define their meaning through the report data's kind and document-specific checks.
 pub trait Platform: Send + Sync + 'static {
     fn kind(&self) -> PlatformKind;
 
@@ -25,9 +25,9 @@ pub trait Platform: Send + Sync + 'static {
     /// The platform cannot report it.
     fn measurement(&self) -> Result<Measurement, PlatformError>;
 
-    /// Produce evidence binding `report_data` and `public_key`.
-    /// The key field contains a signer address for a key document, a recipient RSA key for KMS,
-    /// or no bytes for a claim document. Callers check the fields required by their document type.
+    /// Produce evidence binding `report_data` and `public_key`, the platform's key field: a KMS
+    /// request's recipient RSA key, or no bytes in key and claim documents (a key document names
+    /// its signer in `report_data`). Callers check the fields that each kind of document requires.
     /// # Errors
     /// The platform cannot produce evidence.
     fn attest(

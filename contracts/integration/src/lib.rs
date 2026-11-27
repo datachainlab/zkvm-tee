@@ -15,9 +15,12 @@ use tokio::runtime::Runtime;
 pub type Address = [u8; 20];
 
 /// zkvm-tee's own Nitro document of protocol 2, taken on EC2 with that protocol's `Evidence`
-/// request, without a challenge: its `public_key` is the enclave's public key, not an address.
-/// See `crates/nitro/tests/evidence.rs`.
+/// request, without a challenge: its report data is 64 bytes, the binding of the enclave's public
+/// key and a challenge. Both sides read it, and refuse it as a key document. See
+/// `crates/nitro/tests/evidence.rs`.
 pub const HELLO: &[u8] = include_bytes!("../../../crates/nitro/tests/data/nitro-hello.cbor");
+/// A probe enclave's document, which has no `user_data`. See `crates/nitro/tests/evidence.rs`.
+pub const PROBE: &[u8] = include_bytes!("../../../crates/nitro/tests/data/pcr-probe-delayed.cbor");
 /// The generation document of an enclave, which names its key by its address. See
 /// `crates/nitro/tests/enclave_documents.rs`.
 pub const GENERATION: &[u8] =

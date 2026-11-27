@@ -20,24 +20,24 @@ library Fixtures {
     /// @dev The generation document of an enclave (`init --document`), and the values Rust reads
     /// from it (`crates/nitro/tests/enclave_documents.rs`).
     string internal constant GENERATION = "../crates/nitro/tests/data/nitro-generation.cbor";
-    uint64 internal constant ISSUED_MS = 1_795_057_430_928;
-    bytes32 internal constant MEASUREMENT = 0xe798a33cc88d75e07a4d5ca153c0e946e6f9c4535e423f1123514ffe23b35775;
-    address internal constant SIGNER = 0x1e8B0bA67e954bc30A3B0307B6410B52168A487a;
+    uint64 internal constant ISSUED_MS = 1_795_697_435_375;
+    bytes32 internal constant MEASUREMENT = 0xa475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc;
+    address internal constant SIGNER = 0xAC22812942f5768B830E02D0E232861E41b12742;
 
     /// @dev The generation document of a debug enclave of the same EIF: PCR0, PCR1 and PCR2 are zeros
     /// (`init --document` with `nitro-cli run-enclave --debug-mode`).
     string internal constant DEBUG_GENERATION = "../crates/nitro/tests/data/nitro-debug-generation.cbor";
-    uint64 internal constant DEBUG_ISSUED_MS = 1_795_057_438_999;
-    address internal constant DEBUG_SIGNER = 0x0dd867300992E690798146986751453561A8dE25;
+    uint64 internal constant DEBUG_ISSUED_MS = 1_795_697_444_359;
+    address internal constant DEBUG_SIGNER = 0x033bc28F4B539F03eEfCF5C866929414220BEa8A;
     /// @dev The measurement of every debug enclave: `nitroMeasurement` of three zero PCRs.
     bytes32 internal constant DEBUG_MEASUREMENT = 0x32eb126dc2f652c267e5be3d6cfaf673791c8941a7c48b330033f0d8e8ce1e7e;
 
-    /// @dev A document of protocol 2, with 64 bytes of report data (a key binding and a challenge),
-    /// which zkvm-tee refuses.
+    /// @dev A document of protocol 2, with 64 bytes of report data (a key binding and a challenge):
+    /// `NitroDocument.parse` reads it, and registration refuses it, as it is no key document.
     string internal constant HELLO = "../crates/nitro/tests/data/nitro-hello.cbor";
 
-    /// @dev The report data of a key document.
-    bytes32 internal constant KEY_DOCUMENT = keccak256("zkvm-tee.key-document.v1");
+    /// @dev The kind of a key document's report data.
+    uint8 internal constant KEY_DOCUMENT = 1;
 
     function read(string memory path) internal view returns (bytes memory) {
         return VM.readFileBinary(path);
@@ -50,6 +50,11 @@ library Fixtures {
         }
     }
 
+    /// @dev The report data of a key document of `signer`: its kind, then the address.
+    function keyReportData(address signer) internal pure returns (bytes memory) {
+        return abi.encodePacked(KEY_DOCUMENT, signer);
+    }
+
     /// @dev A synthetic key document of `signer`, with PCRs filled with 1, 2 and 3.
     function payload(address signer, uint64 issuedMs) internal pure returns (NitroDocumentBuilder.Payload memory) {
         return NitroDocumentBuilder.Payload({
@@ -58,28 +63,22 @@ library Fixtures {
             pcr1: pcr(2),
             pcr2: pcr(3),
             pcr16: "",
-            publicKey: abi.encodePacked(signer),
-            userData: abi.encodePacked(KEY_DOCUMENT),
+            publicKey: "",
+            userData: keyReportData(signer),
             nonce: ""
         });
     }
 
-    /// @dev The payload `evidence` was read from, to change and build again (with a signature of zeros,
-    /// which the registry does not check).
+    /// @dev A payload to change and build again: the signer, issue time and PCR0–2 of the key
+    /// document `evidence` was read from, and `payload`'s other fields, certificates among them.
+    /// Its signature of zeros suits a registrar registry, which trusts its registrar for the
+    /// document's signature; a nitro-validator registry checks the signature too.
     function payloadOf(NitroDocument.Evidence memory evidence)
         internal
         pure
-        returns (NitroDocumentBuilder.Payload memory)
+        returns (NitroDocumentBuilder.Payload memory fields)
     {
-        return NitroDocumentBuilder.Payload({
-            timestampMs: evidence.timestampMs,
-            pcr0: evidence.pcr0,
-            pcr1: evidence.pcr1,
-            pcr2: evidence.pcr2,
-            pcr16: "",
-            publicKey: evidence.signer == address(0) ? bytes("") : abi.encodePacked(evidence.signer),
-            userData: abi.encodePacked(evidence.reportData),
-            nonce: ""
-        });
+        fields = payload(evidence.signer, evidence.timestampMs);
+        (fields.pcr0, fields.pcr1, fields.pcr2) = (evidence.pcr0, evidence.pcr1, evidence.pcr2);
     }
 }

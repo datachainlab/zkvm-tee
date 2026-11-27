@@ -1,6 +1,6 @@
 [package]
 build                  = false
-description            = "zkvm-tee claim digests, document bindings, TEE receipts and evidence types"
+description            = "zkvm-tee claim digests, report data, TEE receipts and evidence types"
 edition.workspace      = true
 name                   = "zkvm-tee-types"
 publish.workspace      = true

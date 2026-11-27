@@ -24,7 +24,7 @@ fn registered(key: &SigningKey) -> Registry {
         Clock::manual(NOW_MS),
     );
     let evidence = platform
-        .attest(&ReportData::key_document(), &address(key.verifying_key()))
+        .attest(&ReportData::key_document(address(key.verifying_key())), &[])
         .unwrap();
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),

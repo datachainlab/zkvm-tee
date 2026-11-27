@@ -183,7 +183,7 @@ contract ZkvmTeeRegistryTest is Test {
         // Neither key ever registers: not the revoked one, nor the one revoked in advance.
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.Revoked.selector, Fixtures.SIGNER));
         registry.register(later, "");
-        fields.publicKey = abi.encodePacked(leaked.addr);
+        fields.userData = Fixtures.keyReportData(leaked.addr);
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.Revoked.selector, leaked.addr));
         registry.register(Builder.document(fields), "");
     }
@@ -192,7 +192,7 @@ contract ZkvmTeeRegistryTest is Test {
         registry.register(generation, "");
         address sibling = makeAddr("sibling");
         Builder.Payload memory fields = Fixtures.payloadOf(harness.parse(generation));
-        fields.publicKey = abi.encodePacked(sibling);
+        fields.userData = Fixtures.keyReportData(sibling);
         registry.register(Builder.document(fields), "");
 
         Builder.Payload memory other = Fixtures.payload(stranger, Fixtures.ISSUED_MS);
@@ -210,13 +210,13 @@ contract ZkvmTeeRegistryTest is Test {
         assertFalse(registry.isActive(sibling, NO_PEERS));
         assertTrue(registry.isActive(stranger, NO_PEERS));
         // Registration under another allowed measurement cannot rebind an existing key.
-        other.publicKey = abi.encodePacked(Fixtures.SIGNER);
+        other.userData = Fixtures.keyReportData(Fixtures.SIGNER);
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.AlreadyRegistered.selector, Fixtures.SIGNER));
         registry.register(Builder.document(other), "");
         (bytes32 originalMeasurement,,) = registry.signers(Fixtures.SIGNER);
         assertEq(originalMeasurement, Fixtures.MEASUREMENT);
         assertFalse(registry.isActive(Fixtures.SIGNER, NO_PEERS));
-        fields.publicKey = abi.encodePacked(makeAddr("unregistered"));
+        fields.userData = Fixtures.keyReportData(makeAddr("unregistered"));
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.MeasurementNotAllowed.selector, Fixtures.MEASUREMENT));
         registry.register(Builder.document(fields), "");
 
@@ -235,9 +235,9 @@ contract ZkvmTeeRegistryTest is Test {
         address revokedKey = makeAddr("revoked");
         address activeKey = makeAddr("active");
         Builder.Payload memory fields = Fixtures.payloadOf(harness.parse(generation));
-        fields.publicKey = abi.encodePacked(revokedKey);
+        fields.userData = Fixtures.keyReportData(revokedKey);
         registry.register(Builder.document(fields), "");
-        fields.publicKey = abi.encodePacked(activeKey);
+        fields.userData = Fixtures.keyReportData(activeKey);
         registry.register(Builder.document(fields), "");
 
         registry.disallowMeasurement(Fixtures.MEASUREMENT);
@@ -311,15 +311,17 @@ contract ZkvmTeeRegistryTest is Test {
     }
 
     function test_RefusesWhatThePolicyRefuses() public {
-        // Only the report data of a key document registers a key: not a claim binding, nor a
-        // binding of a signer and a profile under another label.
+        // Only report data of a key document's kind registers a key: not a claim document's, a KMS
+        // request's, or another kind, or none (zero), with an address.
         Builder.Payload memory fields = Fixtures.payloadOf(harness.parse(generation));
-        bytes32[2] memory others = [
-            keccak256("zkvm-tee.claim-binding.v1"),
-            keccak256(abi.encodePacked(keccak256("zkvm-tee.key-binding.v2"), Fixtures.SIGNER, bytes32(0)))
+        bytes[4] memory others = [
+            abi.encodePacked(uint8(2), bytes32(0), uint64(0)),
+            abi.encodePacked(uint8(3)),
+            abi.encodePacked(uint8(2), Fixtures.SIGNER),
+            abi.encodePacked(uint8(0), Fixtures.SIGNER)
         ];
         for (uint256 i; i < others.length; ++i) {
-            fields.userData = abi.encodePacked(others[i]);
+            fields.userData = others[i];
             vm.expectRevert(ZkvmTeeRegistry.BindingMismatch.selector);
             registry.register(Builder.document(fields), "");
         }
@@ -351,7 +353,7 @@ contract ZkvmTeeRegistryTest is Test {
         // Withdrawn, it admits no more debug enclaves and stops their registered keys.
         registry.disallowMeasurement(debugMeasurement);
         Builder.Payload memory fields = Fixtures.payloadOf(evidence);
-        fields.publicKey = abi.encodePacked(stranger);
+        fields.userData = Fixtures.keyReportData(stranger);
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.MeasurementNotAllowed.selector, debugMeasurement));
         registry.register(Builder.document(fields), "");
         assertFalse(registry.isActive(Fixtures.DEBUG_SIGNER, NO_PEERS));
@@ -360,17 +362,17 @@ contract ZkvmTeeRegistryTest is Test {
     function test_RefusesDocumentsWithoutASigner() public {
         Builder.Payload memory fields = Fixtures.payload(Fixtures.SIGNER, Fixtures.ISSUED_MS);
         registry.allowMeasurement(fields.pcr0, fields.pcr1, fields.pcr2);
-        // A key document names its signer by a non-zero address of 20 bytes: not by nothing, 19
-        // or 21 bytes, the zero address or a compressed public key.
-        bytes[5] memory others = [
-            bytes(""),
-            abi.encodePacked(bytes19(0)),
-            abi.encodePacked(Fixtures.SIGNER, uint8(0)),
-            abi.encodePacked(address(0)),
-            abi.encodePacked(uint8(3), bytes32(uint256(1)))
+        // A key document names its signer by the 20 bytes after its kind, which `public_key` does not
+        // replace: not by nothing, fewer or more bytes, or the zero address.
+        fields.publicKey = abi.encodePacked(Fixtures.SIGNER);
+        bytes[4] memory reportData = [
+            abi.encodePacked(Fixtures.KEY_DOCUMENT),
+            abi.encodePacked(Fixtures.KEY_DOCUMENT, bytes19(bytes20(Fixtures.SIGNER))),
+            abi.encodePacked(Fixtures.keyReportData(Fixtures.SIGNER), uint8(0)),
+            Fixtures.keyReportData(address(0))
         ];
-        for (uint256 i; i < others.length; ++i) {
-            fields.publicKey = others[i];
+        for (uint256 i; i < reportData.length; ++i) {
+            fields.userData = reportData[i];
             vm.expectRevert(ZkvmTeeRegistry.NoSigner.selector);
             registry.register(Builder.document(fields), "");
         }

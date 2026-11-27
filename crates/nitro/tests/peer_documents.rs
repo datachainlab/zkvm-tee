@@ -1,5 +1,5 @@
 //! Claim documents of a composition between two Nitro enclaves of one EIF (measurement
-//! `e798a33c…`), taken on EC2. A child enclave attested the leaf Guest's claim
+//! `a475fc3f…`), taken on EC2. A child enclave attested the leaf Guest's claim
 //! (`attest --peer-claim`), the claim document of `enclave_documents.rs`; a parent enclave,
 //! booted after the child stopped, admitted that claim by its document alone and attested the
 //! compose Guest's claim over it (`attest --peer`).
@@ -9,14 +9,14 @@ use zkvm_tee_types::{Digest, Evidence, MeasurementDigest, PeerTimes, PlatformKin
 
 const LEAF: &[u8] = include_bytes!("data/nitro-claim.cbor");
 const COMPOSE: &[u8] = include_bytes!("data/nitro-peer-compose.cbor");
-const MEASUREMENT: &str = "e798a33cc88d75e07a4d5ca153c0e946e6f9c4535e423f1123514ffe23b35775";
+const MEASUREMENT: &str = "a475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc";
 /// The claims of the leaf and compose Guests, `ReceiptClaim::ok` of their image IDs and
 /// journals, which `zkvm-tee-risc0`'s tests compute from them.
 const LEAF_CLAIM: &str = "8d23e45f7e0e4ee9d33661b27b7f9a10655f61e030050e6ee4b270eaf8e92205";
 const COMPOSE_CLAIM: &str = "46c6b15ea2853cc33fc2bd654b15ebbe636a61863e6ce5e83f89f1e8780accd0";
 /// The peer time the parent's receipt carried: the issue time of the child's document.
 const PEERS: PeerTimes = PeerTimes {
-    oldest_evidence_ms: 1_795_057_431_228,
+    oldest_evidence_ms: 1_795_697_435_568,
 };
 const DAY_MS: u64 = 86_400_000;
 

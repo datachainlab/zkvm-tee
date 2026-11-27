@@ -2,8 +2,8 @@
 use crate::verifier::{EvidenceError, Verifiers};
 use std::{collections::BTreeSet, fmt};
 use zkvm_tee_types::{
-    Address, ClaimBinding, Digest, Evidence, MeasurementDigest, PeerTimes, PlatformKind,
-    ReceiptError, ReportData, TeeReceipt, VerifiedEvidence,
+    Address, Digest, Evidence, MeasurementDigest, PeerTimes, PlatformKind, ReceiptError,
+    ReportData, TeeReceipt, VerifiedEvidence,
 };
 
 /// The key lifetime of keys that never expire: [`expiry`] saturates at it. Such a key stops only by
@@ -32,7 +32,7 @@ pub struct Policy {
 pub struct Signer {
     /// The enclave measurement authenticated by the generation document.
     pub measurement: MeasurementDigest,
-    /// The secp256k1 address authenticated by the document's public-key field.
+    /// The secp256k1 address that the document's report data names.
     pub address: Address,
     pub kind: PlatformKind,
     /// The document's trusted issue time, in Unix milliseconds.
@@ -54,12 +54,11 @@ impl Signer {
 pub enum AdmissionError {
     Evidence(EvidenceError),
     Measurement(MeasurementDigest),
-    /// The evidence names no signer: its public key field is not a 20-byte address other than
-    /// zero.
+    /// The key document names no signer: not 20 bytes after its kind, or the zero address.
     NoSigner,
-    /// The report data is not a key document's.
+    /// The report data is not a key document's: it is empty, or its kind is another.
     Binding,
-    /// The report data does not bind this claim and this peer time.
+    /// The report data is not a claim document's for this claim and this peer time.
     ClaimBinding,
     Future {
         issued_at_ms: u64,
@@ -76,10 +75,10 @@ impl fmt::Display for AdmissionError {
         match self {
             Self::Evidence(error) => write!(f, "{error}"),
             Self::Measurement(digest) => write!(f, "measurement {digest} is not allowed"),
-            Self::NoSigner => f.write_str("evidence names no signer address"),
+            Self::NoSigner => f.write_str("key document names no signer address"),
             Self::Binding => f.write_str("report data is not a key document's"),
             Self::ClaimBinding => {
-                f.write_str("report data does not bind the claim and its peer time")
+                f.write_str("report data is not a claim document's for the claim and its peer time")
             }
             Self::Future {
                 issued_at_ms,
@@ -94,6 +93,21 @@ impl fmt::Display for AdmissionError {
 }
 
 impl std::error::Error for AdmissionError {}
+
+/// The signer that a key document names: the 20 bytes after the kind of its report data. The
+/// zero address names none: registries refuse it, as `ecrecover` returns it when recovery fails.
+/// # Errors
+/// [`AdmissionError::Binding`] if the report data is empty or of another kind,
+/// [`AdmissionError::NoSigner`] if what follows the kind is not a 20-byte address other than zero.
+pub fn key_document_signer(report_data: &ReportData) -> Result<Address, AdmissionError> {
+    let [ReportData::KEY_DOCUMENT, signer @ ..] = report_data.0.as_slice() else {
+        return Err(AdmissionError::Binding);
+    };
+    Address::try_from(signer)
+        .ok()
+        .filter(|address| *address != [0; 20])
+        .ok_or(AdmissionError::NoSigner)
+}
 
 /// When evidence issued at `issued_at_ms` stops counting under the key lifetime `k`:
 /// `issued_at_ms + k`, saturating. The lifetime may outlast the document's certificates, so that
@@ -133,16 +147,7 @@ impl Policy {
         now_ms: u64,
     ) -> Result<Signer, AdmissionError> {
         let measurement = self.check_measurement(verified)?;
-        // No signature recovers the zero address, and a registry refuses it as a signer.
-        let signer: Address = verified
-            .public_key
-            .as_deref()
-            .and_then(|field| field.try_into().ok())
-            .filter(|address| *address != [0; 20])
-            .ok_or(AdmissionError::NoSigner)?;
-        if verified.report_data != ReportData::key_document() {
-            return Err(AdmissionError::Binding);
-        }
+        let signer = key_document_signer(&verified.report_data)?;
         let expires_at_ms = self.expires_at(verified.issued_at_ms, now_ms)?;
         Ok(Signer {
             measurement,
@@ -169,7 +174,7 @@ impl Policy {
             .verify(document)
             .map_err(AdmissionError::Evidence)?;
         let measurement = self.check_measurement(&verified)?;
-        if verified.report_data != ReportData::claim(&ClaimBinding::new(&claim_digest, peers)) {
+        if verified.report_data != ReportData::claim(&claim_digest, peers) {
             return Err(AdmissionError::ClaimBinding);
         }
         let expires_at_ms = self.expires_at(verified.issued_at_ms, now_ms)?;

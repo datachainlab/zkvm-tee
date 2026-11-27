@@ -428,24 +428,24 @@ mod tests {
         // for each certificate below the root, then for the document's signature.
         let expected = [
             (
-                571,
-                "de3ff0e1727e114777cc830b04ae4039e7c7c503eba9129fc41b0137f3da7c7a",
+                573,
+                "685f907dc6d90a75cf6f59b8603de9fb00fc5c5e49a36784922c4cd6d5d6d542",
             ),
             (
                 570,
-                "daf9b95ef28768954398cd36d4d4601dfb1a1b1532fd74bc33ff98686292cb3a",
+                "ed36bc8ce578a45968365674a27eef4fc6ac88016e5f66730e9ec10cf429a5c2",
             ),
             (
-                569,
-                "e7197a804e7d94686fa4ac63ccfbe46a58a7ae1aaf6fd994b3ba6f1106582289",
+                572,
+                "4cdb248b97039617a265ab8d05c933c75706b2b0afab9309beeb83be639f4d4e",
             ),
             (
-                566,
-                "30b775340bd3965c209e8776ddfcb6c9129b7de5553e9cc45cab0ded04d3d664",
+                568,
+                "71d79b7d691f48fe571bd5d6aa867b6a55e66f74f9a31715737cb7e3eec8b58f",
             ),
             (
-                573,
-                "89296f1c12c49d190b36aa3ffc0062adcb01c404ac52233d68ca4f4cef3f2ff5",
+                570,
+                "17ccfc007c93f4bda04dfa19ba7243cc6a3491cada8574f06aa4855a86cda2ed",
             ),
         ];
         let (protected, payload, signed) = cose(GENERATION);

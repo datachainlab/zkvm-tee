@@ -198,7 +198,7 @@ async fn register_simulated(
     let platform = SimulatedNsm::new(SimulatedNsm::pcrs(identity), Clock::System);
     let key = SigningKey::from_bytes(&[secret; 32].into()).unwrap();
     let evidence = platform
-        .attest(&ReportData::key_document(), &address(key.verifying_key()))
+        .attest(&ReportData::key_document(address(key.verifying_key())), &[])
         .unwrap();
     let document = file("simulated.cbor", &evidence.document);
     let path = document.to_str().unwrap();
@@ -285,7 +285,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
     // A debug enclave's PCRs of zeros are allowed only with `--debug`.
     let debug = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli test"), Clock::System)
         .with_debug(true)
-        .attest(&ReportData::key_document(), &address(key.verifying_key()))
+        .attest(&ReportData::key_document(address(key.verifying_key())), &[])
         .unwrap();
     let debug = file("debug.cbor", &debug.document);
     let mut args = vec![

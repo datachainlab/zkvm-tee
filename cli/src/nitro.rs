@@ -18,14 +18,13 @@ use std::{
     sync::Arc,
 };
 use std::{os::unix::process::CommandExt as _, process::Command};
-use zkvm_tee_attest::{NO_EXPIRY, Policy};
+use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document_signer};
 use zkvm_tee_host::{Connection, Stream};
 use zkvm_tee_protocol::{PeerClaim, SealedKey};
 use zkvm_tee_risc0::{Execution, Risc0, Tree, journal_digest, ok_claim_digest};
 use zkvm_tee_sp1::{Sp1, Statement, claim_digest, public_values_digest};
 use zkvm_tee_types::{
-    Address, Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, ReportData,
-    TeeReceipt,
+    Address, Digest, Evidence, Measurement, MeasurementDigest, PeerTimes, PlatformKind, TeeReceipt,
 };
 
 /// A client of a zkvm-tee enclave, which attests RISC Zero executions. The commands other than
@@ -140,15 +139,8 @@ impl Check {
             let verified = verifiers
                 .verify(document)
                 .map_err(|error| anyhow!("the generation document: {error}"))?;
-            ensure!(
-                verified.report_data == ReportData::key_document(),
-                "not a generation document: it does not attest a key"
-            );
-            let signer: Address = verified
-                .public_key
-                .as_deref()
-                .and_then(|field| field.try_into().ok())
-                .context("the generation document names no key")?;
+            let signer = key_document_signer(&verified.report_data)
+                .map_err(|error| anyhow!("the generation document: {error}"))?;
             (verified.measurement.digest(), signer, verified.issued_at_ms)
         };
         let measurement = measurement.to_string();

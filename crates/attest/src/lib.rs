@@ -1,12 +1,13 @@
 //! What zkvm-tee needs from a TEE, and how evidence and receipts are judged.
 //!
-//! - [`Platform`]: enclave measurements, attestation over 32-byte report data and a public-key
-//!   field, trusted time, and entropy checks.
+//! - [`Platform`]: enclave measurements, attestation over report data and a key field, trusted
+//!   time, and entropy checks.
 //! - [`EvidenceVerifier`]: one per platform; checks a document's signature, certificates and
 //!   format. Shared by enclaves (peers' claim documents), hosts, clients and registries.
-//! - [`Policy`]: which verified evidence admits a signing key ([`Policy::admit`], a key
-//!   document) or a peer's claim ([`Policy::admit_claim`], by the claim binding): a measurement
-//!   allow-list (empty means none; a debug enclave only by its own measurement), freshness.
+//! - [`Policy`]: which verified evidence admits a signing key ([`Policy::admit`], a key document,
+//!   whose signer [`key_document_signer`] reads) or a peer's claim ([`Policy::admit_claim`], a
+//!   claim document): a measurement allow-list (empty means none; a debug enclave only by its own
+//!   measurement), freshness.
 //! - [`KeyProvider`]: where the signing key comes from ([`Ephemeral`]: generated per boot; a
 //!   sealing provider restores a key with its generation document).
 //! - [`verify_receipt`] and [`verify_claim_document`]: offchain checks of a receipt and of a
@@ -25,6 +26,6 @@ pub use keys::{Ephemeral, KeyError, KeyProvider, ProvidedKey};
 pub use platform::{Platform, PlatformError};
 pub use policy::{
     AdmissionError, AdmittedClaim, ClaimCheckError, NO_EXPIRY, Policy, ReceiptCheckError, Signer,
-    expiry, verify_claim_document, verify_receipt,
+    expiry, key_document_signer, verify_claim_document, verify_receipt,
 };
 pub use verifier::{EvidenceError, EvidenceVerifier, Verifiers};

@@ -111,8 +111,8 @@ impl From<PlatformError> for KmsError {
     }
 }
 
-/// The enclave's one-time RSA key for KMS's `Recipient`, and the document that binds it. The
-/// document binds no signing key, so it registers nowhere.
+/// The enclave's one-time RSA key for KMS's `Recipient`, and the document that carries it in its
+/// key field. The document binds no signing key, so it registers nowhere.
 pub struct Recipient {
     key: PrivateKey,
     document: Vec<u8>,
@@ -131,7 +131,7 @@ impl Recipient {
             .map_err(|error| KmsError::Recipient(error.to_string()))?
             .into_vec();
         let document = platform
-            .attest(&ReportData::recipient(&public_key), &public_key)?
+            .attest(&ReportData::kms_request(), &public_key)?
             .document;
         Ok(Self { key, document })
     }
