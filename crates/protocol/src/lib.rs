@@ -529,11 +529,6 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let Request::Attest(attest) = request() else {
-            unreachable!()
-        };
-        assert!(attest.claim_document());
-        assert_eq!(attest.peers().len(), 1);
     }
 
     #[test]

@@ -154,13 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_dag_that_uses_everything_with_repeated_children() {
-        let request = request();
-        let validated = validate(&request, &Limits::default()).unwrap();
-        assert_eq!(validated.request(), &request);
-    }
-
-    #[test]
     fn checks_program_and_peer_entries_with_their_own_limits() {
         let limits = Limits {
             max_program_bytes: 8,

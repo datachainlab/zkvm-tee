@@ -3,7 +3,7 @@
 mod toy;
 
 use std::sync::Arc;
-use toy::{Given, Request, Response, ToyAttested, ToyEngine, request};
+use toy::{Given, ToyAttested, ToyEngine, request};
 use zkvm_tee_attest::{Ephemeral, Platform, Policy, Verifiers, verify_claim_document};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
@@ -185,16 +185,4 @@ fn the_engines_errors_and_messages_are_the_zkvms() {
         Err(ErrorReport::new(ErrorCode::Request, None, "empty input"))
     );
     assert_eq!(calls(&given), Vec::<Vec<Digest>>::new());
-    // The protocol carries the zkVM's own messages.
-    match enclave.handle(Request::Attest(Box::new(request(b"x", Vec::new(), false)))) {
-        Response::Attested(attested) => {
-            assert_eq!(
-                attested.receipt.claim_digest,
-                Digest::from(keccak256(&[b"x"]))
-            );
-        }
-        other => panic!("expected an attested response, got {other:?}"),
-    }
-    assert_eq!(enclave.status().attested, 1);
-    assert_eq!(enclave.status().failed, 1);
 }

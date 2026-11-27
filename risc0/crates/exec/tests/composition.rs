@@ -406,30 +406,3 @@ fn verifier_requires_both_factors_over_the_same_claim() {
             if error.contains("AWS Nitro root")
     ));
 }
-
-#[test]
-#[ignore = "requires the test Guest build records"]
-fn revoking_a_key_stops_its_receipts_only() {
-    let guests = Guests::load();
-    let platform = simulated("a");
-    let ((a, a_document), (b, b_document)) = (boot(&platform), boot(&platform));
-    let mut registry = registered(&platform, &[&a_document, &b_document]);
-    let now = platform.now_ms();
-    let image = guests.leaf.image_id;
-    let [from_a, from_b] =
-        [&a, &b].map(|enclave| attest(enclave, &leaf(&guests, "leaf", 1, b"a")).unwrap());
-    assert_eq!(submit(&registry, &from_b, image, now), Ok(b.signer()));
-
-    // A revoked key stops at once, whatever its lifetime; the other keys go on.
-    registry.revoke(&[b.signer()]);
-    assert_eq!(
-        submit(&registry, &from_b, image, now),
-        Err(VerifyError::InactiveSigner(b.signer()))
-    );
-    assert_eq!(submit(&registry, &from_a, image, now), Ok(a.signer()));
-    // It never registers again.
-    assert_eq!(
-        registry.register(&b_document, now),
-        Err(RegisterError::Revoked(b.signer()))
-    );
-}

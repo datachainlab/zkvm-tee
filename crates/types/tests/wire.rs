@@ -1,4 +1,4 @@
-//! Wire fixtures run both with and without the optional cryptographic operations.
+//! Wire fixtures, which need none of the optional cryptographic operations (`crypto`).
 use zkvm_tee_types::{
     Digest, Evidence, Measurement, PeerTimes, PlatformKind, SIGNATURE_LEN, SignatureScheme,
     TeeReceipt,

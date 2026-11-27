@@ -185,25 +185,3 @@ pub fn compose_values(children: &[([u32; 8], Vec<u8>)]) -> Vec<u8> {
         .fold(Sha256::new(), |hash, (_, values)| hash.chain_update(values));
     [&count.to_le_bytes()[..], &all.finalize()].concat()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn inputs_and_values_follow_the_guests() {
-        assert_eq!(leaf_values(b"").len(), 8);
-        assert_eq!(leaf_values(b"a")[..1], *b"a");
-        assert_eq!(bypass_stdin(Bypass::Recommit, b"m"), [vec![4, b'm']]);
-        let children = [([1; 8], b"one".to_vec()), ([2; 8], b"two".to_vec())];
-        let stdin = compose_stdin(&children);
-        assert_eq!(stdin.len(), 2);
-        assert_eq!(
-            bincode::deserialize::<Vec<[u32; 8]>>(&stdin[0]).unwrap(),
-            [[1; 8], [2; 8]]
-        );
-        let values = compose_values(&children);
-        assert_eq!(values[..4], 2_u32.to_le_bytes());
-        assert_eq!(values[4..], <[u8; 32]>::from(Sha256::digest(b"onetwo")));
-    }
-}

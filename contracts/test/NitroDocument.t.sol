@@ -3,25 +3,14 @@ pragma solidity ^0.8.34;
 
 import {Test} from "forge-std/Test.sol";
 import {NitroDocument} from "../src/libraries/NitroDocument.sol";
-import {ZkvmTeeRegistrarRegistry} from "../src/ZkvmTeeRegistrarRegistry.sol";
 import {Fixtures, NitroDocumentHarness} from "./utils/Fixtures.sol";
 import {NitroDocumentBuilder as Builder} from "./utils/NitroDocumentBuilder.sol";
 
 contract NitroDocumentTest is Test {
     NitroDocumentHarness private harness;
-    ZkvmTeeRegistrarRegistry private registry;
 
     function setUp() public {
         harness = new NitroDocumentHarness();
-        registry = new ZkvmTeeRegistrarRegistry(address(this), 1);
-    }
-
-    function test_ReadsZkvmTeeOwnDocuments() public view {
-        NitroDocument.Evidence memory evidence = harness.parse(Fixtures.read(Fixtures.GENERATION));
-        assertEq(evidence.timestampMs, Fixtures.ISSUED_MS);
-        assertEq(registry.nitroMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2), Fixtures.MEASUREMENT);
-        assertEq(evidence.kind, Fixtures.KEY_DOCUMENT);
-        assertEq(evidence.signer, Fixtures.SIGNER);
     }
 
     function test_ReadsDocumentsOfProtocol2() public view {

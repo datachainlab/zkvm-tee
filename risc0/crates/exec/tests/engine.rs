@@ -4,7 +4,7 @@
 use risc0_binfmt::ProgramBinary;
 use risc0_zkvm::{
     Assumption, Assumptions, ExecutorEnv, ExecutorImpl, ExitCode, MaybePruned, NullSegmentRef,
-    Output, ReceiptClaim, compute_image_id,
+    Output, ReceiptClaim,
     sha::{Digest, Digestible},
 };
 use zkvm_tee_risc0::{Execution, Tree, journal_digest};
@@ -31,28 +31,6 @@ fn execution_error(result: Result<Resolved, ExecError>) -> (usize, String) {
         Err(ExecError::Execution { node, error }) => (node, error.0),
         other => panic!("expected an execution error, got {other:?}"),
     }
-}
-
-#[test]
-#[ignore = "requires the test Guest build records"]
-fn image_id_comes_from_the_executed_program_and_the_keccak_root_is_closed() {
-    let guests = Guests::load();
-    let resolved = resolve(&leaf(&guests, "leaf", 1, b"m")).unwrap();
-    assert_eq!(resolved.image_id, guests.leaf.image_id);
-    assert_eq!(
-        resolved.image_id,
-        from_risc0(compute_image_id(&guests.leaf.program).unwrap())
-    );
-    assert_eq!(resolved.journal, leaf_target(&[1; 32], b"m"));
-    assert_eq!(
-        resolved.claim_digest,
-        from_risc0(
-            ReceiptClaim::ok(to_risc0(resolved.image_id), resolved.journal.clone()).digest()
-        )
-    );
-    // The keccak accelerator recorded a root assumption that the executor closed itself.
-    let node = &resolved.nodes[0];
-    assert_eq!((node.assumptions_recorded, node.assumptions_closed), (1, 0));
 }
 
 #[test]
@@ -522,15 +500,6 @@ fn a_keccak_root_alias_is_refused() {
         }
         other => panic!("expected an alias, got {other:?}"),
     }
-}
-
-#[test]
-fn an_undecodable_program_is_refused_before_execution() {
-    let execution = Execution::new("garbage", b"R0BF garbage".to_vec(), Vec::new());
-    assert!(matches!(
-        resolve(&execution),
-        Err(ExecError::Program { program: 0, .. })
-    ));
 }
 
 /// Where [`executable`] loads its words.

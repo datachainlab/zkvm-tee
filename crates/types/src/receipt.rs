@@ -266,26 +266,6 @@ mod tests {
         assert_eq!(PeerTimes::from_be_bytes(&peers.to_be_bytes()), peers);
     }
 
-    #[test]
-    fn signature_recovers_the_signer_and_seal_round_trips() {
-        let key = key(3);
-        let claim = Digest::from([9_u8; 32]);
-        let receipt = TeeReceipt::sign(
-            &key,
-            claim,
-            PeerTimes {
-                oldest_evidence_ms: ISSUED_MS,
-            },
-        );
-        assert_eq!(receipt.signer(), Ok(address(key.verifying_key())));
-        let seal = receipt.seal(b"inner");
-        assert_eq!(seal.len(), SEAL_PREFIX_LEN + 5);
-        assert_eq!(
-            TeeReceipt::from_seal(&seal, claim),
-            Ok((receipt, &b"inner"[..]))
-        );
-    }
-
     /// RFC 6979 leaves a signer no choice of nonce, so a key, a claim and a peer time fix the
     /// signature. These bytes and the signer's address come from another implementation of
     /// secp256k1 and of RFC 6979: a seal does not depend on the library that made it.
@@ -308,12 +288,24 @@ mod tests {
             oldest_evidence_ms: ISSUED_MS,
         };
         assert_eq!(address(key.verifying_key()), SIGNER);
-        assert_eq!(TeeReceipt::sign(&key, claim, peers).signature, SIGNATURE);
-        // The bytes alone give the signer.
-        let seal = [&seal_selector()[..], &peers.to_be_bytes(), &SIGNATURE].concat();
-        let (receipt, inner) = TeeReceipt::from_seal(&seal, claim).unwrap();
-        assert_eq!(inner, [0_u8; 0]);
+        let receipt = TeeReceipt::sign(&key, claim, peers);
+        assert_eq!(receipt.signature, SIGNATURE);
         assert_eq!(receipt.signer(), Ok(SIGNER));
+        // A seal is these bytes, then the inner seal, and the bytes alone give the receipt.
+        for inner in [&b""[..], b"inner"] {
+            let seal = [
+                &seal_selector()[..],
+                &peers.to_be_bytes(),
+                &SIGNATURE,
+                inner,
+            ]
+            .concat();
+            assert_eq!(receipt.seal(inner), seal);
+            assert_eq!(
+                TeeReceipt::from_seal(&seal, claim),
+                Ok((receipt.clone(), inner))
+            );
+        }
     }
 
     #[test]

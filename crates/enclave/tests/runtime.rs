@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
     thread,
 };
-use toy::{Request, Response, Toy, ToyAttest, ToyEngine, claim, request};
+use toy::{Request, Response, Toy, ToyEngine, claim, request};
 use zkvm_tee_attest::{AdmissionError, Ephemeral, Platform, Policy, Verifiers, verify_receipt};
 use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{Config, Enclave, await_init, serve};
@@ -137,20 +137,6 @@ fn an_enclave_waits_for_init_before_its_key() {
 }
 
 #[test]
-fn the_generation_document_admits_the_enclaves_key() {
-    let platform = platform();
-    let (enclave, document) = boot(&platform, Config::default());
-    let policy = policy(&platform);
-    let signer = policy
-        .admit(&verifiers(), &document, platform.now_ms())
-        .unwrap();
-    assert_eq!(signer.address, enclave.signer());
-    let mut client = TestClient::connect(listen(enclave)).unwrap();
-    let status = client.status().unwrap();
-    assert_eq!((status.protocol, status.attested), (PROTOCOL_VERSION, 0));
-}
-
-#[test]
 fn the_generation_document_starts_the_key_lifetime() {
     let platform = Arc::new(SimulatedNsm::new(
         SimulatedNsm::pcrs("runtime test"),
@@ -219,19 +205,6 @@ fn requests_beyond_capacity_are_refused_as_busy() {
 }
 
 #[test]
-fn an_invalid_request_is_refused_before_execution() {
-    let platform = platform();
-    let (enclave, _) = boot(&platform, Config::default());
-    let report = enclave.attest(&ToyAttest::default()).unwrap_err();
-    assert_eq!((report.code, report.node), (ErrorCode::Request, None));
-    let mut client = TestClient::connect(listen(boot(&platform, Config::default()).0)).unwrap();
-    match client.attest(ToyAttest::default()) {
-        Err(ClientError::Enclave(report)) => assert_eq!(report.code, ErrorCode::Request),
-        other => panic!("expected a refused request, got {other:?}"),
-    }
-}
-
-#[test]
 fn a_panic_fails_only_its_request() {
     let platform = platform();
     // An engine that panics, as executor bugs reachable from a Guest do.
@@ -276,6 +249,7 @@ fn a_receipt_over_tcp_verifies_against_the_admitted_signer() {
     let signer = policy
         .admit(&verifiers(), &document, platform.now_ms())
         .unwrap();
+    assert_eq!(signer.address, enclave.signer());
     let mut client = TestClient::connect(listen(enclave)).unwrap();
     let attested = client.attest(request(b"tcp", Vec::new(), false)).unwrap();
     verify_receipt(
