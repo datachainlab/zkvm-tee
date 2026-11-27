@@ -432,20 +432,20 @@ mod tests {
                 "685f907dc6d90a75cf6f59b8603de9fb00fc5c5e49a36784922c4cd6d5d6d542",
             ),
             (
-                570,
-                "ed36bc8ce578a45968365674a27eef4fc6ac88016e5f66730e9ec10cf429a5c2",
+                571,
+                "83e8e6ed717c0c2097abef1a4f61229a348d291eefecdeb033a3d3a62f176531",
             ),
             (
                 572,
-                "4cdb248b97039617a265ab8d05c933c75706b2b0afab9309beeb83be639f4d4e",
+                "92a7a6bafdad0c0ac3578226b8a4375915cca0d44179bd02d48c97ee6978d76f",
             ),
             (
                 568,
-                "71d79b7d691f48fe571bd5d6aa867b6a55e66f74f9a31715737cb7e3eec8b58f",
+                "4451a10a41666cb228dd6636e7755d70f32eb952f0575d0d3280d97736663c5a",
             ),
             (
-                570,
-                "17ccfc007c93f4bda04dfa19ba7243cc6a3491cada8574f06aa4855a86cda2ed",
+                572,
+                "7fd68ced042bb91fb591a609ab9def2d65bc52600931edc1bdbbb1c7a7d32fc6",
             ),
         ];
         let (protected, payload, signed) = cose(GENERATION);

@@ -20,24 +20,33 @@ library Fixtures {
     /// @dev The generation document of an enclave (`init --document`), and the values Rust reads
     /// from it (`crates/nitro/tests/enclave_documents.rs`).
     string internal constant GENERATION = "../crates/nitro/tests/data/nitro-generation.cbor";
-    uint64 internal constant ISSUED_MS = 1_795_697_435_375;
-    bytes32 internal constant MEASUREMENT = 0xa475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc;
-    address internal constant SIGNER = 0xAC22812942f5768B830E02D0E232861E41b12742;
+    uint64 internal constant ISSUED_MS = 1_795_784_360_890;
+    bytes32 internal constant MEASUREMENT = 0x981f743a6964afc1fa2a0b66992113411afe7406c82a7ca3d793adc359e3c84b;
+    address internal constant SIGNER = 0xA416c7f667Da77be90357B1E41c2a5F0496E12fc;
 
     /// @dev The generation document of a debug enclave of the same EIF: PCR0, PCR1 and PCR2 are zeros
     /// (`init --document` with `nitro-cli run-enclave --debug-mode`).
     string internal constant DEBUG_GENERATION = "../crates/nitro/tests/data/nitro-debug-generation.cbor";
-    uint64 internal constant DEBUG_ISSUED_MS = 1_795_697_444_359;
-    address internal constant DEBUG_SIGNER = 0x033bc28F4B539F03eEfCF5C866929414220BEa8A;
+    uint64 internal constant DEBUG_ISSUED_MS = 1_795_784_370_036;
+    address internal constant DEBUG_SIGNER = 0xD8c2309a592a4362cf0e655951Ad143b92BBC7a4;
     /// @dev The measurement of every debug enclave: `nitroMeasurement` of three zero PCRs.
     bytes32 internal constant DEBUG_MEASUREMENT = 0x32eb126dc2f652c267e5be3d6cfaf673791c8941a7c48b330033f0d8e8ce1e7e;
+
+    /// @dev The generation document of a key that its enclave sealed with AWS KMS (`init --kms`),
+    /// a sealed key's document, of an enclave of another build, and the values Rust reads from it
+    /// (`crates/nitro/tests/enclave_documents.rs`).
+    string internal constant SEALED_GENERATION = "../crates/nitro/tests/data/nitro-sealed-generation.cbor";
+    uint64 internal constant SEALED_ISSUED_MS = 1_795_789_913_169;
+    bytes32 internal constant SEALED_MEASUREMENT = 0xf965b28b640c547dc82a619b8ab089420feb37c46cce4a4ff25028dd73c35bc4;
+    address internal constant SEALED_SIGNER = 0x94DD48f9CB0a038c898bceD53296258b88Dbf276;
 
     /// @dev A document of protocol 2, with 64 bytes of report data (a key binding and a challenge):
     /// `NitroDocument.parse` reads it, and registration refuses it, as it is no key document.
     string internal constant HELLO = "../crates/nitro/tests/data/nitro-hello.cbor";
 
-    /// @dev The kind of a key document's report data.
+    /// @dev The kinds of the report data of a key document and of a sealed key's document.
     uint8 internal constant KEY_DOCUMENT = 1;
+    uint8 internal constant SEALED_KEY_DOCUMENT = 2;
 
     function read(string memory path) internal view returns (bytes memory) {
         return VM.readFileBinary(path);
@@ -53,6 +62,11 @@ library Fixtures {
     /// @dev The report data of a key document of `signer`: its kind, then the address.
     function keyReportData(address signer) internal pure returns (bytes memory) {
         return abi.encodePacked(KEY_DOCUMENT, signer);
+    }
+
+    /// @dev The report data of a sealed key's document of `signer`: its kind, then the address.
+    function sealedKeyReportData(address signer) internal pure returns (bytes memory) {
+        return abi.encodePacked(SEALED_KEY_DOCUMENT, signer);
     }
 
     /// @dev A synthetic key document of `signer`, with PCRs filled with 1, 2 and 3.

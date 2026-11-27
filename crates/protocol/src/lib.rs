@@ -183,13 +183,17 @@ pub enum Request<Z: Zkvm> {
     },
 }
 
-/// How a booting enclave seals its key: AWS KMS gives it a data key for that key alone, wrapped
-/// by `key_arn`, which only an enclave of the same PCR0–2 can unwrap, and only for the key's own
-/// account. The enclave checks the KMS key first: its metadata, and a key policy of exactly the
-/// expected form.
+/// How a booting enclave seals its key. For a new key the enclave creates a KMS key in `account`
+/// and `region`, with a key policy by which only an enclave of the same PCR0–2 unwraps its data
+/// keys, and only for that account; AWS KMS gives it a data key for the signing key alone. The
+/// enclave never seals under a KMS key that the host names. A sealed key names its KMS key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sealing {
-    pub key_arn: String,
+    /// The AWS account of the credentials that sign the enclave's KMS requests, in which a new
+    /// KMS key is created: the key policy names it.
+    pub account: String,
+    /// The AWS region of the KMS keys.
+    pub region: String,
     /// The parent's vsock port of a TCP proxy to the KMS endpoint of the key's region.
     pub proxy_port: u32,
     /// The sealed key to restore; none to generate and seal a key.
@@ -200,7 +204,7 @@ pub struct Sealing {
 /// signed request over its own TLS connection and reads the answer itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KmsRequest {
-    /// `DescribeKey`, `GetKeyPolicy`, `GenerateDataKey` or `Decrypt`.
+    /// `CreateKey`, `GenerateDataKey` or `Decrypt`.
     pub operation: String,
     pub region: String,
     #[serde(with = "serde_bytes")]

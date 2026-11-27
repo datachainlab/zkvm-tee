@@ -309,6 +309,7 @@ time across the composition. The security model says what the parent checks in a
 | Peer admission and signing | [Enclave runtime](../crates/enclave/src/lib.rs), [evidence policy](../crates/attest/src/policy.rs), [report data](../crates/types/src/report_data.rs) |
 | Worker confinement | [Confinement](../crates/worker/src/confine.rs), [lifecycle](../crates/worker/src/lib.rs), [RISC Zero job](../risc0/crates/exec/src/worker.rs), [SP1 job](../sp1/crates/exec/src/worker.rs) |
 | Enclave startup and transport | [Startup protections](../crates/coordinator/src/startup.rs), [transport](../crates/coordinator/src/nitro.rs) |
+| Key sealing | [Key policy](../crates/kms/src/policy.rs), [provider](../crates/kms/src/provider.rs), [KMS client](../crates/kms/src/client.rs) |
 | Registration and receipt verification | [Registry](../contracts/src/ZkvmTeeRegistry.sol), [receipt library](../contracts/src/libraries/ZkvmTeeReceipt.sol), [RISC Zero verification](../risc0/crates/risc0/src/verify.rs), [SP1 verification](../sp1/crates/sp1/src/verify.rs) |
 
 The underlying RISC Zero mechanisms, which the fork does not change, are defined in its

@@ -9,9 +9,9 @@ import {NitroDocument} from "./libraries/NitroDocument.sol";
 
 /// @notice Registry of receipt-signing keys attested by AWS Nitro Enclaves.
 /// @dev Derived contracts authenticate each key document through `_authenticate`. This registry
-/// then checks its encoding, measurement, report-data kind, signer address, and lifetime in the
-/// same order as `zkvm_tee_attest::Policy::admit`. Registration emits the complete document for
-/// audit.
+/// then checks its encoding, measurement, report-data kind, signer address, whether a sealed key
+/// registers, and lifetime in the same order as `zkvm_tee_attest::Policy::admit`. Registration
+/// emits the complete document for audit.
 ///
 /// A key registers once. Its measurement and expiry remain fixed; its measurement must stay
 /// allowed for receipts to be accepted. Disallowing a measurement stops all its keys, while
@@ -26,8 +26,11 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     bytes32 public constant REVOKER_ROLE = keccak256("zkvm-tee.registry.revoker");
 
     bytes32 internal constant MEASUREMENT_NITRO = keccak256("zkvm-tee.measurement.nitro.v1");
-    /// @dev The kind of a key document's report data, its first byte; the signer's address follows.
+    /// @dev The kinds of the report data of the documents that register a key, its first byte;
+    /// the signer's address follows. A key document is of a key that never leaves its enclave. A
+    /// sealed key's document is of a key that its enclave gave its host sealed, with AWS KMS.
     uint8 internal constant KEY_DOCUMENT = 1;
+    uint8 internal constant SEALED_KEY_DOCUMENT = 2;
     uint256 internal constant PCR_LENGTH = 48;
 
     struct Signer {
@@ -39,6 +42,9 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
         bool revoked;
     }
 
+    /// @dev Whether sealed keys register. Such a key also relies on AWS KMS and on the key policy
+    /// that its enclave gave the KMS key.
+    bool public immutable ACCEPTS_SEALED_KEYS;
     mapping(bytes32 measurement => bool) public isMeasurementAllowed;
     /// @dev Evidence lifetime in milliseconds: evidence counts until its issue time plus this value,
     /// saturating, so `type(uint64).max` means that it never expires. It is never zero. Applies to
@@ -70,6 +76,8 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     error NoSigner();
     /// @dev The report data is not a key document's: its kind is another.
     error BindingMismatch();
+    /// @dev The document is a sealed key's, and this registry registers no sealed key.
+    error SealedKeyNotAccepted();
     error IssuedInFuture(uint64 issuedAtMs, uint256 nowMs);
     error Expired(uint64 expiresAtMs, uint256 nowMs);
     /// @dev The key was revoked: it never registers again.
@@ -77,9 +85,10 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     /// @dev The key registered already: a key registers once.
     error AlreadyRegistered(address signer);
 
-    constructor(address admin, uint64 maxAgeMs_) {
+    constructor(address admin, uint64 maxAgeMs_, bool acceptsSealedKeys_) {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _setMaxAge(maxAgeMs_);
+        ACCEPTS_SEALED_KEYS = acceptsSealedKeys_;
     }
 
     /// @dev `keccak256(MEASUREMENT_NITRO || pcr0 || pcr1 || pcr2)`, as `Measurement::digest` in Rust.
@@ -151,9 +160,11 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
         NitroDocument.Evidence memory evidence = NitroDocument.parse(document);
         bytes32 measurement = nitroMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2);
         if (!isMeasurementAllowed[measurement]) revert MeasurementNotAllowed(measurement);
-        if (evidence.kind != KEY_DOCUMENT) revert BindingMismatch();
+        uint8 kind = evidence.kind;
+        if (kind != KEY_DOCUMENT && kind != SEALED_KEY_DOCUMENT) revert BindingMismatch();
         signer = evidence.signer;
         if (signer == address(0)) revert NoSigner();
+        if (kind == SEALED_KEY_DOCUMENT && !ACCEPTS_SEALED_KEYS) revert SealedKeyNotAccepted();
         uint256 nowMs = block.timestamp * 1000;
         uint64 issuedAtMs = evidence.timestampMs;
         if (issuedAtMs > nowMs) revert IssuedInFuture(issuedAtMs, nowMs);

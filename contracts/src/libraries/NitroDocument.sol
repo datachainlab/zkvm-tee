@@ -31,8 +31,8 @@ library NitroDocument {
         bytes pcr2;
         /// @dev The kind of the report data, `user_data`: its first byte.
         uint8 kind;
-        /// @dev The 20 bytes after the kind when the report data is 21 bytes, as a key document's
-        /// signer; zero otherwise.
+        /// @dev The 20 bytes after the kind when the report data is 21 bytes, as the signer of a
+        /// key document or of a sealed key's document; zero otherwise.
         address signer;
     }
 

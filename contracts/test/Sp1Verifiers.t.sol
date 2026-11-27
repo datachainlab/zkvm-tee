@@ -43,7 +43,7 @@ contract Sp1VerifiersTest is Test {
     Vm.Wallet private enclave;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS);
+        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         teeVerifier = new Sp1TeeVerifier(registry);

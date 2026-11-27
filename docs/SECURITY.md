@@ -182,17 +182,23 @@ establishes identity, not software correctness or freedom from runtime compromis
 
 After initialization, the enclave generates a receipt-signing key or restores a sealed key with
 its original generation document. The Nitro key document binds the key's address to the
-measurement: its report data is `0x01`, the kind of a key document, followed by the 20-byte
-address. Restoration checks the key/document binding and the enclave's own measurement. KMS
-sealing additionally trusts KMS, account IAM and the PCR-bound key policy; it does not protect
-against an implementation authorized to unseal the key being compromised. See
-[key sealing](NITRO.md#seal-a-signing-key-with-kms).
+measurement: its report data is the document's kind followed by the 20-byte address. The kind is
+`0x01` for a key that never leaves its enclave and `0x02` for a key that its enclave sealed, so
+the document tells a relying party which of the two the key is. Restoration checks the
+key/document binding, that the document is a sealed key's, and the enclave's own measurement.
+
+[KMS sealing](NITRO.md#seal-a-signing-key-with-kms) is designed to leave the host and the AWS
+account untrusted: the enclave seals a new key only under a KMS key that it creates itself,
+giving it in the creating call a policy that releases a data key only for an enclave attested
+with its own PCR0–2 and denies every change to itself. The KMS key never has another policy, so
+a principal of the account can keep a sealed key from being restored but cannot open it.
 
 ### Registration
 
 A registry authenticates a key document and checks its permitted measurement, report-data kind,
-signer address, issue time, expiry, revocation and prior registration. It stores the measurement
-with the key and rechecks that measurement's permission whenever a receipt is verified.
+signer address, issue time, expiry, revocation and prior registration; a registry deployed to
+register no sealed key refuses a sealed key's document. It stores the measurement with the key
+and rechecks that measurement's permission whenever a receipt is verified.
 
 The two registries differ in who authenticates the document: a trusted registrar, offchain, or
 the Nitro validator and its certificate manager, onchain
@@ -256,6 +262,10 @@ The TEE component's trusted computing base includes:
 
 - Nitro isolation, the NSM, AWS attestation PKI and platform time, including the hardware and
   firmware assumptions underlying that isolation.
+- For a sealed key, which a registry may refuse: AWS KMS, to enforce the policy that the enclave
+  gave the key's KMS key and to leave it in place, as AWS can restore an account's access to a
+  KMS key that the account cannot manage; and Amazon's TLS certificate authorities, by which an
+  enclave authenticates KMS through its host's relay.
 - Every permitted enclave image: its OS, runtime, executor/worker, program loading, commitments
   and dependency processing, coordinator, evidence verification and key handling.
 - Cryptographic primitives, source and build integrity, and the mapping from reviewed source
@@ -263,7 +273,7 @@ The TEE component's trusted computing base includes:
 - The registry/verifier contracts and configuration, policy role, registrar authentication where
   used, and the Nitro validator and certificate manager's administration where used.
 - Chain consensus and time for onchain verification. Offchain callers supply trusted policy and
-  time. KMS sealing adds the KMS/account assumptions described above.
+  time.
 
 The host, Guest programs, inputs, network messages, unadmitted peers and permissionless
 registration submitters may be malicious. Hosts can choose programs and inputs, replay or

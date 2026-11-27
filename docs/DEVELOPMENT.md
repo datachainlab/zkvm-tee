@@ -105,9 +105,10 @@ Build the Guests first: `make test` and `make e2e` include the tests that need t
 lockfile, with `--locked`. Leave the variables that an executor reads, such as `RISC0_*` and
 `SP1_*`, unset: an enclave refuses to boot with any of them.
 
-`make nitro-e2e` runs the end-to-end tests on a Nitro instance, with the EIFs and a KMS key for
-each; [`cli/tests/e2e/nitro.rs`](../cli/tests/e2e/nitro.rs) lists its variables. On Amazon Linux
-2023 it needs Foundry's `alpine` build of `anvil`: the `linux` build needs glibc 2.35.
+`make nitro-e2e` runs the end-to-end tests on a Nitro instance, with the EIFs, whose enclaves
+create KMS keys that the tests schedule for deletion;
+[`cli/tests/e2e/nitro.rs`](../cli/tests/e2e/nitro.rs) lists its variables and permissions. On
+Amazon Linux 2023 it needs Foundry's `alpine` build of `anvil`: the `linux` build needs glibc 2.35.
 
 After a change to a contract that the CLI uses, `make bind` regenerates the CLI's bindings.
 [`cli/src/bindings.rs`](../cli/src/bindings.rs), which selects the generated modules for each

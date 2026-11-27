@@ -13,6 +13,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use zkvm_tee_protocol::SealedKey;
 
 /// The private key of Anvil's first account.
 const KEY: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -179,8 +180,8 @@ pub enum Platform {
     /// Simulated enclaves, whose documents verify under the simulation root.
     Simulated,
     /// Nitro enclaves, whose documents verify under the AWS Nitro root, and whose keys
-    /// `nitro serve` seals under this KMS key.
-    Nitro { kms: String },
+    /// `nitro serve` seals with AWS KMS in this region.
+    Nitro { region: String },
 }
 
 impl Platform {
@@ -251,6 +252,38 @@ pub struct Run {
     pub dir: PathBuf,
 }
 
+/// On Nitro, a test's enclave creates a KMS key for the key it seals in `sealed.bin`, which
+/// nothing else uses: the test schedules its deletion when it ends, and fails if it cannot,
+/// unless it fails already. With `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the keys are left to
+/// whoever runs the tests.
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.nitro() || std::env::var_os("ZKVM_TEE_NITRO_KEEP_KMS_KEYS").is_some() {
+            return;
+        }
+        let Ok(sealed) = fs::read(self.dir.join("sealed.bin")) else {
+            return;
+        };
+        let Ok(sealed) = postcard::from_bytes::<SealedKey>(&sealed) else {
+            return;
+        };
+        let key = sealed.key_arn.as_str();
+        let output = self.cli(&["nitro", "sealing", "delete-kms-key", key]);
+        if output.status.success() {
+            return;
+        }
+        let left = format!(
+            "the KMS key {key} is left: schedule its deletion: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if thread::panicking() {
+            eprintln!("{left}");
+        } else {
+            panic!("{left}");
+        }
+    }
+}
+
 impl Run {
     pub fn new(zkvm: Zkvm, platform: Platform, name: &str) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -292,6 +325,13 @@ impl Run {
 
     pub fn read(&self, name: &str) -> Vec<u8> {
         fs::read(self.dir.join(name)).unwrap()
+    }
+
+    /// The KMS key that the sealed key in `name` names: the one its enclave created for it.
+    pub fn sealed_under(&self, name: &str) -> String {
+        postcard::from_bytes::<SealedKey>(&self.read(name))
+            .unwrap()
+            .key_arn
     }
 
     /// `zkvm-tee ARGS` in the directory, within `COMMAND`.
@@ -349,6 +389,7 @@ impl Run {
         let booted = self.json(&init);
         let issued = Instant::now();
         assert_eq!(booted["document"]["file"], document, "{booted}");
+        assert_eq!(booted["sealed_key"], false, "{booted}");
         assert_eq!(booted["admitted"].is_object(), self.nitro(), "{booted}");
         let (found, signer) = (string(&booted["measurement"]), string(&booted["signer"]));
         if let Some(measurement) = measurement {
@@ -605,6 +646,40 @@ impl Run {
         self.refused(&verify(leaf, proven(compose, leaf)), "InactiveSigner");
     }
 
+    /// A sealed key's `document` registers on a new registry of each scheme, and not on one
+    /// deployed with `--no-sealed-keys`, which allows its measurement too.
+    pub fn sealed_key_onchain(&self, document: &str) {
+        let mut anvil = Command::new("anvil");
+        anvil.args(["--port", "0", "--hardfork", "prague"]);
+        let anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
+        let rpc = format!("http://{}", anvil.after("Listening on "));
+        for scheme in ["registrar", "nitro-validator"] {
+            for accepted in [true, false] {
+                let mut deploy = vec!["ethereum", "deploy", "--rpc-url", &rpc, "--zkvm"];
+                deploy.extend([self.zkvm.name(), "--scheme", scheme]);
+                deploy.extend(["--deploy-mock-zk-verifier", "--json"]);
+                if !accepted {
+                    deploy.push("--no-sealed-keys");
+                }
+                let deployment = self.json(&deploy);
+                assert_eq!(deployment["sealed_keys"], accepted, "{deployment}");
+                let registry = string(&deployment["registry"]);
+                let on_registry = ["--rpc-url", &rpc, "--registry", &registry];
+                let mut allow = vec!["ethereum", "allow-measurement", "--eif"];
+                allow.push("describe-eif.json");
+                allow.extend(on_registry);
+                self.ok(&allow);
+                let mut register = vec!["ethereum", "register", document, "--scheme", scheme];
+                register.extend(on_registry);
+                if accepted {
+                    assert!(self.ok(&register).contains("sealed  yes"));
+                } else {
+                    self.refused(&register, "registers no sealed key");
+                }
+            }
+        }
+    }
+
     /// `nitro serve` for the enclave, with its generation document in `generation.cbor`, and on
     /// Nitro its key sealed in `sealed.bin`.
     fn serve_args(&self, enclave: &Enclave, measurement: &str, programs: &str) -> Vec<String> {
@@ -626,10 +701,10 @@ impl Run {
         .map(str::to_owned)
         .to_vec();
         args.extend(self.root().into_iter().map(str::to_owned));
-        if let Platform::Nitro { kms } = &self.platform {
+        if let Platform::Nitro { region } = &self.platform {
             args.extend([
                 "--kms".into(),
-                kms.clone(),
+                region.clone(),
                 "--sealed".into(),
                 "sealed.bin".into(),
             ]);
@@ -676,6 +751,9 @@ impl Run {
         args.extend(self.root());
         let verified = self.json(&args);
         assert_eq!(verified["signer"], identity["signer"], "{verified}");
+        // On Nitro the server has the enclave seal its key, and the document says so.
+        assert_eq!(identity["sealed_key"], self.nitro(), "{identity}");
+        assert_eq!(verified["sealed_key"], self.nitro(), "{verified}");
         string(&identity["signer"])
     }
 
@@ -805,7 +883,7 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
     let claim = run.served_executions(&server.address, &enclave, &signer);
     drop(server);
     if run.nitro() {
-        // The sealed key holds the same identity.
+        // The sealed key holds the same identity, and names its KMS key.
         let sealed = run.json(&[
             "nitro",
             "identity",
@@ -816,6 +894,11 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
             "--json",
         ]);
         assert_eq!(sealed["signer"], signer, "{sealed}");
+        assert_eq!(
+            sealed["kms_key"],
+            run.sealed_under("sealed.bin"),
+            "{sealed}"
+        );
     }
 
     // A server serves only an enclave of its measurement.

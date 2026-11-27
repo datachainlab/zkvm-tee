@@ -60,7 +60,7 @@ contract ZkvmTeeNitroValidatorRegistryTest is Test {
         );
         collector = IHintCollector(deployCode("out/HintedNitroTestHelpers.sol/P384HintCollector.json"));
         // A key lifetime of a day, beyond the leaf's three hours.
-        registry = new ZkvmTeeNitroValidatorRegistry(address(this), DAY_MS, validator);
+        registry = new ZkvmTeeNitroValidatorRegistry(address(this), DAY_MS, false, validator);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         harness = new NitroDocumentHarness();
         generation = Fixtures.read(Fixtures.GENERATION);

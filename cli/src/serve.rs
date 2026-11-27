@@ -179,10 +179,10 @@ impl Serve {
             Err(ClientError::Enclave(report)) if report.message.contains("waits for Init") => {
                 let mut out = Output::new(false);
                 let document = match &self.sealing.kms {
-                    Some(arn) => self.sealing.init(
+                    Some(region) => self.sealing.init(
                         &self.address,
                         &mut client,
-                        arn,
+                        region,
                         &self.document,
                         &mut out,
                     )?,
@@ -227,6 +227,7 @@ impl Serve {
         let policy = Policy {
             measurements: [self.measurement].into(),
             max_age_ms: NO_EXPIRY,
+            sealed_keys: true,
         };
         let signer = policy
             .admit(&verifiers(self.simulation), &document, now_ms()?)
@@ -234,6 +235,7 @@ impl Serve {
         Ok(Identity {
             measurement: signer.measurement.to_string(),
             signer: signer.address,
+            sealed_key: signer.sealed,
             issued_at_ms: signer.issued_at_ms,
             document,
         })
@@ -244,6 +246,8 @@ impl Serve {
 struct Identity {
     measurement: String,
     signer: Address,
+    /// The enclave sealed the key with AWS KMS, as the document says.
+    sealed_key: bool,
     issued_at_ms: u64,
     document: Evidence,
 }
@@ -617,6 +621,7 @@ async fn identity(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({
         "measurement": identity.measurement,
         "signer": identity.signer_hex(),
+        "sealed_key": identity.sealed_key,
         "issued_at_ms": identity.issued_at_ms,
         "document": STANDARD.encode(&identity.document.document),
     }))
@@ -833,6 +838,7 @@ mod tests {
             identity: Identity {
                 measurement: "ab".repeat(32),
                 signer: [7; 20],
+                sealed_key: false,
                 issued_at_ms: 1,
                 document: Evidence {
                     kind: PlatformKind::Nitro,

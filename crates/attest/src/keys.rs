@@ -16,11 +16,15 @@ impl std::error::Error for KeyError {}
 
 /// A signing key from a [`KeyProvider`].
 pub enum ProvidedKey {
-    /// A new key: the enclave takes its generation document.
+    /// A new key that stays in the enclave: the enclave takes its generation document, a key
+    /// document.
     Generated(SigningKey),
+    /// A new key that the provider also sealed for the host to store: the enclave takes its
+    /// generation document, a sealed key's document.
+    Sealed(SigningKey),
     /// A key restored from storage, with the generation document taken when it was generated.
-    /// The enclave takes no new document: it checks that this one names the key and its own
-    /// measurement.
+    /// The enclave takes no new document: it checks that this one is a sealed key's and names
+    /// the key and its own measurement.
     Restored { key: SigningKey, document: Evidence },
 }
 

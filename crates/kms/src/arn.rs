@@ -1,12 +1,54 @@
 use std::fmt;
 
+/// An AWS account and a region of the `aws` partition: where an enclave creates and uses its
+/// KMS keys. The key policy names the account, and the endpoint follows from the region.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    account: String,
+    region: String,
+}
+
+impl Location {
+    /// # Errors
+    /// `account` is not twelve digits, or `region` has not the form of an AWS region.
+    pub fn new(account: &str, region: &str) -> Result<Self, ArnError> {
+        if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(ArnError(format!(
+                "the AWS account {account:?} is not twelve digits"
+            )));
+        }
+        if !is_region(region) {
+            return Err(ArnError(format!("{region:?} is not an AWS region")));
+        }
+        Ok(Self {
+            account: account.to_owned(),
+            region: region.to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+
+    #[must_use]
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+
+    /// The KMS endpoint of the region.
+    #[must_use]
+    pub fn endpoint(&self) -> String {
+        format!("kms.{}.amazonaws.com", self.region)
+    }
+}
+
 /// The ARN of a KMS key, `arn:aws:kms:REGION:ACCOUNT:key/ID`. Aliases and other partitions are
-/// refused: the key policy and the endpoint follow from the ARN.
+/// refused: an alias can be moved to another key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyArn {
     arn: String,
-    region: String,
-    account: String,
+    location: Location,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,7 +56,7 @@ pub struct ArnError(String);
 
 impl fmt::Display for ArnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "KMS key ARN: {}", self.0)
+        f.write_str(&self.0)
     }
 }
 
@@ -24,17 +66,13 @@ impl KeyArn {
     /// # Errors
     /// `arn` is not the ARN of a KMS key in the `aws` partition.
     pub fn parse(arn: &str) -> Result<Self, ArnError> {
-        let error = |what: &str| ArnError(format!("{what} in {arn:?}"));
+        let error = |what: &str| ArnError(format!("KMS key ARN: {what} in {arn:?}"));
         let parts: Vec<&str> = arn.split(':').collect();
         let ["arn", "aws", "kms", region, account, resource] = parts.as_slice() else {
             return Err(error("not arn:aws:kms:REGION:ACCOUNT:key/ID"));
         };
-        if !is_region(region) {
-            return Err(error("a malformed region"));
-        }
-        if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(error("a malformed account"));
-        }
+        let location =
+            Location::new(account, region).map_err(|_| error("a malformed region or account"))?;
         let id = resource
             .strip_prefix("key/")
             .ok_or_else(|| error("not a key"))?;
@@ -48,8 +86,7 @@ impl KeyArn {
         }
         Ok(Self {
             arn: arn.to_owned(),
-            region: (*region).to_owned(),
-            account: (*account).to_owned(),
+            location,
         })
     }
 
@@ -58,20 +95,10 @@ impl KeyArn {
         &self.arn
     }
 
+    /// The account and region of the key.
     #[must_use]
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-
-    #[must_use]
-    pub fn account(&self) -> &str {
-        &self.account
-    }
-
-    /// The KMS endpoint of the key's region.
-    #[must_use]
-    pub fn endpoint(&self) -> String {
-        format!("kms.{}.amazonaws.com", self.region)
+    pub const fn location(&self) -> &Location {
+        &self.location
     }
 }
 
@@ -109,10 +136,21 @@ mod tests {
             "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab",
         )
         .unwrap();
+        let location = arn.location();
         assert_eq!(
-            (arn.region(), arn.account(), arn.endpoint().as_str()),
+            (
+                location.region(),
+                location.account(),
+                location.endpoint().as_str()
+            ),
             ("us-east-1", "123456789012", "kms.us-east-1.amazonaws.com")
         );
+        assert_eq!(
+            Location::new("123456789012", "us-east-1").as_ref(),
+            Ok(location)
+        );
+        assert!(Location::new("12345678901", "us-east-1").is_err());
+        assert!(Location::new("123456789012", "s3").is_err());
         for bad in [
             "arn:aws:kms:us-east-1:123456789012:alias/sealing",
             "arn:aws-cn:kms:cn-north-1:123456789012:key/1234",
@@ -137,7 +175,7 @@ mod tests {
             "il-central-1",
         ] {
             let arn = format!("arn:aws:kms:{region}:123456789012:key/1234");
-            assert_eq!(KeyArn::parse(&arn).unwrap().region(), region);
+            assert_eq!(KeyArn::parse(&arn).unwrap().location().region(), region);
         }
     }
 }

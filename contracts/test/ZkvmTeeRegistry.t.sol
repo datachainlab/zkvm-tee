@@ -27,7 +27,7 @@ contract ZkvmTeeRegistryTest is Test {
     StdStorage private storageAccess;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS);
+        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         registry.grantRole(registry.REVOKER_ROLE(), address(this));
@@ -124,7 +124,7 @@ contract ZkvmTeeRegistryTest is Test {
 
     function test_ALifetimeOfZeroIsRefused() public {
         vm.expectRevert(ZkvmTeeRegistry.InvalidMaxAge.selector);
-        new ZkvmTeeRegistrarRegistry(address(this), 0);
+        new ZkvmTeeRegistrarRegistry(address(this), 0, false);
         vm.expectRevert(ZkvmTeeRegistry.InvalidMaxAge.selector);
         registry.setMaxAge(0);
         assertEq(registry.maxAgeMs(), HOUR_MS);
@@ -311,13 +311,14 @@ contract ZkvmTeeRegistryTest is Test {
     }
 
     function test_RefusesWhatThePolicyRefuses() public {
-        // Only report data of a key document's kind registers a key: not a claim document's, a KMS
-        // request's, or another kind, or none (zero), with an address.
+        // Only report data of a key document's kind, or of a sealed key's, registers a key: not a
+        // claim document's, a KMS request's, or another kind, or none (zero), with an address.
         Builder.Payload memory fields = Fixtures.payloadOf(harness.parse(generation));
-        bytes[4] memory others = [
-            abi.encodePacked(uint8(2), bytes32(0), uint64(0)),
-            abi.encodePacked(uint8(3)),
-            abi.encodePacked(uint8(2), Fixtures.SIGNER),
+        bytes[5] memory others = [
+            abi.encodePacked(uint8(3), bytes32(0), uint64(0)),
+            abi.encodePacked(uint8(4)),
+            abi.encodePacked(uint8(3), Fixtures.SIGNER),
+            abi.encodePacked(uint8(4), Fixtures.SIGNER),
             abi.encodePacked(uint8(0), Fixtures.SIGNER)
         ];
         for (uint256 i; i < others.length; ++i) {
@@ -330,6 +331,57 @@ contract ZkvmTeeRegistryTest is Test {
         bytes32 other = registry.nitroMeasurement(fields.pcr0, fields.pcr1, fields.pcr2);
         vm.expectRevert(abi.encodeWithSelector(ZkvmTeeRegistry.MeasurementNotAllowed.selector, other));
         registry.register(Builder.document(fields), "");
+    }
+
+    function test_SealedKeysRegisterOnlyWhereTheRegistryAcceptsThem() public {
+        assertFalse(registry.ACCEPTS_SEALED_KEYS());
+        NitroDocument.Evidence memory evidence = harness.parse(generation);
+        Builder.Payload memory fields = Fixtures.payloadOf(evidence);
+        fields.userData = Fixtures.sealedKeyReportData(Fixtures.SIGNER);
+        bytes memory sealedKeyDocument = Builder.document(fields);
+        vm.expectRevert(ZkvmTeeRegistry.SealedKeyNotAccepted.selector);
+        registry.register(sealedKeyDocument, "");
+        // The refusal comes after the signer's and before the time's, as in `Policy::admit`.
+        fields.userData = Fixtures.sealedKeyReportData(address(0));
+        vm.expectRevert(ZkvmTeeRegistry.NoSigner.selector);
+        registry.register(Builder.document(fields), "");
+        fields.userData = Fixtures.sealedKeyReportData(Fixtures.SIGNER);
+        fields.timestampMs = LATER_ISSUED_MS + HOUR_MS;
+        vm.expectRevert(ZkvmTeeRegistry.SealedKeyNotAccepted.selector);
+        registry.register(Builder.document(fields), "");
+
+        ZkvmTeeRegistrarRegistry accepting = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, true);
+        accepting.grantRole(accepting.POLICY_ROLE(), address(this));
+        accepting.grantRole(accepting.REGISTRAR_ROLE(), address(this));
+        assertTrue(accepting.ACCEPTS_SEALED_KEYS());
+        accepting.allowMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2);
+        assertEq(accepting.register(sealedKeyDocument, ""), Fixtures.SIGNER);
+        assertTrue(accepting.isActive(Fixtures.SIGNER, NO_PEERS));
+        // A key that stays in its enclave registers there as in any registry.
+        fields = Fixtures.payloadOf(evidence);
+        fields.userData = Fixtures.keyReportData(stranger);
+        assertEq(accepting.register(Builder.document(fields), ""), stranger);
+    }
+
+    function test_ZkvmTeeOwnSealedKeyDocumentRegistersOnlyWhereSealedKeysAre() public {
+        // The generation document of a key that its enclave sealed with AWS KMS.
+        bytes memory sealedGeneration = Fixtures.read(Fixtures.SEALED_GENERATION);
+        NitroDocument.Evidence memory evidence = harness.parse(sealedGeneration);
+        assertEq(
+            abi.encode(evidence.kind, evidence.signer, evidence.timestampMs),
+            abi.encode(Fixtures.SEALED_KEY_DOCUMENT, Fixtures.SEALED_SIGNER, Fixtures.SEALED_ISSUED_MS)
+        );
+        _warpMs(Fixtures.SEALED_ISSUED_MS);
+        assertEq(registry.allowMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2), Fixtures.SEALED_MEASUREMENT);
+        vm.expectRevert(ZkvmTeeRegistry.SealedKeyNotAccepted.selector);
+        registry.register(sealedGeneration, "");
+
+        ZkvmTeeRegistrarRegistry accepting = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, true);
+        accepting.grantRole(accepting.POLICY_ROLE(), address(this));
+        accepting.grantRole(accepting.REGISTRAR_ROLE(), address(this));
+        accepting.allowMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2);
+        assertEq(accepting.register(sealedGeneration, ""), Fixtures.SEALED_SIGNER);
+        assertTrue(accepting.isActive(Fixtures.SEALED_SIGNER, NO_PEERS));
     }
 
     function test_DebugEnclavesRegisterOnlyOnceTheirMeasurementIsAllowed() public {

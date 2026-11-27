@@ -151,8 +151,9 @@ mod tests {
             "nitro simulate-enclave --zkvm risc0 --boot --document D",
             "nitro init 127.0.0.1:5005 --document D --simulation",
             simulated.as_str(),
-            "nitro init vsock:16:5005 --document D --kms ARN --sealed FILE --proxy-port 8001",
-            "nitro init vsock:16:5005 --document D --kms ARN --sealed FILE --external-proxy",
+            "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --proxy-port 8001",
+            "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --external-proxy",
+            "nitro sealing signer 127.0.0.1:7000 --region REGION --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity document.cbor --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity --sealed sealed.bin --json",
             "nitro status vsock:16:5005",
@@ -202,7 +203,7 @@ mod tests {
     #[test]
     fn flags_that_would_do_nothing_are_refused() {
         for line in [
-            "nitro init 127.0.0.1:5005 --document D --kms ARN --sealed FILE --simulation",
+            "nitro init 127.0.0.1:5005 --document D --kms REGION --sealed FILE --simulation",
             "nitro init 127.0.0.1:5005",
             "nitro identity",
             "nitro identity document.cbor --sealed sealed.bin",

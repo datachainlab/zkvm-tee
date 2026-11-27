@@ -2,7 +2,7 @@
 use crate::{ReportData, bytes32};
 #[cfg(feature = "crypto")]
 use crate::{domain, keccak256, labels};
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 
 /// The TEE that issued a piece of evidence.
@@ -25,6 +25,9 @@ pub struct Evidence {
 /// A signing key sealed with its own KMS data key, which the host stores.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SealedKey {
+    /// The ARN of the KMS key that the enclave created for this signing key, and that wraps
+    /// the data key.
+    pub key_arn: String,
     /// KMS's `CiphertextBlob` of the data key.
     #[serde(with = "serde_bytes")]
     pub data_key: Vec<u8>,

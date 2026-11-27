@@ -1,6 +1,7 @@
-//! zkvm-tee's documents from an enclave of the EIF of measurement `a475fc3f…` (protocol 5), taken
+//! zkvm-tee's documents from an enclave of the EIF of measurement `981f743a…` (protocol 5), taken
 //! on EC2 (us-east-1): the generation document that `init --document` wrote, a key document that
-//! names the key's address after its kind.
+//! names the key's address after its kind; and the generation document of a key that an enclave
+//! of the EIF of measurement `f965b28b…` sealed with KMS (`init --kms`), a sealed key's document.
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -18,16 +19,20 @@ const GENERATION: &[u8] = include_bytes!("data/nitro-generation.cbor");
 /// The generation document of a debug enclave of the same EIF (`nitro-cli run-enclave
 /// --debug-mode`).
 const DEBUG_GENERATION: &[u8] = include_bytes!("data/nitro-debug-generation.cbor");
-const DEBUG_SIGNER: &str = "033bc28f4b539f03eefcf5c866929414220bea8a";
+const DEBUG_SIGNER: &str = "d8c2309a592a4362cf0e655951ad143b92bbc7a4";
 /// `Measurement::Nitro` of three zero PCRs, the registry's `DEBUG_MEASUREMENT`.
 const DEBUG_MEASUREMENT: &str = "32eb126dc2f652c267e5be3d6cfaf673791c8941a7c48b330033f0d8e8ce1e7e";
-const MEASUREMENT: &str = "a475fc3f0e27ac5d40c609affa125d9fdcb8023048b2c6ac58f13613da33e7bc";
-const SIGNER: &str = "ac22812942f5768b830e02d0e232861e41b12742";
-/// The generation document's timestamp, 12:50:35.375Z.
-const GENERATED_MS: u64 = 1_795_697_435_375;
-/// Its leaf's `notAfter`, 15:50:34Z. The NSM made the leaf at the enclave's first document, which
+const MEASUREMENT: &str = "981f743a6964afc1fa2a0b66992113411afe7406c82a7ca3d793adc359e3c84b";
+const SIGNER: &str = "a416c7f667da77be90357b1e41c2a5f0496e12fc";
+/// The generation document's timestamp, 12:59:20.890Z.
+const GENERATED_MS: u64 = 1_795_784_360_890;
+/// Its leaf's `notAfter`, 15:59:20Z. The NSM made the leaf at the enclave's first document, which
 /// the enclave takes for its clock when it starts, before `init`.
-const LEAF_NOT_AFTER_MS: u64 = 1_795_708_234_000;
+const LEAF_NOT_AFTER_MS: u64 = 1_795_795_160_000;
+/// The generation document of a key that its enclave sealed, under a KMS key that it created.
+const SEALED_GENERATION: &[u8] = include_bytes!("data/nitro-sealed-generation.cbor");
+const SEALED_MEASUREMENT: &str = "f965b28b640c547dc82a619b8ab089420feb37c46cce4a4ff25028dd73c35bc4";
+const SEALED_SIGNER: &str = "94dd48f9cb0a038c898bced53296258b88dbf276";
 const DAY_MS: u64 = 86_400_000;
 
 fn bytes32(hex: &str) -> [u8; 32] {
@@ -46,6 +51,7 @@ fn policy() -> Policy {
     Policy {
         measurements: [MeasurementDigest::from(bytes32(MEASUREMENT))].into(),
         max_age_ms: DAY_MS,
+        sealed_keys: false,
     }
 }
 
@@ -105,6 +111,45 @@ fn the_generation_document_binds_the_key() {
         .admit(&verifiers, &generation, LEAF_NOT_AFTER_MS + 1)
         .unwrap();
     assert_eq!(admitted.expires_at_ms, NO_EXPIRY);
+}
+
+#[test]
+fn a_sealed_keys_generation_document_says_that_the_key_is_sealed() {
+    let verifiers = Verifiers::default().with(NitroVerifier);
+    let sealed = nitro(SEALED_GENERATION);
+    // The report data names the signer by its address after the kind of a sealed key's document.
+    let verified = document::verify(SEALED_GENERATION).unwrap().document;
+    let issued = verified.timestamp_ms;
+    let address = hex::decode(SEALED_SIGNER).unwrap().try_into().unwrap();
+    assert_eq!(
+        (verified.user_data, verified.public_key),
+        (Some(ReportData::sealed_key_document(address).0), None)
+    );
+    // A policy admits the key only if sealed keys count for it, and as a sealed key.
+    let refusing = Policy {
+        measurements: [MeasurementDigest::from(bytes32(SEALED_MEASUREMENT))].into(),
+        ..policy()
+    };
+    assert_eq!(
+        refusing.admit(&verifiers, &sealed, issued + 1),
+        Err(AdmissionError::SealedKey)
+    );
+    let accepting = Policy {
+        sealed_keys: true,
+        ..refusing
+    };
+    let signer = accepting.admit(&verifiers, &sealed, issued + 1).unwrap();
+    assert_eq!(
+        (hex::encode(signer.address).as_str(), signer.sealed),
+        (SEALED_SIGNER, true)
+    );
+    // A key that stays in its enclave is admitted as such, where sealed keys count too.
+    let either = Policy {
+        sealed_keys: true,
+        ..policy()
+    };
+    let unsealed = either.admit(&verifiers, &nitro(GENERATION), GENERATED_MS + 1);
+    assert!(!unsealed.unwrap().sealed);
 }
 
 #[test]

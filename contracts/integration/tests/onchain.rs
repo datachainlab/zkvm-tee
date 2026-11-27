@@ -1,7 +1,7 @@
 //! The zkvm-tee contracts on Anvil against the Rust rules they implement:
 //! - zkvm-tee's own Nitro documents register exactly as `Policy::admit` admits them, and are
 //!   refused for the same reasons, including a document of protocol 2, with 64 bytes of report
-//!   data;
+//!   data, and a sealed key's document where sealed keys are not accepted;
 //! - `Risc0TeeVerifier` and `Risc0ZkvmTeeVerifier` accept and refuse seals exactly as the
 //!   Rust models `TeeVerifier` and `ZkvmTeeVerifier` do, for the same key and time, including
 //!   receipts that rely on older peer evidence, under a key lifetime and without expiry, and after
@@ -16,7 +16,7 @@ use zkvm_tee_attest::{
     AdmissionError, EvidenceError, NO_EXPIRY, Platform, Policy, Signer, Verifiers,
 };
 use zkvm_tee_contracts_integration::{
-    Anvil, GENERATION, HELLO, PROBE, annotated, artifact, bytes, re_encoded,
+    Anvil, GENERATION, HELLO, PROBE, SEALED_GENERATION, annotated, artifact, bytes, re_encoded,
 };
 use zkvm_tee_nitro::{
     NitroVerifier, SimulatedNitroVerifier, document,
@@ -38,7 +38,8 @@ use zkvm_tee_types::{
 sol! {
     // `ZkvmTeeRegistrarRegistry`: the abstract registry's interface, and the registrar role.
     contract ZkvmTeeRegistry {
-        constructor(address admin, uint64 maxAgeMs_);
+        constructor(address admin, uint64 maxAgeMs_, bool acceptsSealedKeys_);
+        function ACCEPTS_SEALED_KEYS() external view returns (bool);
         function POLICY_ROLE() external view returns (bytes32);
         function REGISTRAR_ROLE() external view returns (bytes32);
         function grantRole(bytes32 role, address account) external;
@@ -61,6 +62,7 @@ sol! {
         error MeasurementNotAllowed(bytes32 measurement);
         error NoSigner();
         error BindingMismatch();
+        error SealedKeyNotAccepted();
         error IssuedInFuture(uint64 issuedAtMs, uint256 nowMs);
         error Expired(uint64 expiresAtMs, uint256 nowMs);
         error AlreadyRegistered(address signer);
@@ -132,7 +134,8 @@ const NO_USER_DATA: u8 = 24;
 /// `test_RejectsBrokenEnvelopes` pins it.
 const RESERVED_ARGUMENT: u8 = 28;
 
-/// The registry on a fresh chain. The first account deploys and holds every role.
+/// The registry on a fresh chain, which registers no sealed key unless [`Deployment::deploy`]
+/// says so. The first account deploys and holds every role.
 struct Deployment {
     chain: Anvil,
     admin: [u8; 20],
@@ -143,13 +146,18 @@ struct Deployment {
 
 impl Deployment {
     fn new(now: u64, max_age_ms: u64) -> Self {
+        Self::deploy(now, max_age_ms, false)
+    }
+
+    fn deploy(now: u64, max_age_ms: u64, sealed_keys: bool) -> Self {
         let chain = Anvil::new();
         let admin = chain.accounts()[0];
         let registry = chain.deploy(
             now,
             admin,
             &artifact("ZkvmTeeRegistrarRegistry.sol", "ZkvmTeeRegistrarRegistry"),
-            &ZkvmTeeRegistry::constructorCall::new((Address::from(admin), max_age_ms)).abi_encode(),
+            &ZkvmTeeRegistry::constructorCall::new((Address::from(admin), max_age_ms, sealed_keys))
+                .abi_encode(),
         );
         let mut deployment = Self {
             chain,
@@ -393,6 +401,7 @@ fn nitro_policy(document: &[u8], max_age_ms: u64) -> Policy {
     Policy {
         measurements: [measurement(document).digest()].into(),
         max_age_ms,
+        sealed_keys: false,
     }
 }
 
@@ -550,6 +559,7 @@ fn only_the_address_after_the_kind_registers_as_the_policy_admits_it() {
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: HOUR_MS,
+        sealed_keys: false,
     };
     let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
     // The signer is the address after the kind, whatever the document's key field holds.
@@ -623,6 +633,117 @@ fn only_the_address_after_the_kind_registers_as_the_policy_admits_it() {
             policy.admit(&verifiers, &evidence, now * 1000),
             Err(refusal)
         );
+    }
+}
+
+#[test]
+fn zkvm_tee_own_sealed_key_document_registers_as_the_policy_admits_it() {
+    // Ten seconds after the document was issued, at a whole second.
+    let now = issued_ms(SEALED_GENERATION) / 1000 + 10;
+    for sealed_keys in [false, true] {
+        let policy = Policy {
+            sealed_keys,
+            ..nitro_policy(SEALED_GENERATION, HOUR_MS)
+        };
+        let mut deployment = Deployment::deploy(now - 100, HOUR_MS, sealed_keys);
+        deployment.allow(SEALED_GENERATION);
+        deployment.advance(now);
+        let admitted = admit(&policy, SEALED_GENERATION, deployment.now * 1000);
+        let registered = deployment.try_register(SEALED_GENERATION);
+        if sealed_keys {
+            let admitted = admitted.unwrap();
+            assert!(admitted.sealed);
+            assert_eq!(&registered.unwrap()[12..], &admitted.address[..]);
+        } else {
+            assert_eq!(
+                registered,
+                Err(ZkvmTeeRegistry::SealedKeyNotAccepted::SELECTOR.to_vec())
+            );
+            assert_eq!(admitted, Err(AdmissionError::SealedKey));
+        }
+    }
+}
+
+#[test]
+fn sealed_keys_register_as_the_policy_admits_them() {
+    let issued_ms = issued_ms(HELLO);
+    let platform = SimulatedNsm::new(
+        SimulatedNsm::pcrs("zkvm-tee-contracts-integration"),
+        Clock::manual(issued_ms),
+    );
+    let (signer, other) = ([7; 20], [8; 20]);
+    let now = issued_ms / 1000 + 10;
+    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let sealed = platform
+        .attest(&ReportData::sealed_key_document(signer), &[])
+        .unwrap();
+    let unsealed = platform
+        .attest(&ReportData::key_document(other), &[])
+        .unwrap();
+    let no_signer = platform
+        .attest(&ReportData::sealed_key_document([0; 20]), &[])
+        .unwrap();
+    // A sealed key's kind before something other than an address: 40 bytes, as a claim's.
+    let no_address = platform
+        .attest(
+            &ReportData([&[ReportData::SEALED_KEY_DOCUMENT][..], &[1; 40]].concat()),
+            &[],
+        )
+        .unwrap();
+    // Issued an hour after the others.
+    platform.advance(HOUR_MS);
+    let later = platform
+        .attest(&ReportData::sealed_key_document(signer), &[])
+        .unwrap();
+    let selector = |revert: Result<Vec<u8>, Vec<u8>>| revert.unwrap_err()[..4].to_vec();
+    for sealed_keys in [false, true] {
+        let mut deployment = Deployment::deploy(now - 100, HOUR_MS, sealed_keys);
+        let accepts = ZkvmTeeRegistry::ACCEPTS_SEALED_KEYSCall {}.abi_encode();
+        let accepts = ZkvmTeeRegistry::ACCEPTS_SEALED_KEYSCall::abi_decode_returns(
+            &deployment.view(deployment.registry, &accepts),
+        )
+        .unwrap();
+        assert_eq!(accepts, sealed_keys);
+        let policy = Policy {
+            measurements: [platform.measurement().unwrap().digest()].into(),
+            max_age_ms: HOUR_MS,
+            sealed_keys,
+        };
+        deployment.allow(&sealed.document);
+        deployment.advance(now);
+        let admits = |evidence: &Evidence| policy.admit(&verifiers, evidence, now * 1000);
+        // A key that stays in its enclave registers either way.
+        let registered = deployment.try_register(&unsealed.document).unwrap();
+        assert_eq!(&registered[12..], &other[..]);
+        let admitted = admits(&unsealed).unwrap();
+        assert_eq!((admitted.address, admitted.sealed), (other, false));
+        // The signer is checked first, and the time last.
+        for evidence in [&no_signer, &no_address] {
+            assert_eq!(
+                selector(deployment.try_register(&evidence.document)),
+                ZkvmTeeRegistry::NoSigner::SELECTOR
+            );
+            assert_eq!(admits(evidence), Err(AdmissionError::NoSigner));
+        }
+        if sealed_keys {
+            let registered = deployment.try_register(&sealed.document).unwrap();
+            assert_eq!(&registered[12..], &signer[..]);
+            let admitted = admits(&sealed).unwrap();
+            assert_eq!((admitted.address, admitted.sealed), (signer, true));
+            assert_eq!(
+                selector(deployment.try_register(&later.document)),
+                ZkvmTeeRegistry::IssuedInFuture::SELECTOR
+            );
+            assert!(matches!(admits(&later), Err(AdmissionError::Future { .. })));
+        } else {
+            for evidence in [&sealed, &later] {
+                assert_eq!(
+                    selector(deployment.try_register(&evidence.document)),
+                    ZkvmTeeRegistry::SealedKeyNotAccepted::SELECTOR
+                );
+                assert_eq!(admits(evidence), Err(AdmissionError::SealedKey));
+            }
+        }
     }
 }
 
@@ -824,6 +945,7 @@ fn register_everywhere(enclave: &SigningKey, k: u64) -> Registered {
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: k,
+        sealed_keys: false,
     };
     let mut model =
         Registry::new(policy, Verifiers::default().with(SimulatedNitroVerifier)).unwrap();

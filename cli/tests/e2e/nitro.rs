@@ -1,16 +1,20 @@
 //! On a Nitro instance: enclaves of each zkVM's EIF, which `nitro-cli` runs one at a time and
 //! terminates by their IDs, with their documents under the AWS Nitro root and their keys sealed
-//! under KMS keys bound to the EIFs, through the command line's own relay (no `vsock-proxy`).
-//! `make nitro-e2e` runs these tests one at a time, with:
+//! under KMS keys that the enclaves create, through the command line's own relay (no
+//! `vsock-proxy`). `make nitro-e2e` runs these tests one at a time, with:
 //!
 //! - `ZKVM_TEE_NITRO_RISC0_EIF` and `ZKVM_TEE_NITRO_SP1_EIF`: the EIFs;
-//! - `ZKVM_TEE_NITRO_RISC0_KMS_ARN` and `ZKVM_TEE_NITRO_SP1_KMS_ARN`: a KMS key for each EIF, as
-//!   `zkvm-tee nitro sealing create-kms-key` makes it;
+//! - `ZKVM_TEE_NITRO_KMS_REGION`: the region of the KMS keys;
 //! - optionally `ZKVM_TEE_NITRO_CID` (16), `ZKVM_TEE_NITRO_MEMORY_MIB` (4096) and
 //!   `ZKVM_TEE_NITRO_CPUS` (2), for `nitro-cli run-enclave`;
 //! - the test Guests, as for the simulated tests, and Foundry's `anvil`.
 //!
-//! The instance's role signs the enclaves' KMS requests: the instance needs no credentials.
+//! The instance's role signs the enclaves' KMS requests: the instance needs no credentials. A
+//! test that seals a key leaves a KMS key, whose deletion it schedules with the AWS CLI when it
+//! ends: the role needs `kms:ScheduleKeyDeletion` for that, besides what sealing needs. With
+//! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys, which the `sealed.bin` of each
+//! test directory names (`zkvm-tee nitro identity --sealed`) until the next run clears the
+//! directories.
 use crate::support::{
     Enclave, Platform, Run, STARTUP, Zkvm, enclaves, host_server, nitro_cli, string,
 };
@@ -30,63 +34,59 @@ const PORT: u32 = 5005;
 static ENCLAVES: Mutex<()> = Mutex::new(());
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn risc0_enclaves_admit_attest_compose_and_verify_onchain() {
     enclaves_of(Zkvm::Risc0);
 }
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn sp1_enclaves_admit_attest_compose_and_verify_onchain() {
     enclaves_of(Zkvm::Sp1);
 }
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn risc0_keys_seal_restore_and_refuse_tampered_files() {
     sealing(Zkvm::Risc0);
 }
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn sp1_keys_seal_restore_and_refuse_tampered_files() {
     sealing(Zkvm::Sp1);
 }
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn the_host_server_seals_serves_and_restores_a_risc0_enclave() {
     serve(Zkvm::Risc0);
 }
 
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn the_host_server_seals_serves_and_restores_an_sp1_enclave() {
     serve(Zkvm::Sp1);
 }
 
-/// An enclave of each EIF refuses the other EIF's KMS key, by its policy, and a file sealed
-/// under it, which that key's policy does not decrypt for this EIF.
+/// An enclave of each EIF is refused the key that the other EIF's enclave sealed: the policy of
+/// that key's KMS key, which its enclave gave it, opens the data key for its own EIF alone.
 #[test]
-#[ignore = "needs a Nitro instance, the EIFs and their KMS keys: make nitro-e2e"]
-fn each_kms_key_serves_only_its_own_eif() {
+#[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
+fn a_sealed_key_opens_only_for_its_own_eif() {
     let _turn = turn();
     let images = [Zkvm::Risc0, Zkvm::Sp1].map(|zkvm| Image::new(zkvm, "cross"));
     for (run, image) in &images {
         let enclave = image.start(run, "seal");
-        let sealed = run.json(&image.init(&enclave, &image.kms, "sealed.bin", "seal.cbor"));
+        let sealed = run.json(&image.init(&enclave, "sealed.bin", "seal.cbor"));
         assert!(sealed["sealed"]["new"].is_object(), "{sealed}");
     }
     for (i, (run, image)) in images.iter().enumerate() {
-        let (other_run, other) = &images[1 - i];
+        let (other_run, _) = &images[1 - i];
         let theirs = other_run.read("sealed.bin");
         let file = run.write("theirs.bin", &theirs);
-        let enclave = image.start(run, "their-key");
-        let args = image.init(&enclave, &other.kms, &file, "their-key.cbor");
-        run.refused(&args, "the key policy is not the expected one");
-        drop(enclave);
         let enclave = image.start(run, "their-file");
-        let args = image.init(&enclave, &image.kms, &file, "their-file.cbor");
+        let args = image.init(&enclave, &file, "their-file.cbor");
         run.refused(&args, "AccessDeniedException");
         drop(enclave);
         assert_eq!(run.read("theirs.bin"), theirs);
@@ -107,26 +107,30 @@ fn serve(zkvm: Zkvm) {
     host_server(&run, &image.measurement, |label| image.start(&run, label));
 }
 
-/// An enclave seals a new key under the EIF's KMS key; a new enclave restores the same key and
-/// generation document, and leaves the file as it is; one bit changed in each part of the file
-/// is refused: by KMS in the data key, by AES-GCM in the key, by its verification in the
-/// document.
+/// An enclave seals a new key under a KMS key that it creates, and its generation document
+/// says that the key is sealed; a new enclave restores the same key and generation document,
+/// and leaves the file as it is; one bit changed in each part of the file is refused: by KMS in
+/// the data key, by AES-GCM in the key, by its verification in the document. The document
+/// registers only where a registry accepts sealed keys.
 fn sealing(zkvm: Zkvm) {
     let _turn = turn();
     let (run, image) = Image::new(zkvm, "sealing");
     let stdin = zkvm.leaf_stdin(b"hello from the e2e");
     let enclave = image.start(&run, "seal");
-    let sealed = run.json(&image.init(&enclave, &image.kms, "sealed.bin", "seal.cbor"));
+    let sealed = run.json(&image.init(&enclave, "sealed.bin", "seal.cbor"));
     assert_eq!(sealed["sealed"]["new"]["file"], "sealed.bin", "{sealed}");
+    assert_eq!(sealed["sealed"]["kms_key"], run.sealed_under("sealed.bin"));
+    assert_eq!(sealed["sealed_key"], true, "{sealed}");
     let signer = string(&sealed["signer"]);
     run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
     drop(enclave);
     let original = run.read("sealed.bin");
 
     let enclave = image.start(&run, "restore");
-    let restored = run.json(&image.init(&enclave, &image.kms, "sealed.bin", "restore.cbor"));
+    let restored = run.json(&image.init(&enclave, "sealed.bin", "restore.cbor"));
     assert_eq!(restored["sealed"]["restored"], "sealed.bin", "{restored}");
     assert_eq!(restored["signer"], signer, "{restored}");
+    assert_eq!(restored["sealed_key"], true, "{restored}");
     assert_eq!(run.read("restore.cbor"), run.read("seal.cbor"));
     assert_eq!(run.read("sealed.bin"), original);
     run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
@@ -139,11 +143,9 @@ fn sealing(zkvm: Zkvm) {
     ] {
         let file = run.write(&format!("tampered-{part}.bin"), &tampered(&original, part));
         let enclave = image.start(&run, &format!("tampered-{part}"));
-        run.refused(
-            &image.init(&enclave, &image.kms, &file, "tampered.cbor"),
-            reason,
-        );
+        run.refused(&image.init(&enclave, &file, "tampered.cbor"), reason);
     }
+    run.sealed_key_onchain("seal.cbor");
 }
 
 /// The sealed key with bit 0 of the middle byte of `part` changed.
@@ -163,20 +165,23 @@ fn turn() -> MutexGuard<'static, ()> {
     ENCLAVES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A zkVM's EIF on this instance, with its KMS key.
+/// A zkVM's EIF on this instance, and the region of its enclaves' KMS keys.
 struct Image {
     eif: PathBuf,
-    kms: String,
+    region: String,
     measurement: String,
 }
 
 impl Image {
-    /// The zkVM's EIF and KMS key, from the environment, for a new test directory `name`, with
-    /// the EIF's description in its `describe-eif.json`.
+    /// The zkVM's EIF and the KMS region, from the environment, for a new test directory `name`,
+    /// with the EIF's description in its `describe-eif.json`.
     fn new(zkvm: Zkvm, name: &str) -> (Run, Self) {
-        let eif = PathBuf::from(required(zkvm, "EIF"));
-        let kms = required(zkvm, "KMS_ARN");
-        let run = Run::new(zkvm, Platform::Nitro { kms: kms.clone() }, name);
+        let eif = PathBuf::from(required(&format!("{}_EIF", zkvm.name().to_uppercase())));
+        let region = required("KMS_REGION");
+        let platform = Platform::Nitro {
+            region: region.clone(),
+        };
+        let run = Run::new(zkvm, platform, name);
         let described = nitro_cli(&["describe-eif", "--eif-path", eif.to_str().unwrap()]);
         assert!(
             described.status.success(),
@@ -188,7 +193,7 @@ impl Image {
         let measurement = run.ok(&["nitro", "measurement", "describe-eif.json"]);
         let image = Self {
             eif,
-            kms,
+            region,
             measurement: measurement.trim().to_owned(),
         };
         (run, image)
@@ -237,9 +242,9 @@ impl Image {
         }
     }
 
-    /// `nitro init` with the enclave's key sealed under `kms` in `sealed`: a new key if the file
-    /// does not exist, else the key it holds.
-    fn init(&self, enclave: &Enclave, kms: &str, sealed: &str, document: &str) -> Vec<String> {
+    /// `nitro init` with the enclave's key sealed in `sealed`: a new key, under a KMS key that
+    /// the enclave creates, if the file does not exist, else the key it holds.
+    fn init(&self, enclave: &Enclave, sealed: &str, document: &str) -> Vec<String> {
         [
             "nitro",
             "init",
@@ -247,7 +252,7 @@ impl Image {
             "--measurement",
             &self.measurement,
             "--kms",
-            kms,
+            &self.region,
             "--sealed",
             sealed,
             "--document",
@@ -259,9 +264,9 @@ impl Image {
     }
 }
 
-/// `ZKVM_TEE_NITRO_ZKVM_SUFFIX`, which `make nitro-e2e` needs.
-fn required(zkvm: Zkvm, suffix: &str) -> String {
-    let variable = format!("ZKVM_TEE_NITRO_{}_{suffix}", zkvm.name().to_uppercase());
+/// `ZKVM_TEE_NITRO_NAME`, which `make nitro-e2e` needs.
+fn required(name: &str) -> String {
+    let variable = format!("ZKVM_TEE_NITRO_{name}");
     std::env::var(&variable).unwrap_or_else(|_| {
         panic!("set {variable}: these tests run on a Nitro instance (make nitro-e2e)")
     })

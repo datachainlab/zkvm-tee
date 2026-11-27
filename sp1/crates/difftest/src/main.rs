@@ -195,6 +195,7 @@ impl Tee {
         let policy = Policy {
             measurements: [platform.measurement()?.digest()].into(),
             max_age_ms: 24 * 60 * 60 * 1_000,
+            sealed_keys: false,
         };
         let registry = Registry::new(
             policy.clone(),

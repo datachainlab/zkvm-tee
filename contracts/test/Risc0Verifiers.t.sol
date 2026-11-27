@@ -41,7 +41,7 @@ contract Risc0VerifiersTest is Test {
     bytes32 private claim;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS);
+        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         teeVerifier = new Risc0TeeVerifier(registry);

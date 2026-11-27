@@ -156,6 +156,7 @@ impl EthereumCommand {
             Self::Register(register) => {
                 let registered = register.run().await?;
                 println!("signer  {}", registered.signer);
+                println!("sealed  {}", yes(registered.sealed));
                 println!("expires {}", expires(registered.expires_at_ms));
             }
             Self::AllowMeasurement(allow) => {
@@ -417,6 +418,11 @@ pub struct Deploy {
     pub scheme: Scheme,
     #[command(flatten)]
     pub key_lifetime: KeyLifetime,
+    /// Register no sealed key: only keys that never leave their enclaves. Without this option
+    /// the registry also registers the keys that enclaves sealed with AWS KMS
+    /// (`nitro init --kms`), which rely on AWS KMS as well. The registry keeps this choice.
+    #[arg(long)]
+    pub no_sealed_keys: bool,
     /// With `--scheme nitro-validator`: an existing `NitroValidator`, instead of a new one with
     /// its `CertManager` and `P384Verifier`.
     #[arg(long, value_name = "ADDRESS")]
@@ -473,6 +479,8 @@ pub struct Deployment {
     pub zkvm: Zkvm,
     pub scheme: Scheme,
     pub registry: Address,
+    /// The registry registers the keys that enclaves sealed with AWS KMS.
+    pub sealed_keys: bool,
     /// `Risc0ZkvmTeeVerifier` or `Sp1ZkvmTeeVerifier`, which applications call: it requires both
     /// a TEE receipt and a zkVM proof of the same claim.
     pub zkvm_tee_verifier: Address,
@@ -496,6 +504,16 @@ impl fmt::Display for Deployment {
             (Zkvm::Sp1, true) => ("Sp1ZkvmTeeVerifier", "MockSp1Verifier"),
         };
         writeln!(f, "{registry:<28}{}", self.registry)?;
+        writeln!(
+            f,
+            "{:<28}{}",
+            "sealed keys",
+            if self.sealed_keys {
+                "registered"
+            } else {
+                "not registered"
+            }
+        )?;
         writeln!(f, "{zkvm_tee_verifier:<28}{}", self.zkvm_tee_verifier)?;
         writeln!(f, "{zk_verifier:<28}{}", self.zk_verifier)?;
         if let Some(validator) = self.nitro_validator {
@@ -548,6 +566,7 @@ impl Deploy {
             zkvm: self.zkvm,
             scheme: self.scheme,
             registry,
+            sealed_keys: !self.no_sealed_keys,
             zkvm_tee_verifier,
             zk_verifier,
             zk_verifier_mock,
@@ -576,10 +595,15 @@ impl Deploy {
     ) -> Result<(Address, Option<Address>)> {
         let sender = provider.default_signer_address();
         let max_age_ms = self.key_lifetime.max_age_ms();
+        let sealed_keys = !self.no_sealed_keys;
         let (registry, nitro_validator) = match self.scheme {
             Scheme::Registrar => {
-                let builder =
-                    ZkvmTeeRegistrarRegistry::deploy_builder(provider, sender, max_age_ms);
+                let builder = ZkvmTeeRegistrarRegistry::deploy_builder(
+                    provider,
+                    sender,
+                    max_age_ms,
+                    sealed_keys,
+                );
                 (
                     self.create("ZkvmTeeRegistrarRegistry", builder).await?,
                     None,
@@ -597,7 +621,11 @@ impl Deploy {
                     self.create("NitroValidator", builder).await?
                 };
                 let builder = ZkvmTeeNitroValidatorRegistry::deploy_builder(
-                    provider, sender, max_age_ms, validator,
+                    provider,
+                    sender,
+                    max_age_ms,
+                    sealed_keys,
+                    validator,
                 );
                 let registry = self
                     .create("ZkvmTeeNitroValidatorRegistry", builder)

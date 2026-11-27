@@ -57,6 +57,5 @@ The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
 `pcrs.json` under `Measurements`.
 
-To seal signing keys with KMS, each different set of PCR0–2 needs a KMS key of its own, so a
-change to the PCRs needs a new KMS key
-([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).
+A key sealed with KMS opens only for an enclave of the same PCR0–2, so a change to the PCRs
+needs new signing keys ([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).

@@ -18,8 +18,9 @@ use std::{
     sync::Arc,
 };
 use std::{os::unix::process::CommandExt as _, process::Command};
-use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document_signer};
+use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document};
 use zkvm_tee_host::{Connection, Stream};
+use zkvm_tee_kms::KeyArn;
 use zkvm_tee_protocol::{PeerClaim, SealedKey};
 use zkvm_tee_risc0::{Execution, Risc0, Tree, journal_digest, ok_claim_digest};
 use zkvm_tee_sp1::{Sp1, Statement, claim_digest, public_values_digest};
@@ -36,13 +37,13 @@ pub(crate) type Sp1Client = zkvm_tee_host::Client<Stream<Connection>, Sp1>;
 
 #[derive(Debug, Subcommand)]
 pub enum NitroCommand {
-    /// Boot a waiting enclave: it generates its signing key, or with `--kms` restores it, and
-    /// returns its generation document, which `--document` keeps: the enclave does not serve it
-    /// again.
+    /// Boot a waiting enclave: it generates its signing key, or with `--kms` seals a new key or
+    /// restores a sealed one, and returns its generation document, which `--document` keeps: the
+    /// enclave does not serve it again.
     Init(Init),
-    /// An enclave's identity, from its generation document: its measurement and its key,
-    /// verified under the AWS Nitro root, and with `--measurement` admitted. It needs no
-    /// enclave.
+    /// An enclave's identity, from its generation document: its measurement, its key, and
+    /// whether the enclave sealed the key with AWS KMS, verified under the AWS Nitro root, and
+    /// with `--measurement` admitted. It needs no enclave.
     Identity(Identity),
     /// A running enclave's status.
     Status {
@@ -68,7 +69,8 @@ pub enum NitroCommand {
     /// simulated NSM, served over TCP. Its documents are Nitro documents under the simulation
     /// root, which prove nothing; verify them with `--simulation`.
     SimulateEnclave(SimulateEnclave),
-    /// The KMS key that seals enclave keys.
+    /// KMS sealing of enclave keys: the key policy of an image's KMS keys, a signer of its
+    /// enclaves' KMS requests, and the deletion of a KMS key.
     #[command(subcommand)]
     Sealing(SealingCommand),
 }
@@ -121,27 +123,39 @@ pub struct Check {
 
 impl Check {
     /// Verify a generation document and print the identity it attests: the enclave's
-    /// measurement and its key's address; with `--measurement`, admit the key.
+    /// measurement, its key's address, and whether the key is sealed; with `--measurement`,
+    /// admit the key.
     fn report(&self, document: &Evidence, out: &mut Output) -> Result<()> {
         let verifiers = verifiers(self.simulation);
         let admitted = if let Some(measurement) = self.measurement {
             let policy = Policy {
                 measurements: [measurement].into(),
                 max_age_ms: NO_EXPIRY,
+                sealed_keys: true,
             };
             Some(policy.admit(&verifiers, document, now_ms()?)?)
         } else {
             None
         };
-        let (measurement, signer, issued) = if let Some(signer) = &admitted {
-            (signer.measurement, signer.address, signer.issued_at_ms)
+        let (measurement, signer, sealed, issued) = if let Some(signer) = &admitted {
+            (
+                signer.measurement,
+                signer.address,
+                signer.sealed,
+                signer.issued_at_ms,
+            )
         } else {
             let verified = verifiers
                 .verify(document)
                 .map_err(|error| anyhow!("the generation document: {error}"))?;
-            let signer = key_document_signer(&verified.report_data)
+            let key = key_document(&verified.report_data)
                 .map_err(|error| anyhow!("the generation document: {error}"))?;
-            (verified.measurement.digest(), signer, verified.issued_at_ms)
+            (
+                verified.measurement.digest(),
+                key.signer,
+                key.sealed,
+                verified.issued_at_ms,
+            )
         };
         let measurement = measurement.to_string();
         out.put("measurement", &measurement, || {
@@ -149,6 +163,16 @@ impl Check {
         })?;
         let signer = format!("0x{}", hex::encode(signer));
         out.put("signer", &signer, || format!("signer      {signer}"))?;
+        out.put("sealed_key", sealed, || {
+            format!(
+                "key         {}",
+                if sealed {
+                    "sealed with AWS KMS"
+                } else {
+                    "not sealed"
+                }
+            )
+        })?;
         out.put("issued_at_ms", issued, || {
             format!("issued      at {issued} ms")
         })?;
@@ -194,9 +218,10 @@ impl Init {
         let mut out = Output::new(self.check.json);
         let file = &self.document;
         let document = match &self.sealing.kms {
-            Some(arn) => self
-                .sealing
-                .init(&self.address, &mut client, arn, file, &mut out)?,
+            Some(region) => {
+                self.sealing
+                    .init(&self.address, &mut client, region, file, &mut out)?
+            }
             None => client.init()?,
         };
         crate::files::write_replacing(file, &document.document)?;
@@ -215,7 +240,7 @@ pub struct Identity {
     #[arg(required_unless_present = "sealed", conflicts_with = "sealed")]
     pub document: Option<PathBuf>,
     /// The sealed key that `init --kms --sealed` writes, which holds the key's generation
-    /// document.
+    /// document and names the KMS key that the enclave created for it.
     #[arg(long, value_name = "FILE")]
     pub sealed: Option<PathBuf>,
     #[command(flatten)]
@@ -224,19 +249,23 @@ pub struct Identity {
 
 impl Identity {
     fn run(&self) -> Result<()> {
+        let mut out = Output::new(self.check.json);
         let document = match (&self.document, &self.sealed) {
             (Some(file), _) => Evidence {
                 kind: PlatformKind::Nitro,
                 document: read(file)?,
             },
             (None, Some(file)) => {
-                postcard::from_bytes::<SealedKey>(&read(file)?)
-                    .with_context(|| format!("{} is not a sealed key", file.display()))?
-                    .document
+                let sealed = postcard::from_bytes::<SealedKey>(&read(file)?)
+                    .with_context(|| format!("{} is not a sealed key", file.display()))?;
+                // The file's word, which no document attests: the key to delete with the file.
+                let key = KeyArn::parse(&sealed.key_arn)
+                    .with_context(|| format!("{}: the sealed key's KMS key", file.display()))?;
+                out.put("kms_key", key.as_str(), || format!("KMS key     {key}"))?;
+                sealed.document
             }
             (None, None) => bail!("give a generation document or --sealed"),
         };
-        let mut out = Output::new(self.check.json);
         self.check.report(&document, &mut out)?;
         out.finish()
     }

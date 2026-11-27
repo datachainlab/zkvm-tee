@@ -69,6 +69,7 @@ fn policy(platform: &Sim) -> Policy {
     Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: SIGNER_TTL_MS,
+        sealed_keys: false,
     }
 }
 

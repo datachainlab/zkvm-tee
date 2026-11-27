@@ -30,7 +30,7 @@ use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use ciborium::Value;
 use sha2::{Digest as _, Sha384};
 use std::{fmt, time::Duration};
-use zkvm_tee_attest::{expiry, key_document_signer};
+use zkvm_tee_attest::{expiry, key_document};
 use zkvm_tee_nitro::document::Root;
 use zkvm_tee_types::MeasurementDigest;
 
@@ -40,6 +40,9 @@ use zkvm_tee_types::MeasurementDigest;
 pub struct KeyDocument {
     /// The signer's address, which the document's report data names.
     pub signer: Address,
+    /// The document is a sealed key's: the enclave gave its host the key sealed with AWS KMS. A
+    /// registry registers it only if it accepts sealed keys.
+    pub sealed: bool,
     /// The enclave's measurement, by which a registry allows it.
     pub measurement: MeasurementDigest,
     /// The NSM's issue time (Unix milliseconds).
@@ -56,9 +59,10 @@ impl KeyDocument {
     pub fn verify(document: &[u8], root: Root) -> Result<Self> {
         let evidence =
             zkvm_tee_nitro::evidence_under(document, root).map_err(|error| anyhow!("{error}"))?;
-        let signer = key_document_signer(&evidence.report_data)?;
+        let key = key_document(&evidence.report_data)?;
         Ok(Self {
-            signer: Address::from(signer),
+            signer: Address::from(key.signer),
+            sealed: key.sealed,
             measurement: evidence.measurement.digest(),
             issued_at_ms: evidence.issued_at_ms,
             not_after_ms: evidence.not_after_ms.context("no certificates")?,
@@ -116,6 +120,10 @@ impl Chain {
     }
 }
 
+/// Why a registry that accepts no sealed key refuses a sealed key's document.
+const NO_SEALED_KEYS: &str = "the document is of a key sealed with AWS KMS, and the registry \
+                              registers no sealed key";
+
 /// A transaction of a registration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -141,6 +149,8 @@ impl fmt::Display for Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registered {
     pub signer: Address,
+    /// The key is sealed with AWS KMS, as its document says.
+    pub sealed: bool,
     /// The key's expiry in the registry (Unix milliseconds).
     pub expires_at_ms: u64,
     pub transactions: Vec<(Step, Sent)>,
@@ -160,6 +170,10 @@ pub async fn register_by_registrar<P: Provider>(
     let key = KeyDocument::verify(document, root)?;
     after_issue(key.issued_at_ms).await?;
     let registry = ZkvmTeeRegistrarRegistry::new(registry, provider);
+    ensure!(
+        !key.sealed || registry.ACCEPTS_SEALED_KEYS().call().await?,
+        NO_SEALED_KEYS
+    );
     let sent = send(
         Step::Register,
         registry.register(Bytes::copy_from_slice(document), Bytes::new()),
@@ -169,6 +183,7 @@ pub async fn register_by_registrar<P: Provider>(
     let expires_at_ms = registry.signers(key.signer).call().await?.expiresAtMs;
     Ok(Registered {
         signer: key.signer,
+        sealed: key.sealed,
         expires_at_ms,
         transactions: vec![(Step::Register, sent)],
     })
@@ -258,6 +273,7 @@ pub async fn register_with_nitro_validator<P: Provider>(
     let expires_at_ms = registry.signers(key.signer).call().await?.expiresAtMs;
     Ok(Registered {
         signer: key.signer,
+        sealed: key.sealed,
         expires_at_ms,
         transactions,
     })
@@ -280,6 +296,10 @@ async fn check_registry<P: Provider>(
             .await?,
         "the registry does not allow the measurement {}",
         key.measurement
+    );
+    ensure!(
+        !key.sealed || registry.ACCEPTS_SEALED_KEYS().call().await?,
+        NO_SEALED_KEYS
     );
     let max_age_ms = registry.maxAgeMs().call().await?;
     let expires_at_ms = expiry(max_age_ms, key.issued_at_ms);

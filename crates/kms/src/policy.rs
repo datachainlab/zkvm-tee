@@ -1,28 +1,31 @@
-//! The KMS key an enclave seals with, as the enclave requires it before use.
+//! The KMS key an enclave seals with: its policy, and what the enclave requires of the key that
+//! it creates.
 //!
-//! The host chooses the KMS key, so the enclave checks it first:
-//! otherwise the host could pass a key it can use itself, have the enclave seal its signing key
-//! with a data key of that key, and open the sealed key outside.
+//! The enclave creates the key itself, with the policy in the creating call. A key that the host
+//! named could have had another policy until just before: KMS goes on deciding requests by a
+//! key's earlier policy for a while after a change, and grants and data keys made under the
+//! earlier policy remain, none of which a look at the key shows. A key that is created with the
+//! policy has no earlier state.
 //!
-//! - **Metadata** ([`check_metadata`]): an enabled, customer-managed, single-region symmetric
-//!   key whose material KMS generated. Imported material or a custom key store could be known
-//!   outside KMS, and a replica in another region has a policy of its own.
-//! - **Policy** ([`key_policy`], [`check_policy`]): exactly the document below, up to
-//!   whitespace and the order of object keys. Only the key's own account, with a document of
-//!   this enclave's PCR0–2, obtains a data key, any other use is denied to everyone,
-//!   and the policy itself can never change, so what the enclave checked at boot holds for every
-//!   later `Decrypt`. The account follows from the key's ARN.
+//! - **Policy** ([`key_policy`]): only the key's own account, with a document of this enclave's
+//!   PCR0–2, obtains a data key, any other use is denied to everyone, and the policy itself can
+//!   never change.
+//! - **Metadata** ([`check_metadata`]): the answer to the creation describes an enabled,
+//!   customer-managed, single-region symmetric key whose material KMS generated, as the enclave
+//!   asked. Imported material or a custom key store could be known outside KMS, and a replica
+//!   in another region has a policy of its own.
+//! - `sealing_policy_pcrs` (feature `signer`): whether a policy's text is that policy for an
+//!   account, and for which PCRs. The host's signer signs the creation of a key only with such a
+//!   policy for its own account; no enclave reads a policy.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt;
 
-/// Identifier of the required KMS policy. [`check_policy`] compares the entire policy document,
-/// including this identifier.
+/// The identifier of the sealing policy, a part of the policy document.
 pub const POLICY_ID: &str = "zkvm-tee-sealing-v1";
 
-/// The tag `zkvm-tee nitro sealing create-kms-key` puts on a sealing key, so that a host role's IAM
-/// policy can allow sealing keys by tag rather than one ARN each. Nobody can change a key's tags
-/// later.
+/// The tag an enclave puts on the sealing key it creates, so that a host role's IAM policy can
+/// allow sealing keys by tag. Nobody can change a key's tags later.
 pub const KEY_TAG: (&str, &str) = ("zkvm-tee", "sealing");
 
 /// What a data key is for.
@@ -104,43 +107,59 @@ pub fn key_policy(account: &str, pcrs: [&[u8; 48]; 3]) -> Value {
     json!({"Version": "2012-10-17", "Id": POLICY_ID, "Statement": statements})
 }
 
+#[cfg(feature = "signer")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PolicyError {
     Json(String),
-    /// The key's policy is not the expected one.
+    /// The policy is not a sealing policy for the account.
     Different,
 }
 
+#[cfg(feature = "signer")]
 impl fmt::Display for PolicyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(error) => write!(f, "the key policy is not JSON: {error}"),
-            Self::Different => f.write_str("the key policy is not the expected one"),
+            Self::Different => {
+                f.write_str("the key policy is not a sealing policy for the account")
+            }
         }
     }
 }
 
+#[cfg(feature = "signer")]
 impl std::error::Error for PolicyError {}
 
-/// Whether `policy`, as `GetKeyPolicy` returns it, is `expected`, up to whitespace and the order
-/// of object keys. Arrays keep their order.
+/// The PCR0–2 that `policy`, a key policy's JSON text, names, if it is [`key_policy`] for
+/// `account` and them, up to whitespace and the order of object keys (arrays keep their order):
+/// the policy that an enclave of that image gives the KMS key it creates in that account.
 /// # Errors
 /// `policy` is not JSON, or another document.
-pub fn check_policy(policy: &str, expected: &Value) -> Result<(), PolicyError> {
-    // A repeated key could read as the expected document here and as another to KMS.
+#[cfg(feature = "signer")]
+pub fn sealing_policy_pcrs(policy: &str, account: &str) -> Result<[[u8; 48]; 3], PolicyError> {
+    // A repeated key could read as the sealing policy here and as another to KMS.
     let policy = crate::json::parse_unique(policy.as_bytes())
         .map_err(|error| PolicyError::Json(error.to_string()))?;
-    if &policy == expected {
-        Ok(())
+    let attested = &policy["Statement"][1]["Condition"]["StringEqualsIgnoreCase"];
+    let mut pcrs = [[0_u8; 48]; 3];
+    for (index, pcr) in pcrs.iter_mut().enumerate() {
+        let value = attested[format!("kms:RecipientAttestation:PCR{index}")]
+            .as_str()
+            .ok_or(PolicyError::Different)?;
+        hex::decode_to_slice(value, pcr).map_err(|_| PolicyError::Different)?;
+    }
+    if policy == key_policy(account, [&pcrs[0], &pcrs[1], &pcrs[2]]) {
+        Ok(pcrs)
     } else {
         Err(PolicyError::Different)
     }
 }
 
-/// The part of `DescribeKey`'s `KeyMetadata` that the enclave requires.
+/// The part of the `KeyMetadata` of a created key that the enclave reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct KeyMetadata {
+    pub arn: Option<String>,
     pub key_usage: Option<String>,
     pub key_spec: Option<String>,
     pub key_state: Option<String>,
@@ -199,54 +218,62 @@ mod tests {
 
     const ACCOUNT: &str = "123456789012";
 
+    #[cfg(feature = "signer")]
     #[test]
-    fn the_policy_matches_up_to_layout_only() {
-        let expected = key_policy(ACCOUNT, [&[1; 48], &[2; 48], &[3; 48]]);
+    fn a_sealing_policy_is_read_up_to_its_layout_only() {
+        let pcrs = [[0xa1; 48], [0xb2; 48], [0xc3; 48]];
+        let expected = key_policy(ACCOUNT, [&pcrs[0], &pcrs[1], &pcrs[2]]);
+        let read = |policy: &str| sealing_policy_pcrs(policy, ACCOUNT);
         let pretty = serde_json::to_string_pretty(&expected).unwrap();
-        assert_eq!(check_policy(&pretty, &expected), Ok(()));
+        assert_eq!(read(&pretty), Ok(pcrs));
         let reordered = format!(
             r#"{{"Statement": {}, "Id": "{POLICY_ID}", "Version": "2012-10-17"}}"#,
             expected["Statement"]
         );
-        assert_eq!(check_policy(&reordered, &expected), Ok(()));
+        assert_eq!(read(&reordered), Ok(pcrs));
+        // The same document is no sealing policy for another account.
+        assert_eq!(
+            sealing_policy_pcrs(&pretty, "210987654321"),
+            Err(PolicyError::Different)
+        );
         let added = pretty.replacen(
             "\"Version\": \"2012-10-17\"",
             "\"Version\": \"2012-10-17\", \"Z\": 0",
             1,
         );
-        assert_eq!(check_policy(&added, &expected), Err(PolicyError::Different));
-        for other in [
-            key_policy(ACCOUNT, [&[1; 48], &[2; 48], &[4; 48]]),
-            key_policy("210987654321", [&[1; 48], &[2; 48], &[3; 48]]),
-        ] {
-            let json = serde_json::to_string(&other).unwrap();
-            assert_eq!(check_policy(&json, &expected), Err(PolicyError::Different));
+        assert_eq!(read(&added), Err(PolicyError::Different));
+        // Another register in the denial than in the permission, no denial of other uses, and
+        // no statement.
+        let mut mixed = expected.clone();
+        mixed["Statement"][2]["Condition"]["StringNotEqualsIgnoreCase"]["kms:RecipientAttestation:PCR0"] =
+            serde_json::json!(hex::encode([9; 48]));
+        let mut open = expected.clone();
+        open["Statement"].as_array_mut().unwrap().pop();
+        for other in [mixed, open, serde_json::json!({"Statement": []})] {
+            assert_eq!(read(&other.to_string()), Err(PolicyError::Different));
         }
-        let mut without_deny = expected.clone();
-        without_deny["Statement"].as_array_mut().unwrap().pop();
-        let json = serde_json::to_string(&without_deny).unwrap();
-        assert_eq!(check_policy(&json, &expected), Err(PolicyError::Different));
-        assert!(matches!(
-            check_policy("{", &expected),
-            Err(PolicyError::Json(_))
-        ));
-        // The expected document after a repeated key whose first value differs.
+        // Registers in capitals read as the same bytes, and are another document.
+        let text = serde_json::to_string(&expected).unwrap();
+        let capitals = text.replace(&hex::encode([0xa1; 48]), &hex::encode_upper([0xa1; 48]));
+        assert_eq!(read(&capitals), Err(PolicyError::Different));
+        assert!(matches!(read("{"), Err(PolicyError::Json(_))));
+        // The sealing policy after a repeated key whose first value differs.
         let statements = &expected["Statement"];
-        let open = r#"[{"Effect": "Allow", "Principal": {"AWS": "*"}, "Action": "kms:*", "Resource": "*"}]"#;
+        let any = r#"[{"Effect": "Allow", "Principal": {"AWS": "*"}, "Action": "kms:*", "Resource": "*"}]"#;
         let repeated = format!(
-            r#"{{"Version": "2012-10-17", "Id": "{POLICY_ID}", "Statement": {open}, "Statement": {statements}}}"#
+            r#"{{"Version": "2012-10-17", "Id": "{POLICY_ID}", "Statement": {any}, "Statement": {statements}}}"#
         );
         assert!(matches!(
-            check_policy(&repeated, &expected),
+            read(&repeated),
             Err(PolicyError::Json(error)) if error.contains("appears twice")
         ));
-        let allowing = serde_json::to_string(&expected).unwrap().replacen(
+        let allowing = text.replacen(
             r#""Effect":"Deny""#,
             r#""Effect":"Allow","Effect":"Deny""#,
             1,
         );
         assert!(matches!(
-            check_policy(&allowing, &expected),
+            read(&allowing),
             Err(PolicyError::Json(error)) if error.contains("appears twice")
         ));
     }
@@ -304,6 +331,7 @@ mod tests {
     #[test]
     fn only_a_generated_single_region_customer_key_is_used() {
         let good = KeyMetadata {
+            arn: None,
             key_usage: Some("ENCRYPT_DECRYPT".into()),
             key_spec: Some("SYMMETRIC_DEFAULT".into()),
             key_state: Some("Enabled".into()),
