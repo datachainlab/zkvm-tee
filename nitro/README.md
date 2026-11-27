@@ -50,8 +50,8 @@ admitting it by its measurement, Guest execution, KMS sealing and teardown. The
 
 | zkVM release | Measurement digest | PCR0–2 |
 | --- | --- | --- |
-| RISC Zero 3.1.0 | `ceb0c7214536849b34346501839068a0548c3cac55afc80890e2615f4f97e063` | [`risc0/pcrs.json`](risc0/pcrs.json) |
-| SP1 6.10.0 | `12a8d3f360430420cb52106a456ecc2bf08d7ec41e055e6ed97aee70519cc7e1` | [`sp1/pcrs.json`](sp1/pcrs.json) |
+| RISC Zero 3.1.0 | `f965b28b640c547dc82a619b8ab089420feb37c46cce4a4ff25028dd73c35bc4` | [`risc0/pcrs.json`](risc0/pcrs.json) |
+| SP1 6.10.0 | `0afbecc629b9be25c8c8928f002ddefb71d22e4b35b9ad7700aa003773904e10` | [`sp1/pcrs.json`](sp1/pcrs.json) |
 
 The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
