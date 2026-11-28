@@ -220,9 +220,9 @@ KMS sealing it restores the same signing key, which stays registered.
 
 ## Host server
 
-`zkvm-tee nitro serve` is the host in front of one enclave. It boots the enclave
-if it waits for `init` (with `--kms` and `--sealed` as `init` takes them), keeps its generation
-document in `--document`, and serves it only if the document verifies and names `--measurement`.
+`zkvm-tee nitro serve` is the host in front of one enclave. It boots a waiting enclave with
+the same [sealing options](#first-boot-and-restoration) as `init`, keeps its generation document
+in `--document`, and serves it only if the document verifies and names `--measurement`.
 If the enclave runs already, it reads the document kept from its boot, or the one in `--sealed`.
 
 ```sh
@@ -412,11 +412,33 @@ writes the file and prints the KMS key that the enclave named. `init` reads the 
 instance role from IMDS, and asks STS for that of credentials in its environment, through the
 AWS CLI.
 
-For restoration, start another enclave with the same PCR0–2 and pass the existing file, which
-names its KMS key. It restores the same signer and generation document. The parent may be a
-different instance of the same account, with the permission to decrypt. `init` prints
-`restored from FILE, as the enclave answered` once the unwrapping of the file's data key has
-been signed and the enclave has answered with the file's generation document.
+Before putting the first instance into service, save the sealed file under a new version in
+your existing off-instance storage and verify that you can retrieve it. It contains the KMS
+key identifier, wrapped data key, encrypted signing key and original generation document.
+Record the version, expected signer and measurement in your deployment configuration.
+The same image can generate several different signers.
+
+On a replacement instance, fetch that version of the file and start an enclave with the same
+PCR0–2. Use the original KMS account and region, with permission to decrypt the existing key.
+
+```sh
+zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
+  --sealed signing-key.sealed --restore-signer SIGNER --document generation.cbor
+```
+
+`--restore-signer` requires the sealed file for the named signer. A missing file or mismatched
+identity stops the handoff before a KMS key can be created. Use the same option with
+`nitro serve` when it manages the enclave. The original registration and expiry apply on the
+replacement instance.
+
+`restored from FILE, as the enclave answered` means the data-key unwrapping was signed and the
+enclave returned the stored document. Before switching traffic, [execute](#execute-a-guest) a
+Guest with `nitro attest --signer SIGNER` and a fresh unpredictable value. Send this request
+from the replacement parent directly to its enclave's vsock. A shared endpoint could forward
+the challenge to the old enclave, which can still sign with the same key.
+Check the expected program and the value (or its digest) in the signed journal or SP1 public
+values, then check that the signer is active in each registry you use. A previous receipt can
+have the same public output even when its input differs.
 
 Each sealed key has a KMS key of its own, whose description names the signer's address and
 cannot change. If the creation of a KMS key was signed and `init` retained no sealed key, it gives
@@ -426,10 +448,6 @@ at which the boot began, which that command takes: an `init` that is stopped bef
 nothing more. Once the sealed key is written, which `init` says on its standard error
 (`wrote the sealed key to FILE`), nothing that it reports afterwards is a reason to delete the
 KMS key: the file holds the key and its generation document.
-
-Back up the sealed file. It contains the KMS key's ARN, the wrapped data key, encrypted signing
-key, and original generation document; losing it prevents restoration. Restoring a sealed key
-does not migrate it to another measurement.
 
 ## Replace a signing key
 

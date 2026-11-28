@@ -18,11 +18,12 @@
 //! test clears. The keys of a test that did not end are named in the `.log` files of its
 //! directory, and join that list when the same test starts again.
 use crate::support::{
-    Enclave, Platform, Run, STARTUP, Zkvm, enclaves, host_server, nitro_cli, string,
+    Enclave, Platform, Process, Run, STARTUP, Zkvm, enclaves, host_server, nitro_cli, string,
 };
 use serde_json::Value;
 use std::{
     path::PathBuf,
+    process::Command,
     sync::{Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -97,7 +98,9 @@ fn a_sealed_key_opens_only_for_its_own_eif() {
 }
 
 /// `init --kms` signs nothing for an enclave of another image than `--measurement` names: an
-/// enclave of each EIF, booted with the other EIF's measurement, has no KMS key created.
+/// enclave of each EIF, booted with the other EIF's measurement, has no KMS key created. Nor
+/// does `init` pass the enclave's requests to a signer elsewhere: the signer, which signs for
+/// the measurement that `init` names and so would refuse them itself, is asked nothing.
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
 fn nothing_is_signed_for_an_enclave_of_another_image() {
@@ -105,15 +108,28 @@ fn nothing_is_signed_for_an_enclave_of_another_image() {
     let images = [Zkvm::Risc0, Zkvm::Sp1].map(|zkvm| Image::new(zkvm, "other-image"));
     for (i, (run, image)) in images.iter().enumerate() {
         let (_, other) = &images[1 - i];
-        let enclave = image.start(run, "other");
-        let mut init = image.init(&enclave, "sealed.bin", "generation.cbor");
-        let named = init.iter().position(|arg| arg == "--measurement").unwrap() + 1;
-        init[named].clone_from(&other.measurement);
-        run.refused(&init, "which no --measurement names");
-        drop(enclave);
-        assert!(!run.dir.join("sealed.bin").exists());
+        let signing = image.signer(run, "signer", &[other.measurement.as_str()]);
+        for signer in [None, Some(&signing.address)] {
+            let enclave = image.start(run, "other");
+            let mut init = image.init(&enclave, "sealed.bin", "generation.cbor");
+            let named = init.iter().position(|arg| arg == "--measurement").unwrap() + 1;
+            init[named].clone_from(&other.measurement);
+            if let Some(address) = signer {
+                init.extend(["--signer".to_owned(), address.clone()]);
+            }
+            run.refused(&init, "which no --measurement names");
+            drop(enclave);
+            assert!(!run.dir.join("sealed.bin").exists());
+        }
         let said = String::from_utf8(run.read("commands.log")).unwrap();
         assert!(!said.contains(SIGNED_CREATION), "{said}");
+        // The signer says what it signs and what it refuses: it was asked nothing.
+        drop(signing);
+        let asked = String::from_utf8(run.read("signer.log")).unwrap();
+        assert!(
+            !asked.contains("signed \"") && !asked.contains("refused \""),
+            "{asked}"
+        );
     }
 }
 
@@ -133,9 +149,10 @@ fn serve(zkvm: Zkvm) {
 
 /// An enclave seals a new key under a KMS key that it creates, and its generation document
 /// says that the key is sealed; a new enclave restores the same key and generation document,
-/// and leaves the file as it is; one bit changed in each part of the file is refused: by KMS in
-/// the data key, by AES-GCM in the key, by its verification in the document. The document
-/// registers only where a registry accepts sealed keys.
+/// and leaves the file as it is, with its requests signed here or by a signer elsewhere; one
+/// bit changed in each part of the file is refused: by KMS in the data key, by AES-GCM in the
+/// key, by its verification in the document. The document registers only where a registry
+/// accepts sealed keys.
 fn sealing(zkvm: Zkvm) {
     let _turn = turn();
     let (run, image) = Image::new(zkvm, "sealing");
@@ -146,19 +163,51 @@ fn sealing(zkvm: Zkvm) {
     assert_eq!(sealed["sealed"]["kms_key"], run.sealed_under("sealed.bin"));
     assert_eq!(sealed["sealed_key"], true, "{sealed}");
     let signer = string(&sealed["signer"]);
-    run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
+    let before = run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
     drop(enclave);
     let original = run.read("sealed.bin");
 
-    let enclave = image.start(&run, "restore");
-    let restored = run.json(&image.init(&enclave, "sealed.bin", "restore.cbor"));
-    assert_eq!(restored["sealed"]["restored"], "sealed.bin", "{restored}");
-    assert_eq!(restored["signer"], signer, "{restored}");
-    assert_eq!(restored["sealed_key"], true, "{restored}");
-    assert_eq!(run.read("restore.cbor"), run.read("seal.cbor"));
-    assert_eq!(run.read("sealed.bin"), original);
-    run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
-    drop(enclave);
+    let backup = run.write("handoff.bin", &original);
+    let signing = image.signer(&run, "signer", &[image.measurement.as_str()]);
+    for (label, signed_at) in [
+        ("restore", None),
+        ("restore-signed", Some(&signing.address)),
+    ] {
+        let document = format!("{label}.cbor");
+        let enclave = image.start(&run, label);
+        let mut init = image.init(&enclave, &backup, &document);
+        if let Some(address) = signed_at {
+            // A wrong pin must fail before even connecting to the signing service.
+            let mut wrong = hex::decode(signer.strip_prefix("0x").unwrap()).unwrap();
+            wrong[0] ^= 1;
+            let mut refused = init.clone();
+            refused.extend([
+                "--restore-signer".into(),
+                hex::encode(wrong),
+                "--signer".into(),
+                "127.0.0.1:0".into(),
+            ]);
+            run.refused(&refused, "from --restore-signer");
+            init.extend([
+                "--restore-signer".into(),
+                signer.clone(),
+                "--signer".into(),
+                address.clone(),
+            ]);
+        }
+        let restored = run.json(&init);
+        assert_eq!(restored["sealed"]["restored"], backup, "{restored}");
+        assert_eq!(restored["signer"], signer, "{restored}");
+        assert_eq!(restored["sealed_key"], true, "{restored}");
+        assert_eq!(run.read(&document), run.read("seal.cbor"));
+        assert_eq!(run.read(&backup), original);
+        run.signs_anew(&enclave, &signer, &before);
+    }
+    // The signer says what it signed: the unwrapping, for an enclave of the image.
+    drop(signing);
+    let asked = String::from_utf8(run.read("signer.log")).unwrap();
+    let unwrapped = format!("signed \"Decrypt\" for an enclave of {}", image.measurement);
+    assert!(asked.contains(&unwrapped), "{asked}");
 
     for (part, reason) in [
         ("data_key", "InvalidCiphertextException"),
@@ -264,6 +313,24 @@ impl Image {
             );
             thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    /// A `sealing signer` on this instance for the enclaves of `measurements`, with the
+    /// instance role's credentials: what a parent without credentials reaches on another
+    /// machine, at the address that `init --signer` takes.
+    fn signer(&self, run: &Run, label: &str, measurements: &[&str]) -> Process {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
+        command
+            .current_dir(&run.dir)
+            .args(["nitro", "sealing", "signer", "127.0.0.1:0"])
+            .args(["--region", &self.region])
+            .env("NO_COLOR", "1");
+        for &measurement in measurements {
+            command.args(["--measurement", measurement]);
+        }
+        let mut process = Process::spawn(command, &run.dir.join(format!("{label}.log")));
+        process.address = process.after(" at ");
+        process
     }
 
     /// `nitro init` with the enclave's key sealed in `sealed`: a new key, under a KMS key that

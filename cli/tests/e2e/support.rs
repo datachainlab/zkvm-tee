@@ -1,15 +1,15 @@
 //! What both platforms share: the zkVMs' Guests and inputs, the processes and enclaves a test
 //! starts, the commands it runs in its directory, and the flows that both run.
+use alloy::primitives::keccak256;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
     fs,
-    io::{BufRead as _, BufReader, Read, Write as _},
+    io::{Read, Write as _},
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
-    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -75,13 +75,38 @@ impl Zkvm {
         }
     }
 
+    /// The leaf's public output for `message`, with the secret that [`Self::leaf_stdin`]
+    /// gives RISC Zero's: its journal is `keccak256(keccak256(secret) || message)`, and SP1's
+    /// public values are `message || fnv1a64(message)`.
+    fn leaf_output(self, message: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Risc0 => {
+                let secret = keccak256([7_u8; 32]);
+                keccak256([secret.as_slice(), message].concat()).to_vec()
+            }
+            Self::Sp1 => {
+                let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+                for byte in message {
+                    hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+                }
+                [message, &hash.to_le_bytes()].concat()
+            }
+        }
+    }
+
+    /// The program and the public output that an attested execution's answer names.
+    fn statement_of(self, attested: &Value) -> (Vec<u8>, Vec<u8>) {
+        let (program, output) = match self {
+            Self::Risc0 => ("image_id", "journal"),
+            Self::Sp1 => ("program_vkey", "public_values"),
+        };
+        (hex_field(attested, program), hex_field(attested, output))
+    }
+
     /// The compose Guest's input, which asks for one statement: the leaf's, or with `other`,
     /// the leaf's program with other output.
     fn compose_stdin(self, leaf: &Value, other: bool) -> Vec<Vec<u8>> {
-        let mut output = match self {
-            Self::Risc0 => hex_field(leaf, "journal"),
-            Self::Sp1 => hex_field(leaf, "public_values"),
-        };
+        let (_, mut output) = self.statement_of(leaf);
         if other {
             *output.last_mut().unwrap() ^= 1;
         }
@@ -618,6 +643,29 @@ impl Run {
         self.json(&args)
     }
 
+    /// The enclave signs with the key of `signer` now: a leaf whose public output carries a
+    /// value that nobody knew before. A receipt names a program and its public output, not an
+    /// input or a time, so one that the key signed earlier, as `earlier`, shows no such thing:
+    /// it is of another output.
+    pub fn signs_anew(&self, enclave: &Enclave, signer: &str, earlier: &Value) {
+        let challenge = challenge();
+        let stdin = self.zkvm.leaf_stdin(&challenge);
+        let extra = ["--signer", signer];
+        let answer = self.attest(enclave, "leaf", "challenge", &stdin, &extra);
+        self.carries(&answer, &challenge, signer, earlier);
+    }
+
+    /// `answer` is of the leaf, with the output that it has for `challenge`, by `signer`:
+    /// which `earlier`, of the same program and key, is not.
+    fn carries(&self, answer: &Value, challenge: &[u8], signer: &str, earlier: &Value) {
+        let (program, output) = self.zkvm.statement_of(answer);
+        assert_eq!(output, self.zkvm.leaf_output(challenge), "{answer}");
+        assert_eq!(answer["signer"], signer, "{answer}");
+        let (same, before) = self.zkvm.statement_of(earlier);
+        assert_eq!(program, same, "{answer}");
+        assert_ne!(output, before, "{earlier}");
+    }
+
     /// A leaf signed by `signer`, with its claim document and its peer claim in `leaf.peer`.
     fn leaf(&self, enclave: &Enclave, signer: &str) -> Value {
         let stdin = self.zkvm.leaf_stdin(b"hello from the e2e");
@@ -716,7 +764,7 @@ impl Run {
     fn onchain(&self, documents: &[&str], leaf: &Value, compose: &Value) {
         let mut anvil = Command::new("anvil");
         anvil.args(["--port", "0", "--hardfork", "prague"]);
-        let anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
+        let mut anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
         let rpc = format!("http://{}", anvil.after("Listening on "));
         let schemes: &[&str] = if self.nitro() {
             &["registrar", "nitro-validator"]
@@ -797,7 +845,7 @@ impl Run {
     pub fn sealed_key_onchain(&self, document: &str) {
         let mut anvil = Command::new("anvil");
         anvil.args(["--port", "0", "--hardfork", "prague"]);
-        let anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
+        let mut anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
         let rpc = format!("http://{}", anvil.after("Listening on "));
         for scheme in ["registrar", "nitro-validator"] {
             for accepted in [true, false] {
@@ -858,11 +906,11 @@ impl Run {
         args
     }
 
-    fn serve(&self, label: &str, enclave: &Enclave, measurement: &str, programs: &str) -> Process {
+    fn serve(&self, label: &str, args: &[String]) -> Process {
         let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
         command
             .current_dir(&self.dir)
-            .args(self.serve_args(enclave, measurement, programs))
+            .args(args)
             .args(["--listen", "127.0.0.1:0"])
             .env("NO_COLOR", "1");
         let mut process = Process::spawn(command, &self.dir.join(format!("{label}.log")));
@@ -903,9 +951,7 @@ impl Run {
         string(&identity["signer"])
     }
 
-    /// The server's status, its named programs (the answer `nitro attest --json`'s, with a peer
-    /// claim that a composition through it takes), the probe's data limit, and its refusals;
-    /// the leaf's claim.
+    /// Exercise the server's execution API and return the attested leaf for the restoration check.
     fn served_executions(&self, server: &str, enclave: &Enclave, signer: &str) -> Value {
         let (code, status) = http(server, "GET", "/v1/status", Some(TOKEN), None);
         assert_eq!(code, 200, "{status}");
@@ -941,7 +987,7 @@ impl Run {
         let elf = STANDARD.encode(fs::read(self.zkvm.guest("leaf")).unwrap());
         let (code, answer) = post(&json!({"program": {"elf": elf}, "stdin": encoded(&stdin)}));
         assert_eq!(code, 400, "{answer}");
-        leaf["claim"].clone()
+        leaf
     }
 
     /// An ELF of a request, which the server runs only with `untrusted`: the same claim as the
@@ -971,6 +1017,7 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     let (measurement, signer) = run.boot_and_admit(&first, "first.cbor", measurement);
     let leaf = run.leaf(&first, &signer);
     let issued = Instant::now();
+    run.signs_anew(&first, &signer, &leaf);
     run.data_limit(&first);
     let status = run.json(&["nitro", "status", &first.address, "--json"]);
     assert_eq!(status["protocol"], 5, "{status}");
@@ -978,6 +1025,27 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     drop(first);
 
     let second = start("second");
+    // A missing backup must stop a handoff before the signing service is contacted.
+    run.refused(
+        &[
+            "nitro",
+            "init",
+            &second.address,
+            "--document",
+            "second.cbor",
+            "--measurement",
+            &measurement,
+            "--kms",
+            "us-east-1",
+            "--sealed",
+            "missing.bin",
+            "--restore-signer",
+            &signer,
+            "--signer",
+            "127.0.0.1:0",
+        ],
+        "needs an existing sealed key",
+    );
     let (same, other) = run.boot_and_admit(&second, "second.cbor", Some(&measurement));
     assert_eq!(same, measurement);
     assert_ne!(other, signer);
@@ -1017,16 +1085,17 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
     );
     run.write("tokens", format!("{TOKEN}\n").as_bytes());
     // Without tokens, the server listens on a loopback address only.
-    let mut open = run.serve_args(&enclave, measurement, "programs.json");
+    let programs = run.serve_args(&enclave, measurement, "programs.json");
+    let mut open = programs.clone();
     open.retain(|arg| !["--token-file", "tokens"].contains(&arg.as_str()));
     open.extend(["--listen".into(), "0.0.0.0:0".into()]);
     run.refused(&open, "loopback address only");
 
-    let server = run.serve("first", &enclave, measurement, "programs.json");
+    let server = run.serve("first", &programs);
     // It booted the enclave before it listened.
     run.settled(Instant::now());
     let signer = run.served_identity(&server.address, measurement);
-    let claim = run.served_executions(&server.address, &enclave, &signer);
+    let leaf = run.served_executions(&server.address, &enclave, &signer);
     drop(server);
     if run.nitro() {
         // The sealed key holds the same identity, and names its KMS key.
@@ -1055,9 +1124,13 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
     );
     // Restarted, it takes the running enclave's identity from the kept document; with
     // `untrusted`, it runs the ELF of a request, under those limits.
-    let server = run.serve("second", &enclave, measurement, "untrusted.json");
+    let mut args = run.serve_args(&enclave, measurement, "untrusted.json");
+    if run.nitro() {
+        args.extend(["--restore-signer".into(), signer.clone()]);
+    }
+    let server = run.serve("second", &args);
     assert_eq!(run.served_identity(&server.address, measurement), signer);
-    run.served_elf(&server.address, &claim, &signer);
+    run.served_elf(&server.address, &leaf["claim"], &signer);
     // The server reports an enclave that stopped, at its next check.
     drop(enclave);
     let stopped = Instant::now();
@@ -1075,86 +1148,91 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
         let kept = run.read("generation.cbor");
         fs::remove_file(run.dir.join("generation.cbor")).unwrap();
         let enclave = start("restored");
-        let server = run.serve("restored", &enclave, measurement, "programs.json");
+        let mut args = run.serve_args(&enclave, measurement, "programs.json");
+        args.extend(["--restore-signer".into(), signer.clone()]);
+        let server = run.serve("restored", &args);
         assert_eq!(run.served_identity(&server.address, measurement), signer);
         assert_eq!(run.read("generation.cbor"), kept);
-        let stdin = encoded(&run.zkvm.leaf_stdin(b"hello from the e2e"));
+        let challenge = challenge();
+        let stdin = encoded(&run.zkvm.leaf_stdin(&challenge));
         let body = json!({"program": "leaf", "stdin": stdin});
-        let (code, answer) = http(
+        let (code, anew) = http(
             &server.address,
             "POST",
             "/v1/attest",
             Some(TOKEN),
             Some(&body),
         );
-        assert_eq!(code, 200, "{answer}");
-        assert_eq!(
-            (&answer["claim"], &answer["signer"]),
-            (&claim, &signer.into())
-        );
+        assert_eq!(code, 200, "{anew}");
+        run.carries(&anew, &challenge, &signer, &leaf);
     }
 }
 
 /// A process this test started, killed when it is dropped, whose output lines it reads.
 pub struct Process {
     child: Child,
-    lines: mpsc::Receiver<String>,
     log: PathBuf,
+    /// The length of the log when the process started: what it says comes after.
+    before: usize,
     /// The address it listens on, once known.
     pub address: String,
 }
 
+fn appended(log: &Path) -> fs::File {
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap_or_else(|error| panic!("{}: {error}", log.display()))
+}
+
 impl Process {
-    /// Start `command`, its standard output and error lines both copied to `log`.
+    /// Start `command`, which writes its standard output and error to `log`.
     pub fn spawn(mut command: Command, log: &Path) -> Self {
-        let mut child = command
+        let said = appended(log);
+        let before = usize::try_from(said.metadata().unwrap().len()).unwrap();
+        let child = command
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(said.try_clone().unwrap())
+            .stderr(said)
             .spawn()
             .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
-        let file = Arc::new(Mutex::new(fs::File::create(log).unwrap()));
-        let (sender, lines) = mpsc::channel();
-        let streams: [Box<dyn Read + Send>; 2] = [
-            Box::new(child.stdout.take().unwrap()),
-            Box::new(child.stderr.take().unwrap()),
-        ];
-        for stream in streams {
-            let (file, sender) = (file.clone(), sender.clone());
-            thread::spawn(move || {
-                for line in BufReader::new(stream).lines() {
-                    let Ok(line) = line else { return };
-                    let _ = writeln!(file.lock().unwrap(), "{line}");
-                    let _ = sender.send(line);
-                }
-            });
-        }
         Self {
             child,
-            lines,
             log: log.to_owned(),
+            before,
             address: String::new(),
         }
     }
 
     /// The word after `marker` in the first line that has it, within `STARTUP`.
-    pub fn after(&self, marker: &str) -> String {
+    pub fn after(&mut self, marker: &str) -> String {
         let deadline = Instant::now() + STARTUP;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(line) = self.lines.recv_timeout(left) else {
-                panic!(
-                    "no `{marker}` from the process: {}",
-                    fs::read_to_string(&self.log).unwrap_or_default()
-                );
+            // The look at the process comes first: once it has ended, all it said is there.
+            let ended = self.child.try_wait().unwrap().is_some();
+            let said = fs::read(&self.log).unwrap_or_default();
+            let said = String::from_utf8_lossy(said.get(self.before..).unwrap_or_default());
+            // While it runs, the process may be in the middle of its last line.
+            let lines = match said.rsplit_once('\n') {
+                Some((lines, _)) if !ended => lines,
+                None if !ended => "",
+                _ => &said,
             };
-            if let Some((_, rest)) = without_escapes(&line).split_once(marker) {
-                return rest
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
+            for line in lines.lines() {
+                if let Some((_, rest)) = without_escapes(line).split_once(marker) {
+                    return rest
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned();
+                }
             }
+            assert!(
+                !ended && Instant::now() < deadline,
+                "no `{marker}` from the process: {said}"
+            );
+            thread::sleep(Duration::from_millis(20));
         }
     }
 }
@@ -1303,6 +1381,15 @@ pub fn string(value: &Value) -> String {
 fn hex_field(value: &Value, field: &str) -> Vec<u8> {
     let text = string(&value[field]);
     hex::decode(text.strip_prefix("0x").unwrap_or(&text)).unwrap()
+}
+
+/// A value that nobody knew before.
+fn challenge() -> Vec<u8> {
+    let mut value = vec![0; 32];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut value))
+        .unwrap();
+    value
 }
 
 fn encoded(buffers: &[Vec<u8>]) -> Vec<String> {
@@ -1464,6 +1551,16 @@ fn a_test_settles_the_kms_keys_that_its_commands_named_and_no_other() {
         "{}",
         listed()
     );
+}
+
+#[test]
+fn a_process_is_read_from_where_its_own_output_begins() {
+    let log = scratch("process").join("server.log");
+    fs::write(&log, "listening on earlier\n").unwrap();
+    let mut command = Command::new("sh");
+    command.args(["-c", "echo listening on later"]);
+    let mut process = Process::spawn(command, &log);
+    assert_eq!(process.after("listening on "), "later");
 }
 
 #[test]

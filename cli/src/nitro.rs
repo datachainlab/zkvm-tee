@@ -129,12 +129,7 @@ impl Check {
     fn report(&self, document: &Evidence, out: &mut Output) -> Result<()> {
         let verifiers = verifiers(self.simulation);
         let admitted = if let Some(measurement) = self.measurement {
-            let policy = Policy {
-                measurements: [measurement].into(),
-                max_age_ms: NO_EXPIRY,
-                sealed_keys: true,
-            };
-            Some(policy.admit(&verifiers, document, now_ms()?)?)
+            Some(image_policy(measurement).admit(&verifiers, document, now_ms()?)?)
         } else {
             None
         };
@@ -283,8 +278,7 @@ impl Identity {
                 document: read(file)?,
             },
             (None, Some(file)) => {
-                let sealed = postcard::from_bytes::<SealedKey>(&read(file)?)
-                    .with_context(|| format!("{} is not a sealed key", file.display()))?;
+                let sealed = read_sealed(file)?;
                 // The file's word, which no document attests: `sealing delete-kms-key` checks
                 // it against what KMS holds.
                 let key = KeyArn::parse(&sealed.key_arn)
@@ -517,6 +511,20 @@ impl Job {
 
 pub(crate) fn read(file: &Path) -> Result<Vec<u8>> {
     fs::read(file).with_context(|| format!("read {}", file.display()))
+}
+
+pub(crate) fn read_sealed(file: &Path) -> Result<SealedKey> {
+    postcard::from_bytes(&read(file)?)
+        .with_context(|| format!("{} is not a sealed key", file.display()))
+}
+
+/// The host admits either kind of key for its image. Expiry is the registry's to enforce.
+pub(crate) fn image_policy(measurement: MeasurementDigest) -> Policy {
+    Policy {
+        measurements: [measurement].into(),
+        max_age_ms: NO_EXPIRY,
+        sealed_keys: true,
+    }
 }
 
 /// A peer claim from the bytes that `--peer-claim` writes: RISC Zero's is the claim, SP1's the

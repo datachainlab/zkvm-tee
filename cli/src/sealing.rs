@@ -2,7 +2,7 @@
 //! requests signed for the configured image, either locally or through a `sealing signer`.
 use crate::{
     files::{Published, Unconfirmed, same_file, taken, write_new},
-    nitro::{Client, address, eif_pcrs, measurement_digest},
+    nitro::{Client, address, eif_pcrs, image_policy, measurement_digest, read_sealed},
     now_ms,
     output::{Output, Written},
     verifiers,
@@ -18,7 +18,7 @@ use std::{
     process::Command,
     time::{Duration, Instant},
 };
-use zkvm_tee_attest::{NO_EXPIRY, Policy, Verifiers};
+use zkvm_tee_attest::{Signer, Verifiers};
 use zkvm_tee_host::{
     kms::{
         Signature, Signing, Subject, instance_account, instance_credentials, remote_signer,
@@ -88,22 +88,18 @@ fn startable(open: Duration) -> Result<()> {
 }
 
 #[derive(Debug, Args)]
+#[group(conflicts_with = "simulation")]
 pub struct KmsOpts {
-    /// Seal the enclave's key with AWS KMS, in this region: if `--sealed FILE` does not exist,
-    /// the enclave generates a key, creates a KMS key of its own for it, in the account of the
-    /// credentials that sign its requests, and seals the key there; if the file exists, the
-    /// enclave restores that key and returns its generation document. It needs `--measurement`:
-    /// the requests are signed only for an enclave of that image.
-    #[arg(
-        long,
-        value_name = "REGION",
-        requires = "sealed",
-        conflicts_with = "simulation"
-    )]
+    /// Use AWS KMS in REGION for an enclave of `--measurement`. Restore an existing sealed key
+    /// or, unless `--restore-signer` is given, seal a new signing key under a new KMS key.
+    #[arg(long, value_name = "REGION", requires = "sealed")]
     pub kms: Option<String>,
     /// The sealed key.
     #[arg(long, value_name = "FILE", requires = "kms")]
     pub sealed: Option<PathBuf>,
+    /// Require an existing sealed key whose generation document names this signing address.
+    #[arg(long, value_name = "SIGNER", value_parser = address, requires = "sealed")]
+    pub restore_signer: Option<Address>,
     /// The parent's vsock port for the enclave's KMS connections, which this process relays to
     /// the region's KMS endpoint while it boots the enclave.
     #[arg(long, default_value_t = 8000, requires = "kms")]
@@ -153,6 +149,45 @@ impl KmsOpts {
         Ok((location, sign))
     }
 
+    fn key_to_restore(
+        &self,
+        file: &Path,
+        measurement: MeasurementDigest,
+        now_ms: u64,
+    ) -> Result<Option<SealedKey>> {
+        if !taken(file)? {
+            ensure!(
+                self.restore_signer.is_none(),
+                "--restore-signer needs an existing sealed key at {}",
+                file.display()
+            );
+            return Ok(None);
+        }
+        let key = read_sealed(file)?;
+        if self.restore_signer.is_some() {
+            self.check_restore(&key.document, measurement, now_ms)?;
+        }
+        Ok(Some(key))
+    }
+
+    pub(crate) fn check_restore(
+        &self,
+        document: &Evidence,
+        measurement: MeasurementDigest,
+        now_ms: u64,
+    ) -> Result<()> {
+        let signer = sealed_signer(document, measurement, &verifiers(false), now_ms)?;
+        if let Some(expected) = self.restore_signer {
+            ensure!(
+                signer.address == expected,
+                "the sealed key names signer 0x{}, expected 0x{} from --restore-signer",
+                hex::encode(signer.address),
+                hex::encode(expected)
+            );
+        }
+        Ok(())
+    }
+
     /// Boot an enclave, signing its KMS requests for `measurement`.
     pub(crate) fn init(
         &self,
@@ -164,14 +199,7 @@ impl KmsOpts {
         out: &mut Output,
     ) -> Result<Evidence> {
         let file = self.sealed.as_deref().context("no --sealed")?;
-        // A name that leads to no file, as a link to a missing one does, fails to read here: the
-        // enclave would make a key that could not be written under that name.
-        let sealed = if taken(file)? {
-            let bytes = fs::read(file).with_context(|| format!("read {}", file.display()))?;
-            Some(postcard::from_bytes::<SealedKey>(&bytes)?)
-        } else {
-            None
-        };
+        let sealed = self.key_to_restore(file, measurement, now_ms()?)?;
         let (location, mut sign) = self.signing(region, measurement)?;
         if let Some(sealed) = &sealed {
             ensure!(
@@ -507,19 +535,10 @@ impl Boot {
             "the enclave's sealed key names {key}, which is not the KMS key of the requests \
              that were signed for it"
         );
-        let policy = Policy {
-            measurements: [measurement].into(),
-            max_age_ms: NO_EXPIRY,
-            sealed_keys: true,
-        };
-        // The enclave's clock may be a little ahead of this machine's, or behind it.
-        let admitted = policy
-            .admit(verifiers, document, ahead(now_ms))
-            .context("the sealed key's generation document")?;
+        let admitted = sealed_signer(document, measurement, verifiers, ahead(now_ms))?;
         ensure!(
-            admitted.sealed && Some(admitted.address) == self.signer,
-            "the generation document is not a sealed key's, of the signing key that the KMS \
-             key was created for"
+            Some(admitted.address) == self.signer,
+            "the generation document names another signer than the KMS key's creation did"
         );
         let issued_s = admitted.issued_at_ms / 1000;
         ensure!(
@@ -549,18 +568,7 @@ impl Boot {
             answered == held,
             "the enclave restored a key with another generation document than its file's"
         );
-        let policy = Policy {
-            measurements: [measurement].into(),
-            max_age_ms: NO_EXPIRY,
-            sealed_keys: true,
-        };
-        let admitted = policy
-            .admit(verifiers, held, ahead(now_ms))
-            .context("the generation document of the sealed key")?;
-        ensure!(
-            admitted.sealed,
-            "the generation document of the file is not a sealed key's"
-        );
+        sealed_signer(held, measurement, verifiers, ahead(now_ms))?;
         Ok(())
     }
 
@@ -606,6 +614,22 @@ impl Boot {
             ),
         })
     }
+}
+
+fn sealed_signer(
+    document: &Evidence,
+    measurement: MeasurementDigest,
+    verifiers: &Verifiers,
+    now_ms: u64,
+) -> Result<Signer> {
+    let signer = image_policy(measurement)
+        .admit(verifiers, document, now_ms)
+        .context("the generation document of the sealed key")?;
+    ensure!(
+        signer.sealed,
+        "the generation document is not a sealed key's"
+    );
+    Ok(signer)
 }
 
 /// `now_ms` with what an enclave's clock may be ahead of this machine's.
@@ -1012,7 +1036,7 @@ fn stdout(mut command: Command, what: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use zkvm_tee_attest::Platform as _;
     use zkvm_tee_nitro::sim::{Clock, SimulatedNsm};
@@ -1151,6 +1175,48 @@ mod tests {
             key: Vec::new(),
             document: document.clone(),
         }
+    }
+
+    pub(crate) fn restore_fixture() -> (SealedKey, Signer) {
+        let document = Evidence {
+            kind: PlatformKind::Nitro,
+            document: include_bytes!("../../crates/nitro/tests/data/nitro-sealed-generation.cbor")
+                .to_vec(),
+        };
+        let verified = verifiers(false).verify(&document).unwrap();
+        let signer = image_policy(verified.measurement.digest())
+            .admit(&verifiers(false), &document, verified.issued_at_ms)
+            .unwrap();
+        (sealed_key(KEY, &document), signer)
+    }
+
+    #[test]
+    fn a_pinned_restore_requires_the_existing_signer_of_the_image() {
+        let (sealed, signer) = restore_fixture();
+        let image = signer.measurement;
+        let now = signer.issued_at_ms;
+        let path = std::env::temp_dir().join(format!("zkvm-tee-restore-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let mut options = KmsOpts {
+            kms: Some("us-east-1".into()),
+            sealed: Some(path.clone()),
+            restore_signer: None,
+            proxy_port: 8000,
+            external_proxy: false,
+            signer: None,
+        };
+        assert_eq!(options.key_to_restore(&path, image, now).unwrap(), None);
+        options.restore_signer = Some(signer.address);
+        assert!(options.key_to_restore(&path, image, now).is_err());
+        fs::write(&path, postcard::to_allocvec(&sealed).unwrap()).unwrap();
+        assert_eq!(
+            options.key_to_restore(&path, image, now).unwrap(),
+            Some(sealed)
+        );
+        assert!(options.key_to_restore(&path, [0; 32].into(), now).is_err());
+        options.restore_signer = Some([0; 20]);
+        assert!(options.key_to_restore(&path, image, now).is_err());
+        fs::remove_file(path).unwrap();
     }
 
     /// No document: what a test that reads none stores.
@@ -1688,6 +1754,7 @@ mod tests {
         let options = KmsOpts {
             kms: Some("us-east-1".into()),
             sealed: None,
+            restore_signer: None,
             proxy_port: 8000,
             external_proxy: false,
             signer: Some(address),

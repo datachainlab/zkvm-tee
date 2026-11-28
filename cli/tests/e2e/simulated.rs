@@ -38,7 +38,7 @@ fn serve(zkvm: Zkvm) {
     let run = Run::new(zkvm, Platform::Simulated, "serve");
     // Every simulated enclave of the build has its measurement; one that boots at once prints
     // it.
-    let measured = simulator(&run, "measured", Some("measured.cbor"));
+    let mut measured = simulator(&run, "measured", Some("measured.cbor"));
     let measurement = measured.after("measurement ");
     drop(measured);
     host_server(&run, &measurement, |label| {
