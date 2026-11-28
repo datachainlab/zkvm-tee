@@ -302,7 +302,8 @@ policy, which the enclave gives it in the creating call, releases data keys only
 attested with the same PCR0–2, only for the key's own AWS account, and denies every change to
 itself; `zkvm-tee nitro sealing policy ACCOUNT describe-eif.json` prints it. The enclave seals
 under no KMS key that its host names, and asks for its data keys under the encryption context
-`zkvm-tee=sealing`, so that KMS opens for it nothing that another use encrypted.
+`zkvm-tee=sealing`: KMS opens for it only what was encrypted under that context, which is
+[kept for sealing](#permissions).
 
 The generation document of a sealed key says that the key is sealed: `init` and `identity` print
 it, and a registry deployed with `--no-sealed-keys` does not register the key
@@ -360,9 +361,12 @@ With these statements the role creates KMS keys in `REGION` with that tag alone,
 keys of the keys that carry the tag only under an encryption context with the sealing pair, and
 cannot put the tag on an existing key that does not carry it. The tag is therefore the role's
 permission, and IAM compares its name without regard to case: give it, in any spelling, to no
-key of another use. IAM does not limit the policy of a key that the role creates, so the role
-can create keys of its own besides those that enclaves create; a parent that is to create none
-gets the second statement alone, and another machine signs the boots that seal new keys.
+key of another use. KMS tells a data key of sealing from one of another use by the encryption
+context alone: on every KMS key that the signing credentials may use, whatever their policy,
+keep the context `zkvm-tee=sealing` for sealing. IAM does not limit the policy of a key that the
+role creates, so the role can create keys of its own besides those that enclaves create; a
+parent that is to create none gets the second statement alone, and another machine signs the
+boots that seal new keys.
 
 A parent without credentials can leave the signing to another machine. There,
 `zkvm-tee nitro sealing signer LISTEN --region REGION --measurement DIGEST` signs, with the
@@ -370,9 +374,12 @@ machine's AWS credentials, the requests that are for an enclave of that measurem
 the form an enclave gives it in that account and region: the creation of a KMS key with that
 image's key policy, and a data key for sealing whose recipient is an enclave that attests the
 measurement under the AWS Nitro root. It refuses every other request. On the parent, `init`
-takes its address as `--signer ADDRESS`. Its port has no authentication or encryption: whoever
-reaches it can have such keys created, and data keys issued that only such an enclave reads.
-It therefore listens only on a loopback address: reach it through a tunnel such as SSH.
+takes its address as `--signer ADDRESS`, and passes it only the requests of an enclave of its
+own `--measurement`. What the signer signs is decided by the signer's `--measurement`, for
+whoever reaches its port: name there the images whose enclaves are to seal keys, and no other.
+The port has no authentication or encryption: whoever reaches it can have such keys created,
+and data keys issued that only such an enclave reads. It therefore listens only on a loopback
+address: reach it through a tunnel such as SSH.
 
 ### First boot and restoration
 
@@ -395,23 +402,30 @@ zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
   --sealed signing-key.sealed --document generation.cbor
 ```
 
-`--kms` needs `--measurement`: `init` signs the enclave's KMS requests, as the signer above
-does, only for an enclave of that image, since the enclave at an address is not known before it
-has booted and the credentials may reach other KMS keys.
+`--kms` needs `--measurement`: `init` signs the enclave's KMS requests, or passes them to a
+signer, only for an enclave of that image, since the enclave at an address is not known before
+it has booted and the credentials may reach other KMS keys.
 
 If `signing-key.sealed` does not exist, the enclave generates a key, creates a KMS key for it in
 `REGION`, in the account of the credentials that sign its requests, and seals the key; the command
 writes the file and prints the KMS key that the enclave named. `init` reads the account of an
 instance role from IMDS, and asks STS for that of credentials in its environment, through the
-AWS CLI. For restoration, start another enclave with the same PCR0–2 and pass the existing file,
-which names its KMS key. It restores the same signer and generation document. The parent may be
-a different instance of the same account, with the permission to decrypt.
+AWS CLI.
+
+For restoration, start another enclave with the same PCR0–2 and pass the existing file, which
+names its KMS key. It restores the same signer and generation document. The parent may be a
+different instance of the same account, with the permission to decrypt. `init` prints
+`restored from FILE, as the enclave answered` once the unwrapping of the file's data key has
+been signed and the enclave has answered with the file's generation document.
 
 Each sealed key has a KMS key of its own, whose description names the signer's address and
-cannot change. An `init` that fails after it signed the creation of a KMS key gives the command
-that [schedules the key's deletion](#teardown-and-key-retirement). When it signs the creation,
-it prints the time at which the boot began, which that command takes: an `init` that is stopped
-before it ends says nothing more.
+cannot change. If the creation of a KMS key was signed and `init` retained no sealed key, it gives
+the command that schedules the key's deletion, for a key that is
+[not in use](#teardown-and-key-retirement). When the creation is signed, `init` prints the time
+at which the boot began, which that command takes: an `init` that is stopped before it ends says
+nothing more. Once the sealed key is written, which `init` says on its standard error
+(`wrote the sealed key to FILE`), nothing that it reports afterwards is a reason to delete the
+KMS key: the file holds the key and its generation document.
 
 Back up the sealed file. It contains the KMS key's ARN, the wrapped data key, encrypted signing
 key, and original generation document; losing it prevents restoration. Restoring a sealed key
@@ -495,10 +509,12 @@ KMS opens none of the image's sealed keys for it.
 | `the worker ended without an outcome` | The worker stopped, usually for lack of memory | Raise the data limit or `--memory` ([worker memory](#worker-memory)) |
 | `cannot listen on the parent's vsock port` | Another process holds the port for KMS | Pass `--external-proxy` if it is a `vsock-proxy`, or choose another `--proxy-port` |
 | `no AWS credentials in the environment or from the instance role` | The parent has no credentials | Attach the role ([permissions](#permissions)) |
-| `--kms needs --measurement` | `init --kms` signs KMS requests only for an enclave of a named image | Pass the image's `--measurement DIGEST` |
+| `--kms needs --measurement` | `init --kms` has KMS requests signed only for an enclave of a named image | Pass the image's `--measurement DIGEST` |
 | `the request is for an enclave of the measurement …, which no --measurement names` | The enclave that asks for a KMS request to be signed is of another image than `--measurement` names: nothing was signed for it, and its boot failed | Check the digest and the image that the enclave was started from, and start a new enclave |
-| `the enclave's requests named … as the KMS key that it created`, or `the creation of a KMS key … was signed` | A KMS key's creation was signed, and no sealed key was written: KMS refused a request, the boot stopped, or the command line and the EIF are of different revisions | Schedule the key's deletion with the command that the message gives ([teardown](#teardown-and-key-retirement)); fix the cause, and start a new enclave |
-| `the enclave booted, and nothing was kept of its answer` | The enclave booted, and `init` could not write the sealed key, or did not find the enclave's answer to be what its boot showed | Terminate the enclave, which runs with a key that no file holds; schedule the deletion that the message names, if any; start a new enclave |
+| `the enclave's requests named … as the KMS key that it created`, or `the creation of a KMS key … was signed` | A KMS key's creation was signed, and no sealed key was written: KMS refused a request, the boot stopped, or the command line and the EIF are of different revisions | If the KMS key is [not in use](#teardown-and-key-retirement), schedule its deletion with the command that the message gives; fix the cause, and start a new enclave |
+| `the enclave booted, and nothing was kept of its answer` | The enclave booted, and `init` kept nothing of its answer: it could not write the new sealed key, or the answer was not what the boot showed (for a restoration, no data key was unwrapped, or the document is not the file's or not a sealed key's) | Terminate the enclave: a key that it generated is in no file, and a restoration is not confirmed. If the message names a KMS key that is [not in use](#teardown-and-key-retirement), schedule its deletion with the command that the message gives. Start a new enclave |
+| `… names a different file` or `could not confirm publication at …` | The requested name points to another file or could not be verified. The message names the temporary file holding this boot's sealed key | Keep the KMS key. Give the temporary file an unused permanent name with a hard link and back it up. If a hard link is unavailable, back up the temporary file and use its path with `--sealed`. If directory sync failed, back it up immediately |
+| `the boot's record of its KMS key could not be written to the standard error` | `init` returns the signature of a request that creates or names a KMS key only once it has said so on its standard error, and the line could not be written: the request was refused, and the boot failed | Give the command a standard error that takes its lines, and start a new enclave. If the line that names the key failed, the key's creation was signed before: the error then also says so, as in the row of a KMS key that a boot left |
 
 ## Teardown and key retirement
 
@@ -523,12 +539,18 @@ description from KMS and refuses a key whose description does not name `SIGNER` 
 names the signing key that it creates a KMS key for. With `--created-since SECONDS`, it also
 refuses a key that KMS created before that Unix time. Pass it for a key that a boot left
 without a sealed key: the key and the signer are then what the enclave's requests named, and
-the key that the boot created is no older than the boot. The command that a failed `init`
-gives has it, and an `init` that was stopped printed its value when it signed the creation. If
-no message names the key, find it among the account's keys by its description, which names the
-signer's address, and by its creation time (`aws kms list-keys`, `aws kms describe-key`). This
-needs `kms:DescribeKey` and `kms:ScheduleKeyDeletion`. Under zkvm-tee's fixed key policy, deletion
-cannot be cancelled; scheduling it prevents the restoration of the key sealed under it. It does
-not revoke signing keys already active in enclaves or invalidate their receipts by itself. Use
-the registry's revocation, measurement policy, or pause controls for receipt acceptance, as
-described in the [contract guide](../contracts/README.md).
+the key that the boot created is no older than the boot. A key that another boot sealed under
+meanwhile is as young, and is in use: a sealed key names it, which that boot writes only when
+it ends. So before you delete a key that a boot left, wait until no other boot of yours that
+seals a new key is running (an `init --kms` or a `nitro serve --kms` whose sealed file did not
+exist yet), and then see that no sealed key that you keep names the key. The command
+that a failed `init` gives has the option, and an `init` that was stopped printed its value
+when the creation was signed. If no message names the key, look among the account's keys for
+those of its description, which names the signer's address, that were created since then
+(`aws kms list-keys`, `aws kms describe-key`), and delete only one that is not in use by the
+same two checks.
+This needs `kms:DescribeKey` and `kms:ScheduleKeyDeletion`. Under zkvm-tee's fixed key policy,
+deletion cannot be cancelled; scheduling it prevents the restoration of the key sealed under it.
+It does not revoke signing keys already active in enclaves or invalidate their receipts by
+itself. Use the registry's revocation, measurement policy, or pause controls for receipt
+acceptance, as described in the [contract guide](../contracts/README.md).

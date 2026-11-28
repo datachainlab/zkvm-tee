@@ -141,8 +141,7 @@ pub type Signature = Result<Vec<(String, String)>, String>;
 /// Something that signs an enclave's KMS requests.
 pub type Signing = Box<dyn FnMut(&KmsRequest) -> Signature>;
 
-/// Whose enclave a request is for. The credentials sign for that enclave, whoever sent the
-/// request: it alone uses the key that is created, or reads the data key that KMS answers with.
+/// The image bound by a key policy, or the attestation of a data key's recipient.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Subject {
     /// The creation of a KMS key: the PCR0–2 that the key's sealing policy names, those of the
@@ -153,16 +152,8 @@ pub enum Subject {
     Recipient(String),
 }
 
-/// Sign `request` if it is one an enclave makes in `location`, for an enclave that `allow`
-/// allows: `CreateKey`, for a sealing key with an enclave's key policy for that account, or
-/// `GenerateDataKey` or `Decrypt`, of a data key for sealing, on a key of that account and
-/// region and for a recipient. Any other request is refused, whatever the credentials allow.
-///
-/// `allow` says whose enclaves the credentials serve, from the [`Subject`] of the request: it
-/// is to verify a recipient's document and to allow the images that the holder of the
-/// credentials named. Allowing every document would open, for an enclave of the sender's
-/// making, the data keys of every KMS key that the credentials may use. The headers come with
-/// what `allow` returned.
+/// Sign a sealing request for `location`. The caller's `allow` must verify any recipient
+/// document and enforce the credential holder's image allowlist before the headers are issued.
 /// # Errors
 /// The request is not one of those, `allow` refuses it, or the clock is before 1970.
 pub fn sign<T>(
@@ -171,13 +162,8 @@ pub fn sign<T>(
     request: &KmsRequest,
     allow: impl FnOnce(&Subject) -> Result<T, String>,
 ) -> Result<(Vec<(String, String)>, T), String> {
-    let operation = Operation::from_name(&request.operation)
-        .ok_or_else(|| format!("{:?} is not an operation of an enclave", request.operation))?;
-    if request.region != location.region() {
-        return Err(format!("{:?} is not the signer's region", request.region));
-    }
-    let body = parse_unique(&request.body).map_err(|error| error.to_string())?;
-    let allowed = allow(&subject(operation, &body, location)?)?;
+    let (operation, subject) = read(location, request)?;
+    let allowed = allow(&subject)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
@@ -190,6 +176,23 @@ pub fn sign<T>(
         now,
     );
     Ok((headers, allowed))
+}
+
+/// Check a request before forwarding it to a remote signer, using the same rules as [`sign`].
+/// # Errors
+/// The request is not one an enclave makes in `location`.
+pub fn subject_of(location: &Location, request: &KmsRequest) -> Result<Subject, String> {
+    read(location, request).map(|(_, subject)| subject)
+}
+
+fn read(location: &Location, request: &KmsRequest) -> Result<(Operation, Subject), String> {
+    let operation = Operation::from_name(&request.operation)
+        .ok_or_else(|| format!("{:?} is not an operation of an enclave", request.operation))?;
+    if request.region != location.region() {
+        return Err(format!("{:?} is not the signer's region", request.region));
+    }
+    let body = parse_unique(&request.body).map_err(|error| error.to_string())?;
+    Ok((operation, subject(operation, &body, location)?))
 }
 
 /// What an enclave fixes in the `CreateKey` of its sealing key, besides the key policy and the
@@ -208,10 +211,7 @@ fn new_key_fields() -> [(&'static str, Value); 6] {
     ]
 }
 
-/// Whose enclave `body` is for, if it is, field for field, the request that an enclave makes
-/// for `operation` in `location`. A key with another policy, a body with another key in a
-/// second field, a data key of another use, or one without a recipient, could do on other
-/// keys, or in the clear, what the credentials allow.
+/// Match the entire body before signing. Extra fields could change the key, policy or recipient.
 fn subject(operation: Operation, body: &Value, location: &Location) -> Result<Subject, String> {
     let fields = body.as_object().ok_or("the body is not an object")?;
     let names: &[&str] = match operation {

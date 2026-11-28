@@ -109,8 +109,8 @@ impl NitroCommand {
 #[derive(Debug, Args)]
 pub struct Check {
     /// Admit the key: the document must also name this measurement digest. Its age is the
-    /// registry's to judge. `init --kms` needs it, and signs the enclave's KMS requests only
-    /// for an enclave of this image.
+    /// registry's to judge. `init --kms` needs it, and has the enclave's KMS requests signed
+    /// only for an enclave of this image.
     #[arg(long, value_parser = measurement_digest)]
     pub measurement: Option<MeasurementDigest>,
     /// The enclave is simulated: verify its document under the simulation root instead of the
@@ -228,6 +228,16 @@ impl Init {
             None => None,
         };
         self.sealing.check_document(&self.document)?;
+        // With `--json` the files' names are part of the output: found unfit before the
+        // enclave boots, not after.
+        let named = [Some(&self.document), self.sealing.sealed.as_ref()];
+        for file in named.into_iter().flatten() {
+            ensure!(
+                !self.check.json || file.to_str().is_some(),
+                "{} is not UTF-8, which --json prints",
+                file.display()
+            );
+        }
         let began = Began::now()?;
         let mut client = Client::open(&self.address)?;
         let mut out = Output::new(self.check.json);
@@ -240,7 +250,8 @@ impl Init {
             }
             None => client.init()?,
         };
-        crate::files::write_replacing(file, &document.document)?;
+        crate::files::write_replacing(file, &document.document)?
+            .warn("the generation document", file);
         let bytes = document.document.len();
         out.put("document", Written { file, bytes }, || {
             format!("document    {bytes} bytes, written to {}", file.display())

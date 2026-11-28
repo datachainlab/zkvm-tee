@@ -1,18 +1,7 @@
-//! `zkvm-tee nitro sealing` and `nitro init --kms`: enclave keys sealed with a data key of a KMS
-//! key that the enclave creates, which only enclaves of the same image can use, and only for
-//! the key's account.
-//!
-//! The enclave reaches KMS through a vsock port of its parent, which `init` relays to the
-//! region's KMS endpoint while it boots the enclave (or a `vsock-proxy`, with
-//! `--external-proxy`). Its requests are signed with the AWS credentials of this process's
-//! environment, or else of the instance's IAM role (`IMDSv2`), or by a `sealing signer`. Either
-//! signs only what is for an enclave of the images that `--measurement` names, in the account of
-//! the credentials and the region: the credentials may reach other KMS keys, and the enclave at
-//! an address is not known before it has booted. The credentials need IAM permission for
-//! kms:CreateKey and kms:TagResource, and for kms:GenerateDataKey and kms:Decrypt on the keys
-//! tagged zkvm-tee=sealing. The enclave gives its KMS key a policy that cannot change.
+//! KMS sealing and restoration for Nitro enclaves. The host relays KMS traffic and has
+//! requests signed for the configured image, either locally or through a `sealing signer`.
 use crate::{
-    files::{same_file, taken, write_new},
+    files::{Published, Unconfirmed, same_file, taken, write_new},
     nitro::{Client, address, eif_pcrs, measurement_digest},
     now_ms,
     output::{Output, Written},
@@ -23,15 +12,17 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clap::{Args, Subcommand};
 use std::{
     ffi::OsString,
-    fs,
+    fs, io,
     net::TcpListener,
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 use zkvm_tee_attest::{NO_EXPIRY, Policy, Verifiers};
 use zkvm_tee_host::{
     kms::{
-        Signing, Subject, instance_account, instance_credentials, remote_signer, serve_signer, sign,
+        Signature, Signing, Subject, instance_account, instance_credentials, remote_signer,
+        serve_signer, sign, subject_of,
     },
     relay,
 };
@@ -52,40 +43,48 @@ pub const SIGNED_CREATION: &str = "signed the creation of a KMS key for the sign
 pub const NAMED_KEY: &str = "the enclave names the KMS key that it created for ";
 /// How far an enclave's clock may be from this machine's (seconds).
 const CLOCK_MARGIN_S: u64 = 60;
-/// How long after its beginning a boot still has a request signed (seconds). An enclave asks
-/// KMS for its new key's data key for some ten seconds at most; whoever kept a boot open for
-/// longer could name what another boot made meanwhile.
-const BOOT_LIMIT_S: u64 = 120;
+/// How long after its beginning a boot still has a request signed. An enclave asks KMS for its
+/// new key's data key for some ten seconds at most; whoever kept a boot open for longer could
+/// name what another boot made meanwhile.
+const BOOT_LIMIT: Duration = Duration::from_secs(120);
 /// What goes with the error of an enclave that booted while nothing was kept of its answer.
 const UNKEPT: &str = "the enclave booted, and nothing was kept of its answer: terminate the \
                       enclave";
 
-/// When a command turned to the enclave that it boots, by this machine's clock (Unix seconds).
-/// A caller takes it before the enclave says anything, so that the enclave's pace moves none
-/// of the boot's bounds: how long its requests are signed, and how old a KMS key or a
-/// generation document of the boot can be.
+/// When a command turned to the enclave that it boots. A caller takes it before the enclave
+/// says anything, so that the enclave's pace moves none of the boot's bounds: how long its
+/// requests are signed, and how old a KMS key or a generation document of the boot can be.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Began(u64);
+pub(crate) struct Began {
+    /// By this machine's clock (Unix seconds), to compare with what KMS and the enclave date.
+    unix_s: u64,
+    /// On a clock that only goes forward, to tell how long the boot has been open: this
+    /// machine's clock may be set back meanwhile.
+    at: Instant,
+}
 
 impl Began {
     pub(crate) fn now() -> Result<Self> {
-        Ok(Self(now_ms()? / 1000))
+        Ok(Self {
+            unix_s: now_ms()? / 1000,
+            at: Instant::now(),
+        })
     }
+}
 
-    /// Whether the boot can still start at `now_s`: its requests are signed for
-    /// [`BOOT_LIMIT_S`] from its beginning, and what came before the enclave is told to boot
-    /// may take half of them. An enclave that was told nothing can be booted by another
-    /// command, and one whose requests are refused cannot.
-    fn starts(self, now_s: u64) -> Result<()> {
-        let passed_s = now_s.saturating_sub(self.0);
-        ensure!(
-            passed_s <= BOOT_LIMIT_S / 2,
-            "the enclave was not told to boot: {passed_s} seconds passed before its boot could \
-             start, of the {BOOT_LIMIT_S} in which a boot's KMS requests are signed. Run the \
-             command again"
-        );
-        Ok(())
-    }
+/// Whether a boot that has been `open` so long can still start: its requests are signed for
+/// [`BOOT_LIMIT`] from its beginning, and what came before the enclave is told to boot may take
+/// half of that. An enclave that was told nothing can be booted by another command, and one
+/// whose requests are refused cannot.
+fn startable(open: Duration) -> Result<()> {
+    ensure!(
+        open <= BOOT_LIMIT / 2,
+        "the enclave was not told to boot: {} seconds passed before its boot could start, of \
+         the {} in which a boot's KMS requests are signed. Run the command again",
+        open.as_secs(),
+        BOOT_LIMIT.as_secs()
+    );
+    Ok(())
 }
 
 #[derive(Debug, Args)]
@@ -113,7 +112,8 @@ pub struct KmsOpts {
     #[arg(long, requires = "kms")]
     pub external_proxy: bool,
     /// Have the `sealing signer` at ADDRESS sign the enclave's KMS requests, instead of this
-    /// process with its AWS credentials.
+    /// process with its AWS credentials. The signer signs for the images that it was started
+    /// for, and is passed only the requests of an enclave of `--measurement`.
     #[arg(long, value_name = "ADDRESS", requires = "kms")]
     pub signer: Option<String>,
 }
@@ -132,14 +132,13 @@ impl KmsOpts {
         Ok(())
     }
 
-    /// Who signs the enclave's KMS requests, and the account and region that they are signed
-    /// for: the `sealing signer` at `--signer`, or this process with its credentials, for an
-    /// enclave of `measurement`. The account is that of the credentials, whatever a sealed
-    /// key's file says: a new KMS key is created there, and no other account's key is used.
+    /// Bind local or remote signing to this image and the credentials' account and region.
     fn signing(&self, region: &str, measurement: MeasurementDigest) -> Result<(Location, Signing)> {
         let (location, sign): (Location, Signing) = if let Some(address) = &self.signer {
             let (location, sign) = remote_signer(address.clone())?;
-            (location, Box::new(sign))
+            // The signer signs for the images that it was started for, which may be more.
+            let images = Images::new(verifiers(false), vec![measurement]);
+            (location.clone(), Box::new(passing(images, location, sign)))
         } else {
             let signer = LocalSigner::new(region, vec![measurement])?;
             let location = signer.location.clone();
@@ -154,10 +153,7 @@ impl KmsOpts {
         Ok((location, sign))
     }
 
-    /// `init --kms REGION`: boot the enclave at `address` with its key sealed or restored, in
-    /// a boot that `began` when the caller turned to the enclave. The enclave's KMS requests
-    /// are signed only for an enclave of `measurement`. The caller has checked the file that
-    /// it writes the generation document to ([`Self::check_document`]).
+    /// Boot an enclave, signing its KMS requests for `measurement`.
     pub(crate) fn init(
         &self,
         address: &str,
@@ -185,7 +181,7 @@ impl KmsOpts {
                 file.display()
             );
         }
-        let mut boot = Boot::new(sealed.as_ref(), began.0);
+        let mut boot = Boot::new(sealed.as_ref(), began.unix_s);
         // A restored key comes back with the generation document of its file.
         let restored = sealed.as_ref().map(|sealed| sealed.document.clone());
         let endpoint = format!("{}:443", location.endpoint());
@@ -195,80 +191,164 @@ impl KmsOpts {
             proxy_port: self.proxy_port,
             sealed,
         };
-        let mut signing = |request: &KmsRequest| {
-            let now_s = now_ms().map_err(|error| error.to_string())? / 1000;
-            boot.expects(request, now_s)?;
-            let signature = sign(request);
-            if signature.is_ok() {
-                boot.signed(request);
-            }
-            signature
-        };
-        began.starts(now_ms()? / 1000)?;
+        let mut signing = |request: &KmsRequest| boot.sign(request, began.at.elapsed(), &mut sign);
+        startable(began.at.elapsed())?;
         let start = || client.init_sealed(Some(sealing), &mut signing);
         let booted = match self.relay(address)? {
             Some(port) => relay::while_relaying(&port, &endpoint, start),
             None => start(),
         };
         // What a boot that ends here may have left in KMS goes with its error.
-        let left = |error: anyhow::Error, boot: &Boot| match boot.left() {
-            Some(left) => error.context(left),
-            None => error,
-        };
-        let booted = booted.map_err(|error| left(error.into(), &boot))?;
-        keep(file, &boot, &booted, restored.as_ref(), measurement, out)
-            .map_err(|error| left(error.context(UNKEPT), &boot))?;
+        let booted = booted.map_err(|error| boot.failed(error.into()))?;
+        let restored = restored.as_ref();
+        let kept = now_ms()
+            .and_then(|now| {
+                let root = verifiers(false);
+                keep(file, &boot, &booted, restored, measurement, &root, now)
+            })
+            .map_err(|error| unkept(error, &boot))?;
+        // The key is kept: nothing that fails from here on is a reason to delete its KMS key.
+        kept.report(file, out)?;
         Ok(booted.document)
     }
 }
 
+/// A retained copy still needs its KMS key.
+fn unkept(error: anyhow::Error, boot: &Boot) -> anyhow::Error {
+    if !error.is::<Unconfirmed>() {
+        return boot.failed(error.context(UNKEPT));
+    }
+    if let Some(key) = &boot.key {
+        error.context(format!(
+            "keep KMS key {key} in use. The retained sealed key contains the generation document"
+        ))
+    } else {
+        error
+    }
+}
+
+/// Write `line` to the standard error, under its lock: a line of the record of a boot's KMS
+/// key is not written into a line that another thread writes there.
+fn note(line: &str) -> io::Result<()> {
+    line_to(&io::stderr().lock(), line)
+}
+
+/// Write `line` to the descriptor `to`, as to a file and in one write, unless the system cuts
+/// it short: the line stays whole in a file that another stream is appended to as well. The
+/// standard error is written to so, and not through the standard library's `stderr`, which
+/// reports a write that its descriptor refuses, as one that is open for reading alone does,
+/// as done: the record of a boot's KMS key is not to be taken for written when it is not.
+fn line_to(to: &impl std::os::fd::AsFd, line: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    let mut file = fs::File::from(to.as_fd().try_clone_to_owned()?);
+    file.write_all(format!("{line}\n").as_bytes())
+}
+
+/// What `--json` says of a new sealed key.
+#[derive(serde::Serialize)]
+struct NewKey<'a> {
+    new: Written<'a>,
+    kms_key: &'a str,
+}
+
+/// What `--json` says of a restored key.
+#[derive(serde::Serialize)]
+struct RestoredKey<'a> {
+    restored: &'a Path,
+}
+
+/// What `init` kept of a booted enclave's answer.
+#[derive(Debug)]
+enum Kept {
+    /// A new sealed key of so many bytes, in the file, under the KMS key that the enclave
+    /// named.
+    New {
+        key: KeyArn,
+        bytes: usize,
+        published: Published,
+    },
+    /// Nothing new: the enclave answered as one that restored the file's key.
+    Restored,
+}
+
+impl Kept {
+    /// Say what was kept of the answer, in `file`.
+    fn report(self, file: &Path, out: &mut Output) -> Result<()> {
+        match self {
+            Self::New {
+                key,
+                bytes,
+                published,
+            } => {
+                published.warn("the sealed key, whose KMS key is in use,", file);
+                let new = NewKey {
+                    new: Written { file, bytes },
+                    kms_key: key.as_str(),
+                };
+                out.put("sealed", new, || {
+                    format!(
+                        "sealed      a new key, written to {}, under the KMS key {key}, as the \
+                         enclave named it",
+                        file.display()
+                    )
+                })
+            }
+            Self::Restored => out.put("sealed", RestoredKey { restored: file }, || {
+                format!(
+                    "sealed      restored from {}, as the enclave answered",
+                    file.display()
+                )
+            }),
+        }
+    }
+}
+
 /// Keep what a booted enclave answered: write a new sealed key to `file`, if the boot bears it
-/// out, or see that a key was restored with `restored`, the generation document of its file.
+/// out, or see that the answer is that of a boot that restored the key of `file`, whose
+/// generation document is `restored`. [`Unconfirmed`] carries the path to the retained key.
 fn keep(
     file: &Path,
     boot: &Boot,
     booted: &Booted,
     restored: Option<&Evidence>,
     measurement: MeasurementDigest,
-    out: &mut Output,
-) -> Result<()> {
+    verifiers: &Verifiers,
+    now_ms: u64,
+) -> Result<Kept> {
     match (&booted.sealed, restored) {
         (Some(sealed), None) => {
-            let key = boot.sealed(
-                sealed,
-                &booted.document,
-                measurement,
-                &verifiers(false),
-                now_ms()?,
-            )?;
+            let key = boot.sealed(sealed, &booted.document, measurement, verifiers, now_ms)?;
             let bytes = postcard::to_allocvec(sealed)?;
-            write_new(file, &bytes)?;
-            let written = Written {
-                file,
+            let published = write_new(file, &bytes)?;
+            // Publication succeeded even if stderr has closed.
+            let _ = (boot.note)(&format!(
+                "wrote the sealed key to {}: its KMS key, {key}, is in use",
+                file.display()
+            ));
+            Ok(Kept::New {
+                key,
                 bytes: bytes.len(),
-            };
-            out.put(
-                "sealed",
-                serde_json::json!({"new": written, "kms_key": key.as_str()}),
-                || {
-                    format!(
-                        "sealed      a new key, written to {}, under the KMS key {key}, as the \
-                         enclave named it",
-                        file.display()
-                    )
-                },
-            )
-        }
-        (None, Some(document)) => {
-            ensure!(
-                booted.document == *document,
-                "the enclave restored a key with another generation document than its file's"
-            );
-            out.put("sealed", serde_json::json!({"restored": file}), || {
-                format!("sealed      restored from {}", file.display())
+                published,
             })
         }
+        (None, Some(held)) => {
+            boot.restored(held, &booted.document, measurement, verifiers, now_ms)?;
+            Ok(Kept::Restored)
+        }
         _ => bail!("the enclave did not seal or restore a key as asked"),
+    }
+}
+
+/// `sign`, for the requests of an enclave of `images` alone, in `location`: any other request
+/// is refused here, and is not passed to `sign`.
+fn passing(
+    images: Images,
+    location: Location,
+    mut sign: impl FnMut(&KmsRequest) -> Signature,
+) -> impl FnMut(&KmsRequest) -> Signature {
+    move |request| {
+        images.allow(&subject_of(&location, request)?)?;
+        sign(request)
     }
 }
 
@@ -287,6 +367,10 @@ struct Boot {
     signer: Option<Address>,
     /// The KMS key that the first request for a data key after it names.
     key: Option<KeyArn>,
+    /// Whether the unwrapping of the data key to restore was signed.
+    unwrapped: bool,
+    /// Where the boot's record of its KMS key goes, a line at a time: the standard error.
+    note: fn(&str) -> io::Result<()>,
 }
 
 impl Boot {
@@ -296,16 +380,33 @@ impl Boot {
             began_s,
             signer: None,
             key: None,
+            unwrapped: false,
+            note,
         }
     }
 
-    /// Whether `request`, at `now_s`, is one that this boot makes: a boot that restores a key
-    /// only has that key's data key unwrapped, and one that seals a new key creates one KMS
-    /// key and then takes data keys of one key, the first that a signed request named.
+    /// Have `sign` sign `request`, if it is one that this boot makes, `open` so long. The
+    /// signature is returned only once what the request says of a new KMS key is on the boot's
+    /// record: whoever is handed it has KMS create the key, or name it.
+    fn sign(
+        &mut self,
+        request: &KmsRequest,
+        open: Duration,
+        sign: impl FnOnce(&KmsRequest) -> Signature,
+    ) -> Signature {
+        self.expects(request, open)?;
+        let signature = sign(request)?;
+        self.signed(request)?;
+        Ok(signature)
+    }
+
+    /// Whether `request` is one that this boot makes, `open` so long: a boot that restores a
+    /// key only has that key's data key unwrapped, and one that seals a new key creates one
+    /// KMS key and then takes data keys of one key, the first that a signed request named.
     /// Nothing else is signed for the boot, whatever its enclave asks, and nothing once the
     /// boot has been open for longer than a boot takes.
-    fn expects(&self, request: &KmsRequest, now_s: u64) -> Result<(), String> {
-        if now_s > self.began_s + BOOT_LIMIT_S {
+    fn expects(&self, request: &KmsRequest, open: Duration) -> Result<(), String> {
+        if open > BOOT_LIMIT {
             return Err(
                 "the boot has been open for too long: nothing more is signed for it".into(),
             );
@@ -340,24 +441,37 @@ impl Boot {
         }
     }
 
-    /// Note `request`, which was signed, and say what it says of a new KMS key, and since when
-    /// KMS can have created that key: a command that is stopped says nothing more.
-    fn signed(&mut self, request: &KmsRequest) {
+    /// Note `request`, which was signed, and put on record what it says of a new KMS key, and
+    /// since when KMS can have created that key: a command that is stopped says nothing more.
+    /// An error means that the record could not be written, and the signature is not to be
+    /// returned: no key is created, or named, that the record does not show.
+    fn signed(&mut self, request: &KmsRequest) -> Result<(), String> {
         if self.restoring.is_some() {
-            return;
+            self.unwrapped |= request.operation == Operation::Decrypt.name();
+            return Ok(());
         }
         let Ok(body) = serde_json::from_slice::<serde_json::Value>(&request.body) else {
-            return;
+            return Ok(());
+        };
+        let note = self.note;
+        let record = |line: String| {
+            note(&line).map_err(|error| {
+                format!(
+                    "the boot's record of its KMS key could not be written to the standard \
+                     error ({error}): the signature is not returned"
+                )
+            })
         };
         if request.operation == Operation::CreateKey.name() {
             if let Some(signer) = body["Description"].as_str().and_then(described_signer) {
-                eprintln!("{SIGNED_CREATION}0x{}", hex::encode(signer));
-                eprintln!(
+                record(format!("{SIGNED_CREATION}0x{}", hex::encode(signer)))?;
+                record(format!(
                     "the boot began at {0} (Unix seconds): if it writes no sealed key, delete \
-                     a KMS key that it leaves only with `sealing delete-kms-key \
-                     --created-since {0}`",
+                     a KMS key that it leaves only once no other boot of yours that seals a \
+                     new key is running and no sealed key of yours names the key, and only \
+                     with `sealing delete-kms-key --created-since {0}`",
                     self.began_s
-                );
+                ))?;
                 (self.signer, self.key) = (Some(signer), None);
             }
         } else if let (Some(signer), None) = (self.signer, &self.key)
@@ -366,20 +480,14 @@ impl Boot {
                 .as_str()
                 .and_then(|arn| KeyArn::parse(arn).ok())
         {
-            eprintln!("{NAMED_KEY}0x{}: {key}", hex::encode(signer));
+            record(format!("{NAMED_KEY}0x{}: {key}", hex::encode(signer)))?;
             self.key = Some(key);
         }
+        Ok(())
     }
 
-    /// The KMS key of `sealed`, a new sealed key that the enclave answered with beside the
-    /// generation `document`, if both are what this boot made, as far as the host can tell:
-    /// the sealed key holds that document, its KMS key is the one that the signed requests
-    /// named, and the document, which `verifiers` verify at `now_ms`, is a sealed key's of an
-    /// enclave of `measurement`, for the signing key that the KMS key was created for, and
-    /// issued while the boot was open, up to the clocks. An answer made of the public document
-    /// and the KMS key of a signing key in use shows this only if that key was sealed during
-    /// this boot. That the KMS key is the signing key's own remains the word of the requests:
-    /// `sealing delete-kms-key` checks it against what KMS holds.
+    /// Bind the returned file and its document to this boot's signed requests and time window.
+    /// Only KMS can confirm the association between its key and the signing address at cleanup.
     fn sealed(
         &self,
         sealed: &SealedKey,
@@ -406,7 +514,7 @@ impl Boot {
         };
         // The enclave's clock may be a little ahead of this machine's, or behind it.
         let admitted = policy
-            .admit(verifiers, document, now_ms + CLOCK_MARGIN_S * 1000)
+            .admit(verifiers, document, ahead(now_ms))
             .context("the sealed key's generation document")?;
         ensure!(
             admitted.sealed && Some(admitted.address) == self.signer,
@@ -416,7 +524,7 @@ impl Boot {
         let issued_s = admitted.issued_at_ms / 1000;
         ensure!(
             issued_s + CLOCK_MARGIN_S >= self.began_s
-                && issued_s <= self.began_s + BOOT_LIMIT_S + CLOCK_MARGIN_S,
+                && issued_s <= self.began_s + BOOT_LIMIT.as_secs() + CLOCK_MARGIN_S,
             "the sealed key's generation document was issued at {issued_s} (Unix seconds), not \
              during this boot, which began at {} by this machine's clock",
             self.began_s
@@ -424,29 +532,85 @@ impl Boot {
         Ok(key)
     }
 
+    /// Require a signed unwrap and the original generation document.
+    fn restored(
+        &self,
+        held: &Evidence,
+        answered: &Evidence,
+        measurement: MeasurementDigest,
+        verifiers: &Verifiers,
+        now_ms: u64,
+    ) -> Result<()> {
+        ensure!(
+            self.unwrapped,
+            "the enclave answered as one that restored a key, and had no data key unwrapped"
+        );
+        ensure!(
+            answered == held,
+            "the enclave restored a key with another generation document than its file's"
+        );
+        let policy = Policy {
+            measurements: [measurement].into(),
+            max_age_ms: NO_EXPIRY,
+            sealed_keys: true,
+        };
+        let admitted = policy
+            .admit(verifiers, held, ahead(now_ms))
+            .context("the generation document of the sealed key")?;
+        ensure!(
+            admitted.sealed,
+            "the generation document of the file is not a sealed key's"
+        );
+        Ok(())
+    }
+
+    /// `error`, with what the boot that ends with it may have left in KMS.
+    fn failed(&self, error: anyhow::Error) -> anyhow::Error {
+        match self.left() {
+            Some(left) => error.context(left),
+            None => error,
+        }
+    }
+
     /// What a boot that wrote no sealed key may have left in KMS, and what to do about it.
     /// The key and the signing key are those that the requests named, so the command deletes
     /// only a key that KMS created since the boot began: a key in use for longer is older,
-    /// and no request is signed for a boot that is kept open.
+    /// and no request is signed for a boot that is kept open. A key that another boot sealed
+    /// under meanwhile is as young, and a sealed key of the operator's names it, once that
+    /// boot has ended: the message says to wait for the other boots and then to look, since
+    /// nothing here tells such a key from this boot's.
     fn left(&self) -> Option<String> {
         let signer = format!("0x{}", hex::encode(self.signer?));
         let since = self.began_s;
         Some(match &self.key {
             Some(key) => format!(
                 "the enclave's requests named {key} as the KMS key that it created for the \
-                 signing key {signer}, and no sealed key was written for it: if this boot \
-                 created the key, schedule its deletion (zkvm-tee nitro sealing delete-kms-key \
-                 {key} --signer {signer} --created-since {since})"
+                 signing key {signer}, and this boot wrote no sealed key for it. A KMS key \
+                 that a sealed key of yours names is in use, whatever a boot's requests say, \
+                 and a boot writes its sealed key only at its end: once no other boot of \
+                 yours that seals a new key is running, and if no sealed key names this one \
+                 (zkvm-tee nitro identity --sealed FILE), schedule its deletion (zkvm-tee \
+                 nitro sealing delete-kms-key {key} --signer {signer} --created-since {since})"
             ),
             None => format!(
                 "the creation of a KMS key for the signing key {signer} was signed, and no \
-                 request named the key: if KMS created it, it is described {:?} and was \
-                 created just now; find it and schedule its deletion (zkvm-tee nitro sealing \
-                 delete-kms-key ARN --signer {signer} --created-since {since})",
+                 request named the key. If KMS created it, it is described {:?} and was \
+                 created since {since} (Unix seconds), and nothing else tells it from another \
+                 key of that description. A KMS key that a sealed key of yours names is in \
+                 use (zkvm-tee nitro identity --sealed FILE), and a boot writes its sealed \
+                 key only at its end: once no other boot of yours that seals a new key is \
+                 running, schedule the deletion only of one that no sealed key names \
+                 (zkvm-tee nitro sealing delete-kms-key ARN --signer {signer} --created-since \
+                 {since})",
                 key_description(&self.signer?)
             ),
         })
     }
+}
+
+/// `now_ms` with what an enclave's clock may be ahead of this machine's.
+const fn ahead(now_ms: u64) -> u64 {
+    now_ms.saturating_add(CLOCK_MARGIN_S * 1000)
 }
 
 /// What signs an enclave's KMS requests in this process: its AWS credentials, for their account
@@ -746,48 +910,23 @@ fn unix_seconds(time: &serde_json::Value) -> Option<i64> {
         serde_json::Value::Number(number) => number.to_string(),
         _ => return None,
     };
-    let Some((date, clock)) = text.split_once('T') else {
-        return text.split('.').next()?.parse().ok();
-    };
-    let [year, month, day] = numbers(date, '-')?;
-    // The offset from UTC: `Z`, or hours and minutes ahead of it or behind.
-    let (clock, offset) = if let Some(clock) = clock.strip_suffix('Z') {
-        (clock, 0)
-    } else {
-        let (clock, zone) = clock.split_at(clock.rfind(['+', '-'])?);
-        let [ahead, more] = numbers(&zone[1..], ':')?;
-        if !(0..24).contains(&ahead) || !(0..60).contains(&more) {
+    if text.contains('T') {
+        let date = chrono::DateTime::parse_from_rfc3339(&text).ok()?;
+        return (chrono::Datelike::year(&date) >= 1970)
+            .then(|| date.timestamp_millis().div_euclid(1000));
+    }
+    let seconds = if let Some((seconds, fraction)) = text.split_once('.') {
+        if fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        let offset = ahead * 3600 + more * 60;
-        let behind = zone.starts_with('-');
-        (clock, if behind { -offset } else { offset })
+        seconds
+    } else {
+        &text
     };
-    let [hour, minute, second] = numbers(clock.split('.').next()?, ':')?;
-    let dated =
-        (1970..10_000).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day);
-    let timed = (0..24).contains(&hour) && (0..60).contains(&minute) && (0..=60).contains(&second);
-    if !dated || !timed {
+    if !seconds.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    // Days from the civil date (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
-    let year = if month <= 2 { year - 1 } else { year };
-    let shifted = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted + 2) / 5 + day - 1;
-    let year_of_era = year.rem_euclid(400);
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let since_1970 = year.div_euclid(400) * 146_097 + day_of_era - 719_468;
-    Some(since_1970 * 86_400 + hour * 3600 + minute * 60 + second - offset)
-}
-
-/// The `N` numbers that `separator` separates in `text`.
-fn numbers<const N: usize>(text: &str, separator: char) -> Option<[i64; N]> {
-    let mut parsed = [0; N];
-    let mut parts = text.split(separator);
-    for slot in &mut parsed {
-        *slot = parts.next()?.parse().ok()?;
-    }
-    parts.next().is_none().then_some(parsed)
+    seconds.parse().ok()
 }
 
 /// The AWS credentials that sign an enclave's KMS requests here, and their account: those of
@@ -1036,16 +1175,16 @@ mod tests {
         let expected = |boot: &Boot| -> Vec<bool> {
             requests
                 .iter()
-                .map(|request| boot.expects(request, 0).is_ok())
+                .map(|request| boot.expects(request, Duration::ZERO).is_ok())
                 .collect()
         };
         // A boot that seals a new key creates one KMS key, then takes data keys of the key
         // that a signed request named first, and has nothing unwrapped.
         let mut sealing = Boot::new(None, 0);
         assert_eq!(expected(&sealing), [true, false, false, false]);
-        sealing.signed(&create);
+        sealing.signed(&create).unwrap();
         assert_eq!(expected(&sealing), [false, true, true, false]);
-        sealing.signed(&requests[1]);
+        sealing.signed(&requests[1]).unwrap();
         assert_eq!(expected(&sealing), [false, true, false, false]);
         // A boot that restores a key only has that key's data key unwrapped: not the data key
         // of another KMS key, nor another data key of that key.
@@ -1054,7 +1193,7 @@ mod tests {
         assert_eq!(expected(&restoring), [false, false, false, true]);
         assert!(
             restoring
-                .expects(&data_key("Decrypt", OTHER_KEY, b"document"), 0)
+                .expects(&data_key("Decrypt", OTHER_KEY, b"document"), Duration::ZERO)
                 .is_err()
         );
         let of_another = SealedKey {
@@ -1063,22 +1202,24 @@ mod tests {
         };
         assert!(
             Boot::new(Some(&of_another), 0)
-                .expects(&requests[3], 0)
+                .expects(&requests[3], Duration::ZERO)
                 .is_err()
         );
         // A boot whose preparations took the time of its requests does not start.
-        let began = Began(1000);
-        assert!(began.starts(999).is_ok());
-        assert!(began.starts(1000 + BOOT_LIMIT_S / 2).is_ok());
-        let late = began.starts(1001 + BOOT_LIMIT_S / 2).unwrap_err();
+        let second = Duration::from_secs(1);
+        assert!(startable(BOOT_LIMIT / 2).is_ok());
+        let late = startable(BOOT_LIMIT / 2 + second).unwrap_err();
         assert!(late.to_string().contains("was not told to boot"), "{late}");
-        // Nothing is signed for a boot that is kept open for longer than a boot takes.
-        let open = Boot::new(None, 1000);
-        assert!(open.expects(&create, 1000 + BOOT_LIMIT_S).is_ok());
-        assert!(open.expects(&create, 1001 + BOOT_LIMIT_S).is_err());
-        let open = Boot::new(Some(&sealed_key(KEY, &no_document())), 1000);
-        assert!(open.expects(&requests[3], 1000 + BOOT_LIMIT_S).is_ok());
-        assert!(open.expects(&requests[3], 1001 + BOOT_LIMIT_S).is_err());
+        // Nothing is signed for a boot that is kept open for longer than a boot takes, by the
+        // time that passed and whatever this machine's clock says: it may have been set back.
+        for began_s in [0, 1000, u64::MAX / 2] {
+            let open = Boot::new(None, began_s);
+            assert!(open.expects(&create, BOOT_LIMIT).is_ok());
+            assert!(open.expects(&create, BOOT_LIMIT + second).is_err());
+            let open = Boot::new(Some(&sealed_key(KEY, &no_document())), began_s);
+            assert!(open.expects(&requests[3], BOOT_LIMIT).is_ok());
+            assert!(open.expects(&requests[3], BOOT_LIMIT + second).is_err());
+        }
     }
 
     #[test]
@@ -1088,11 +1229,11 @@ mod tests {
         let mut boot = Boot::new(None, 1_800_000_000);
         assert_eq!(boot.left(), None);
         // A data key names no new key before a creation was signed.
-        boot.signed(&first);
+        boot.signed(&first).unwrap();
         assert_eq!((boot.signer, boot.key.clone()), (None, None));
         // After the creation, a key may exist that no request has named yet. The command that
         // deletes it takes only a key that KMS created since the boot began.
-        boot.signed(&create);
+        boot.signed(&create).unwrap();
         assert_eq!(boot.signer, Some(SIGNER));
         let left = boot.left().unwrap();
         let since =
@@ -1102,21 +1243,116 @@ mod tests {
             left.contains(&format!("delete-kms-key ARN {since}")),
             "{left}"
         );
+        // Either message says how to tell a key in use: a sealed key names it, once the boot
+        // that writes that sealed key has ended.
+        let in_use = |left: &str| {
+            left.contains("identity --sealed FILE")
+                && left.contains("once no other boot of yours that seals a new key is running")
+        };
+        assert!(in_use(&left), "{left}");
         // The first data key after it names the key, and a later one does not rename it.
-        boot.signed(&first);
-        boot.signed(&data_key("GenerateDataKey", OTHER_KEY, b"document"));
+        boot.signed(&first).unwrap();
+        let other = data_key("GenerateDataKey", OTHER_KEY, b"document");
+        boot.signed(&other).unwrap();
         assert_eq!(boot.key, Some(KeyArn::parse(KEY).unwrap()));
         let left = boot.left().unwrap();
         assert!(
             left.contains(&format!("delete-kms-key {KEY} {since}")),
             "{left}"
         );
-        // A boot that restores a key creates none.
+        assert!(in_use(&left), "{left}");
+        // A boot that restores a key creates none, and has had a data key unwrapped only once
+        // that was signed.
         let mut restoring = Boot::new(Some(&sealed_key(KEY, &no_document())), 1_800_000_000);
-        restoring.signed(&create);
-        restoring.signed(&first);
+        restoring.signed(&create).unwrap();
+        restoring.signed(&first).unwrap();
         assert_eq!((restoring.signer, restoring.key.clone()), (None, None));
         assert_eq!(restoring.left(), None);
+        assert!(!restoring.unwrapped);
+        let unwrap = data_key("Decrypt", KEY, b"document");
+        restoring.signed(&unwrap).unwrap();
+        assert!(restoring.unwrapped);
+    }
+
+    thread_local! {
+        /// What a boot of this test put on record.
+        static RECORD: std::cell::RefCell<Vec<String>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A record that takes no line, as a standard error that nobody reads any more.
+    fn unwritten(_: &str) -> io::Result<()> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    #[test]
+    fn a_signature_is_returned_only_once_its_request_is_on_record() {
+        let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
+        let first = data_key("GenerateDataKey", KEY, b"document");
+        let signatures = std::cell::Cell::new(0);
+        let sign = |_: &KmsRequest| -> Signature {
+            signatures.set(signatures.get() + 1);
+            Ok(vec![("authorization".to_owned(), "signed".to_owned())])
+        };
+        // A record that keeps its lines for the test.
+        let recorded = |line: &str| -> io::Result<()> {
+            RECORD.with_borrow_mut(|record| record.push(line.to_owned()));
+            Ok(())
+        };
+        let mut boot = Boot::new(None, 1_800_000_000);
+        // A request that the boot does not make is not signed.
+        assert!(boot.sign(&first, Duration::ZERO, sign).is_err());
+        assert_eq!(signatures.get(), 0);
+        // The creation is signed, and its signature stays here if the record cannot be
+        // written: no key is created that the record does not show, and the boot left none.
+        boot.note = unwritten;
+        let error = boot.sign(&create, Duration::ZERO, sign).unwrap_err();
+        assert!(error.contains("is not returned"), "{error}");
+        assert_eq!(
+            (signatures.get(), boot.signer, boot.left()),
+            (1, None, None)
+        );
+        // With the record written, the signature is returned: after the line that says whose
+        // key is created, and the one that says since when.
+        boot.note = recorded;
+        assert!(boot.sign(&create, Duration::ZERO, sign).is_ok());
+        let signer = "0x1111111111111111111111111111111111111111";
+        RECORD.with_borrow(|record| {
+            assert_eq!(record.len(), 2, "{record:?}");
+            assert_eq!(record[0], format!("{SIGNED_CREATION}{signer}"));
+            let since = record[1].contains("--created-since 1800000000");
+            let once = "once no other boot of yours that seals a new key is running";
+            assert!(since && record[1].contains(once), "{record:?}");
+        });
+        // Nor is the signature of the request that names the key returned without its line:
+        // the key stays one that no request named.
+        boot.note = unwritten;
+        assert!(boot.sign(&first, Duration::ZERO, sign).is_err());
+        assert_eq!((signatures.get(), boot.key.clone()), (3, None));
+        let left = boot.left().unwrap();
+        assert!(left.contains("no request named the key"), "{left}");
+        boot.note = recorded;
+        assert!(boot.sign(&first, Duration::ZERO, sign).is_ok());
+        RECORD.with_borrow(|record| {
+            assert_eq!(record[2..], [format!("{NAMED_KEY}{signer}: {KEY}")]);
+        });
+        assert_eq!(boot.key, Some(KeyArn::parse(KEY).unwrap()));
+    }
+
+    #[test]
+    fn a_line_that_its_descriptor_refuses_is_not_taken_for_written() {
+        let directory =
+            std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-line", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("record");
+        line_to(&fs::File::create(&file).unwrap(), "a line").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"a line\n");
+        // A descriptor that is open for reading alone, as a standard error can be: the
+        // standard library's `stderr` takes such a write for done.
+        assert!(line_to(&fs::File::open(&file).unwrap(), "another").is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"a line\n");
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
@@ -1124,10 +1360,12 @@ mod tests {
         use clap::Parser as _;
 
         let mut boot = Boot::new(None, 1_800_000_000);
-        boot.signed(&creation([&[1; 48], &[2; 48], &[3; 48]]));
+        boot.signed(&creation([&[1; 48], &[2; 48], &[3; 48]]))
+            .unwrap();
         for named in [false, true] {
             if named {
-                boot.signed(&data_key("GenerateDataKey", KEY, b"document"));
+                boot.signed(&data_key("GenerateDataKey", KEY, b"document"))
+                    .unwrap();
             }
             let left = boot.left().unwrap();
             let (_, command) = left.rsplit_once("(zkvm-tee ").unwrap();
@@ -1151,8 +1389,10 @@ mod tests {
         let measurement = platform.measurement().unwrap().digest();
         let simulated = verifiers(true);
         let mut boot = Boot::new(None, BEGAN_S);
-        boot.signed(&creation([&[1; 48], &[2; 48], &[3; 48]]));
-        boot.signed(&data_key("GenerateDataKey", KEY, b"document"));
+        boot.signed(&creation([&[1; 48], &[2; 48], &[3; 48]]))
+            .unwrap();
+        boot.signed(&data_key("GenerateDataKey", KEY, b"document"))
+            .unwrap();
         // A sealed key's document of that signing key, as the platform's clock stands.
         let issue = || {
             platform
@@ -1209,7 +1449,7 @@ mod tests {
         assert!(made(&unnamed, KEY, &document, &document, measurement).is_err());
         // Nor a document that was issued after the boot could still have a request signed:
         // what another boot made while this one was kept open.
-        platform.advance((BOOT_LIMIT_S + CLOCK_MARGIN_S) * 1000 - 64_000);
+        platform.advance((BOOT_LIMIT.as_secs() + CLOCK_MARGIN_S) * 1000 - 64_000);
         let last = issue();
         platform.advance(2000);
         let after = issue();
@@ -1225,6 +1465,244 @@ mod tests {
         };
         assert!(sealed(&last).is_ok());
         assert!(sealed(&after).is_err());
+    }
+
+    #[test]
+    fn an_answer_is_kept_only_as_what_its_boot_shows() {
+        const BEGAN_S: u64 = 1_800_000_000;
+        const NOW_MS: u64 = BEGAN_S * 1000 + 2000;
+        let platform = SimulatedNsm::new(
+            SimulatedNsm::pcrs("zkvm-tee-cli kept"),
+            Clock::manual(BEGAN_S * 1000),
+        );
+        let measurement = platform.measurement().unwrap().digest();
+        let simulated = verifiers(true);
+        let attest = |report_data: &ReportData| platform.attest(report_data, &[]).unwrap();
+        let document = attest(&ReportData::sealed_key_document(SIGNER));
+        let unsealed = attest(&ReportData::key_document(SIGNER));
+        let directory =
+            std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-kept", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("sealed.bin");
+        let kept = |boot: &Boot, booted: &Booted, restored: Option<&Evidence>| {
+            keep(
+                &file,
+                boot,
+                booted,
+                restored,
+                measurement,
+                &simulated,
+                NOW_MS,
+            )
+        };
+        let answer = |document: &Evidence, sealed: Option<SealedKey>| Booted {
+            document: document.clone(),
+            sealed,
+        };
+
+        // A new sealed key that the boot bears out is written, under the key that was named.
+        let mut sealing = Boot::new(None, BEGAN_S);
+        sealing
+            .signed(&creation([&[1; 48], &[2; 48], &[3; 48]]))
+            .unwrap();
+        sealing
+            .signed(&data_key("GenerateDataKey", KEY, b"document"))
+            .unwrap();
+        let sealed = sealed_key(KEY, &document);
+        let new = answer(&document, Some(sealed.clone()));
+        // One that it does not bear out leaves no file.
+        let other = answer(&document, Some(sealed_key(OTHER_KEY, &document)));
+        assert!(kept(&sealing, &other, None).is_err());
+        assert!(!file.exists());
+        // It is written whether or not that can be said: no signature waits for that line.
+        sealing.note = unwritten;
+        let written = kept(&sealing, &new, None).unwrap();
+        assert!(
+            matches!(&written, Kept::New { key, published: Published::Synced, .. } if key.as_str() == KEY),
+            "{written:?}"
+        );
+        let stored = postcard::from_bytes::<SealedKey>(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(stored, sealed);
+        // A sealed key that is not written is an error, and the file there stays.
+        assert!(kept(&sealing, &new, None).is_err());
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            postcard::to_allocvec(&sealed).unwrap()
+        );
+
+        // An enclave restored the file's key, as far as the host can tell, once the unwrapping
+        // of the file's data key was signed for it and it answers with the file's document.
+        let mut restoring = Boot::new(Some(&sealed), BEGAN_S);
+        let same = answer(&document, None);
+        assert!(kept(&restoring, &same, Some(&document)).is_err());
+        restoring
+            .signed(&data_key("Decrypt", KEY, b"document"))
+            .unwrap();
+        let restored = kept(&restoring, &same, Some(&document)).unwrap();
+        assert!(matches!(restored, Kept::Restored), "{restored:?}");
+        assert!(kept(&restoring, &answer(&unsealed, None), Some(&document)).is_err());
+        // The file's document is a sealed key's, of the image.
+        let plain = sealed_key(KEY, &unsealed);
+        let mut of_a_plain_key = Boot::new(Some(&plain), BEGAN_S);
+        of_a_plain_key
+            .signed(&data_key("Decrypt", KEY, b"document"))
+            .unwrap();
+        assert!(kept(&of_a_plain_key, &answer(&unsealed, None), Some(&unsealed)).is_err());
+        let debug = Measurement::Nitro {
+            pcr0: [0; 48],
+            pcr1: [0; 48],
+            pcr2: [0; 48],
+        };
+        assert!(
+            restoring
+                .restored(&document, &document, debug.digest(), &simulated, NOW_MS)
+                .is_err()
+        );
+        let aws = verifiers(false);
+        assert!(
+            restoring
+                .restored(&document, &document, measurement, &aws, NOW_MS)
+                .is_err()
+        );
+        // A new key where one was to be restored, or none where one was to be sealed, is
+        // neither.
+        assert!(kept(&restoring, &new, Some(&document)).is_err());
+        assert!(kept(&sealing, &same, None).is_err());
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_retained_sealed_key_leaves_no_kms_key_to_delete() {
+        let mut boot = Boot::new(None, 1_800_000_000);
+        let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
+        boot.signed(&create).unwrap();
+        let first = data_key("GenerateDataKey", KEY, b"document");
+        boot.signed(&first).unwrap();
+        // A sealed key that was not written: nothing was kept, and the boot left its KMS key.
+        let lost = format!("{:#}", unkept(anyhow::anyhow!("no space left"), &boot));
+        assert!(lost.contains(UNKEPT), "{lost}");
+        assert!(lost.contains(&format!("delete-kms-key {KEY}")), "{lost}");
+        let dir = std::env::temp_dir().join(format!("zkvm-tee-retained-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sealed.bin");
+        fs::write(&file, b"another boot").unwrap();
+        let error = write_new(&file, b"this boot").unwrap_err();
+        let said = format!("{:#}", unkept(error, &boot));
+        assert!(said.contains("names a different file"), "{said}");
+        assert!(
+            said.contains(&format!("keep KMS key {KEY} in use")),
+            "{said}"
+        );
+        assert!(
+            !said.contains(UNKEPT) && !said.contains("delete-kms-key"),
+            "{said}"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_kept_is_reported_in_the_form_that_scripts_read() {
+        let file = Path::new("sealed.bin");
+        let reported = |kept: Kept| {
+            let mut out = Output::new(true);
+            kept.report(file, &mut out).unwrap();
+            serde_json::Value::Object(out.into_object().unwrap())
+        };
+        let new = Kept::New {
+            key: KeyArn::parse(KEY).unwrap(),
+            bytes: 3,
+            published: Published::Synced,
+        };
+        let expected = serde_json::json!({
+            "sealed": {"new": {"file": "sealed.bin", "bytes": 3}, "kms_key": KEY}
+        });
+        assert_eq!(reported(new), expected);
+        let expected = serde_json::json!({"sealed": {"restored": "sealed.bin"}});
+        assert_eq!(reported(Kept::Restored), expected);
+    }
+
+    #[test]
+    fn a_signer_elsewhere_is_passed_only_the_requests_of_the_named_image() {
+        let platform = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli passed"), Clock::System);
+        let measurement = platform.measurement().unwrap();
+        let Measurement::Nitro { pcr0, pcr1, pcr2 } = &measurement else {
+            unreachable!()
+        };
+        let recipient = platform
+            .attest(&ReportData::kms_request(), &[0x30; 294])
+            .unwrap()
+            .document;
+        let requests = [
+            creation([pcr0, pcr1, pcr2]),
+            data_key("GenerateDataKey", KEY, &recipient),
+            data_key("Decrypt", KEY, &recipient),
+        ];
+        let location = Location::new(ACCOUNT, "us-east-1").unwrap();
+        // A signer that signs whatever it is passed, as one started for more images would.
+        let passed = std::cell::RefCell::new(Vec::new());
+        let signer = |request: &KmsRequest| {
+            passed.borrow_mut().push(request.operation.clone());
+            Ok(Vec::new())
+        };
+        let named = Images::new(verifiers(true), vec![measurement.digest()]);
+        let mut sign = passing(named, location.clone(), signer);
+        for request in &requests {
+            assert!(sign(request).is_ok(), "{request:?}");
+        }
+        assert_eq!(
+            *passed.borrow(),
+            ["CreateKey", "GenerateDataKey", "Decrypt"]
+        );
+        // The requests of an enclave of another image, and what no enclave asks, stay here.
+        let other = Images::new(verifiers(true), vec![MeasurementDigest([0x44; 32])]);
+        let mut sign = passing(other, location.clone(), signer);
+        for request in &requests {
+            assert!(sign(request).is_err(), "{request:?}");
+        }
+        let named = Images::new(verifiers(true), vec![measurement.digest()]);
+        let mut sign = passing(named, location, signer);
+        let unasked = request("DescribeKey", &serde_json::json!({"KeyId": KEY}));
+        assert!(sign(&unasked).is_err());
+        assert_eq!(passed.borrow().len(), 3);
+    }
+
+    #[test]
+    fn init_passes_a_signer_elsewhere_only_the_requests_of_its_measurement() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let (passed, received) = std::sync::mpsc::channel();
+        // A signer that signs whatever it is passed, as one started for more images would.
+        std::thread::spawn(move || {
+            let location = Location::new(ACCOUNT, "us-east-1").unwrap();
+            serve_signer(&listener, &location, |request| {
+                passed.send(request.operation.clone()).unwrap();
+                Ok(Vec::new())
+            })
+        });
+        let named = Measurement::Nitro {
+            pcr0: [1; 48],
+            pcr1: [2; 48],
+            pcr2: [3; 48],
+        };
+        let options = KmsOpts {
+            kms: Some("us-east-1".into()),
+            sealed: None,
+            proxy_port: 8000,
+            external_proxy: false,
+            signer: Some(address),
+        };
+        // As `init --kms --signer ADDRESS` makes its signer.
+        let (location, mut sign) = options.signing("us-east-1", named.digest()).unwrap();
+        assert_eq!(location, Location::new(ACCOUNT, "us-east-1").unwrap());
+        assert!(sign(&creation([&[1; 48], &[2; 48], &[3; 48]])).is_ok());
+        // The creation of a key of another image stays here.
+        let other = sign(&creation([&[4; 48], &[2; 48], &[3; 48]])).unwrap_err();
+        assert!(other.contains("which no --measurement names"), "{other}");
+        drop(sign);
+        assert_eq!(received.try_iter().collect::<Vec<_>>(), ["CreateKey"]);
+        // The signer signs for its own region, which `--kms` is to name.
+        assert!(options.signing("eu-west-1", named.digest()).is_err());
     }
 
     #[test]
@@ -1331,14 +1809,19 @@ mod tests {
             (json!(1_795_795_631.411), 1_795_795_631),
             (json!(1_795_795_631), 1_795_795_631),
             (json!("1970-01-01T00:00:00+00:00"), 0),
+            (json!("2016-12-31T23:59:60Z"), 1_483_228_800),
             (json!("2024-02-29T23:59:59+00:00"), 1_709_251_199),
             (json!("2100-03-01T00:00:00Z"), 4_107_542_400),
+            (json!("2000-02-29T00:00:00Z"), 951_782_400),
+            (json!("2026-04-30T00:00:00Z"), 1_777_507_200),
+            (json!("2026-12-31T23:59:59.999999Z"), 1_798_761_599),
         ] {
             assert_eq!(unix_seconds(&time), Some(seconds), "{time}");
         }
         for time in [
             json!(null),
             json!("yesterday"),
+            json!("1969-12-31T23:59:59Z"),
             json!("2026-11-27T16:07Z"),
             json!("2026-11-27T16:07:11"),
             json!("2026-13-27T16:07:11Z"),
@@ -1346,6 +1829,19 @@ mod tests {
             json!("2026-11-27T16:07:11+99:00"),
             json!("99999999999999999-11-27T16:07:11Z"),
             json!("2026-11-27T16:07:11+9223372036854775807:00"),
+            // A day that the month does not have is not the next month's.
+            json!("2026-02-29T00:00:00Z"),
+            json!("2100-02-29T00:00:00Z"),
+            json!("2026-04-31T00:00:00Z"),
+            json!("2026-11-00T00:00:00Z"),
+            // What stands for a number is digits alone.
+            json!("2026-11-27T16:07:11.4x1Z"),
+            json!("2026-11-27T16:07:11.Z"),
+            json!("2026-+11-27T16:07:11Z"),
+            json!("2026-11-27T16:07:+11Z"),
+            json!("1795795631.x"),
+            json!("+1795795631"),
+            json!(-1),
         ] {
             assert_eq!(unix_seconds(&time), None, "{time}");
         }

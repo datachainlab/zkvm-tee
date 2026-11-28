@@ -243,8 +243,13 @@ impl<Z: Zkvm, T: Transport<Z>> Client<T, Z> {
                 Response::Booted(booted) => return Ok(*booted),
                 Response::Sign(kms) => {
                     let headers = sign(&kms).unwrap_or_else(|error| {
-                        // The request is the enclave's text: printed as string literals.
-                        eprintln!("not signing the KMS {:?} request: {error:?}", kms.operation);
+                        // The request is the enclave's text: printed as string literals. It
+                        // is said if it can be: the enclave is refused either way.
+                        let _ = writeln!(
+                            io::stderr(),
+                            "not signing the KMS {:?} request: {error:?}",
+                            kms.operation
+                        );
                         Vec::new()
                     });
                     request = Request::Signed { headers };

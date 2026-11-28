@@ -15,8 +15,8 @@
 //!   asked. Imported material or a custom key store could be known outside KMS, and a replica
 //!   in another region has a policy of its own.
 //! - **Data keys** ([`DATA_KEY_CONTEXT`]): the enclave asks for and unwraps data keys under an
-//!   encryption context of its own, so that its requests open nothing that another use
-//!   encrypted, on whatever KMS key a sealed key names.
+//!   encryption context kept for sealing, so that its requests open nothing that was encrypted
+//!   under another context, on whatever KMS key a sealed key names.
 //! - `sealing_policy_pcrs` (feature `signer`): whether a policy's text is that policy for an
 //!   account, and for which PCRs. The host's signer signs the creation of a key only with such a
 //!   policy for its own account; no enclave reads a policy.
@@ -32,8 +32,8 @@ pub const POLICY_ID: &str = "zkvm-tee-sealing-v1";
 pub const KEY_TAG: (&str, &str) = ("zkvm-tee", "sealing");
 
 /// The encryption context of an enclave's data keys. KMS unwraps a data key only with the
-/// context that it was made with, so what an enclave has KMS unwrap is a data key made for
-/// sealing, whatever KMS key a sealed key names: nothing that another use encrypted.
+/// context that it was made with, so what an enclave has KMS unwrap was made under this one,
+/// whatever KMS key a sealed key names: for sealing, where nothing else uses this context.
 pub const DATA_KEY_CONTEXT: (&str, &str) = ("zkvm-tee", "sealing");
 
 /// The `EncryptionContext` of an enclave's requests for a data key: [`DATA_KEY_CONTEXT`].

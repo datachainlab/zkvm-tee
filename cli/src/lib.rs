@@ -219,6 +219,32 @@ mod tests {
     }
 
     #[test]
+    fn json_takes_only_the_file_names_that_it_can_print() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt as _};
+
+        // Before it connects: a sealed key written under such a name could not be reported.
+        let unprintable = OsString::from_vec(b"file-\xff".to_vec());
+        let digest = "00".repeat(32);
+        for line in [
+            "nitro init 127.0.0.1:0 --json --document".to_owned(),
+            format!(
+                "nitro init 127.0.0.1:0 --json --document D --kms us-east-1 \
+                 --measurement {digest} --sealed"
+            ),
+        ] {
+            let line = ["zkvm-tee"].into_iter().chain(line.split(' '));
+            let line = line.map(OsString::from).chain([unprintable.clone()]);
+            let cli = Cli::try_parse_from(line).unwrap();
+            let error = match cli.command {
+                Command::Nitro(command) => command.run().unwrap_err(),
+                #[cfg(feature = "ethereum")]
+                Command::Ethereum(_) => unreachable!(),
+            };
+            assert!(error.to_string().contains("is not UTF-8"), "{error:#}");
+        }
+    }
+
+    #[test]
     fn flags_that_would_do_nothing_are_refused() {
         for line in [
             "nitro init 127.0.0.1:5005 --document D --kms REGION --sealed FILE --simulation",

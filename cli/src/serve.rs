@@ -191,7 +191,8 @@ impl Serve {
                     )?,
                     None => client.init()?,
                 };
-                crate::files::write_replacing(&self.document, &document.document)?;
+                crate::files::write_replacing(&self.document, &document.document)?
+                    .warn("the generation document", &self.document);
                 info!(
                     "booted the enclave; its generation document is in {}",
                     self.document.display()
@@ -220,7 +221,8 @@ impl Serve {
         let document = postcard::from_bytes::<SealedKey>(&read(sealed)?)
             .with_context(|| format!("{} is not a sealed key", sealed.display()))?
             .document;
-        crate::files::write_replacing(&self.document, &document.document)?;
+        crate::files::write_replacing(&self.document, &document.document)?
+            .warn("the generation document", &self.document);
         Ok(document)
     }
 

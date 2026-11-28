@@ -308,8 +308,8 @@ impl<S: Signer, C: Connect> Kms<S, C> {
     }
 
     /// The data key of a `CiphertextBlob` of `key`, which KMS encrypts to `recipient`. KMS
-    /// unwraps it only if it was made under the sealing encryption context: a ciphertext of
-    /// another use, on a key that the host names, does not open.
+    /// unwraps it only if it was made under the sealing encryption context: a ciphertext made
+    /// under another context, on a key that the host names, does not open.
     /// # Errors
     /// See [`KmsError`].
     pub fn decrypt(
