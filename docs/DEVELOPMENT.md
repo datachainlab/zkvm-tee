@@ -329,6 +329,5 @@ To move a zkVM to another release:
 4. If the release proves with another Groth16 verifier, of another circuit or verifying key,
    update the Solidity library of the verifier.
 5. Rebuild the EIF ([EIF builds](../nitro/README.md)), and update its measurement, the supported
-   releases and the documents that name the release. Deployments then move to the new image as
-   [NITRO.md](NITRO.md#replace-a-signing-key) describes, with a new verifier if the Groth16
-   verifier changed, and a new registry if the circuit changed.
+   releases and the documents that name the release. For running deployments, follow the
+   [image and verifier migration procedure](NITRO.md#when-the-image-changes).
