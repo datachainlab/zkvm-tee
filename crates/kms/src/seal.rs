@@ -84,7 +84,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sealed_key_opens_only_under_its_data_key_unchanged() {
+    fn unseal_rejects_wrong_data_key_and_tampering() {
         let sealed = seal(&[1; 32], &[7; 32]).unwrap();
         assert_eq!(sealed.len(), SEALED_LEN);
         assert_eq!(*unseal(&[1; 32], &sealed).unwrap(), [7; 32]);

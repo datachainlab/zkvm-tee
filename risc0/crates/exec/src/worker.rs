@@ -102,7 +102,7 @@ mod tests {
 
     /// The worker sets its data limit before it reads its job, so the job does not carry it.
     #[test]
-    fn the_data_limit_is_not_part_of_the_job() {
+    fn worker_job_encoding_excludes_data_limit() {
         let limited = Bounds {
             data_bytes: Some(64 << 20),
             ..bounds()

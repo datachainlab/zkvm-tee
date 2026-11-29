@@ -90,7 +90,7 @@ mod tests {
     use zkvm_tee_sp1::KOALABEAR_PRIME;
 
     #[test]
-    fn a_program_names_one_key_in_both_forms() {
+    fn packed_program_vkey_round_trips_to_words() {
         let words = [1, 2, 3, 4, 5, 6, 7, KOALABEAR_PRIME - 1];
         let program = Program::new(b"elf", words).unwrap();
         assert_eq!(program.elf(), b"elf");

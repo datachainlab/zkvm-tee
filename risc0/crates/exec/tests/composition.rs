@@ -207,7 +207,7 @@ fn peer_claims_aggregate_without_reexecution() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_root_claim_document_checks_offchain_without_a_key() {
+fn root_claim_document_verifies_without_signing_key() {
     let guests = Guests::load();
     let platform = simulated("a");
     let (enclave, _) = boot(&platform);
@@ -241,7 +241,7 @@ fn a_root_claim_document_checks_offchain_without_a_key() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn an_execution_error_is_not_signed() {
+fn enclave_refuses_to_sign_failed_execution() {
     let guests = Guests::load();
     let platform = simulated("a");
     let (enclave, _) = boot(&platform);
@@ -268,7 +268,7 @@ fn an_execution_error_is_not_signed() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_claim_error_is_not_signed() {
+fn enclave_refuses_to_sign_invalid_claim() {
     let guests = Guests::load();
     let platform = simulated("a");
     let (enclave, _) = boot(&platform);

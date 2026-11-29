@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn the_relay_closes_its_connections_when_the_work_ends() {
+    fn relay_closes_connections_when_work_finishes() {
         let upstream = upstream().to_string();
         let port = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = port.local_addr().unwrap();
@@ -345,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_in_the_work_stops_the_relay() {
+    fn relay_stops_when_work_panics() {
         let (ended, end) = mpsc::channel();
         thread::spawn(move || {
             let port = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn a_connection_the_upstream_refuses_is_closed() {
+    fn relay_closes_connection_on_upstream_refusal() {
         // A port that nothing listens on.
         let closed = TcpListener::bind("127.0.0.1:0").unwrap();
         let upstream = closed.local_addr().unwrap().to_string();

@@ -31,7 +31,7 @@ fn signer(key: &SigningKey, measurement: MeasurementDigest) -> Signer {
 }
 
 #[test]
-fn a_receipt_checks_against_the_claim_of_its_key_and_public_values() {
+fn receipt_binds_vkey_and_public_values() {
     let key = SigningKey::from_bytes(&[5; 32].into()).unwrap();
     let measurement = MeasurementDigest::from([1; 32]);
     let policy = Policy {
@@ -62,7 +62,7 @@ fn a_receipt_checks_against_the_claim_of_its_key_and_public_values() {
 }
 
 #[test]
-fn a_claim_document_checks_against_the_claim_of_its_key_and_public_values() {
+fn claim_document_binds_vkey_and_public_values() {
     let nsm = SimulatedNsm::new(
         SimulatedNsm::pcrs("zkvm-tee-sp1 claims"),
         Clock::manual(1_000),

@@ -382,7 +382,7 @@ fn encode(value: &Value) -> Result<Vec<u8>, PlatformError> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_root_certificate_is_made_from_the_public_seed() {
+    fn public_seed_reproduces_simulation_root_certificate() {
         assert_eq!(super::root_certificate().unwrap(), super::ROOT_CERTIFICATE);
     }
 }

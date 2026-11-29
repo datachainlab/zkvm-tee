@@ -202,12 +202,12 @@ mod tests {
     /// A refused allocation ends the process with `SIGABRT`, not with a seccomp kill (`SIGSYS`):
     /// the failed mapping, the message and `abort` are allowed.
     #[test]
-    fn an_allocation_failure_aborts() {
+    fn allocation_failure_aborts_worker() {
         assert_eq!(confined("huge").signal(), Some(libc::SIGABRT));
     }
 
     #[test]
-    fn a_data_limit_is_set_only_when_given() {
+    fn worker_enforces_optional_data_limit() {
         assert_eq!(confined("limited").signal(), Some(libc::SIGABRT));
         assert!(confined("unlimited").success());
     }

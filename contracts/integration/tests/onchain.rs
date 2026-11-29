@@ -670,7 +670,7 @@ fn kms_sealed_key_fixture_registers_as_the_policy_admits_it() {
 
 /// The registry checks the image before checking whether it accepts KMS-sealed keys.
 #[test]
-fn a_kms_sealed_key_of_an_image_that_is_not_allowed_is_refused_for_its_image() {
+fn measurement_check_precedes_kms_sealed_key_policy() {
     let issued_ms = issued_ms(HELLO);
     let platform = SimulatedNsm::new(
         SimulatedNsm::pcrs("zkvm-tee-contracts-integration"),
@@ -784,7 +784,7 @@ fn kms_sealed_keys_register_as_the_policy_admits_them() {
 }
 
 #[test]
-fn a_document_without_report_data_is_refused_as_the_policy_refuses_it() {
+fn registry_and_policy_reject_missing_report_data() {
     let issued = issued_ms(PROBE);
     let mut deployment = Deployment::new(issued / 1000 - 100, HOUR_MS);
     deployment.allow(PROBE);

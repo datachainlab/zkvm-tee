@@ -38,7 +38,7 @@ fn calls(given: &Given) -> Vec<Vec<Digest>> {
 }
 
 #[test]
-fn the_runtime_signs_the_engines_claim_and_passes_it_admitted_peers() {
+fn runtime_signs_engine_claims_and_preserves_peer_order() {
     let platform = Arc::new(SimulatedNsm::new(
         SimulatedNsm::pcrs("toy engine"),
         Clock::manual(NOW_MS),
@@ -174,7 +174,7 @@ fn peers_need_a_claim_document_of_the_same_measurement() {
 }
 
 #[test]
-fn the_engines_errors_and_messages_are_the_zkvms() {
+fn runtime_returns_engine_validation_errors() {
     let platform = Arc::new(SimulatedNsm::new(
         SimulatedNsm::pcrs("toy engine"),
         Clock::manual(NOW_MS),

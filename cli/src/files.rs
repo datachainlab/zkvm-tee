@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_names_the_file_it_leads_to() {
+    fn same_file_resolves_hard_links_and_symlinks() {
         let directory = directory("same-file");
         let sealed = directory.join("sealed.bin");
         let document = directory.join("generation.cbor");
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_to_a_missing_file_takes_its_name() {
+    fn dangling_symlink_reserves_its_path() {
         let directory = directory("taken");
         let file = directory.join("sealed.bin");
         assert!(!taken(&file).unwrap());
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_file_is_never_written_over_one() {
+    fn write_new_preserves_both_files_on_collision() {
         let directory = directory("write-new");
         let file = directory.join("sealed.bin");
         assert!(matches!(
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_whose_directory_was_not_synced_is_written_all_the_same() {
+    fn directory_sync_failure_keeps_the_published_file() {
         let directory = directory("unsynced");
         let file = directory.join("sealed.bin");
         // Before the file has its name, a failure is an error, and leaves nothing.
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_that_is_made_and_answered_as_failed_is_a_file_that_was_written() {
+    fn existing_hard_link_confirms_publication_after_error() {
         let directory = directory("answered");
         for (i, kind) in [io::ErrorKind::AlreadyExists, io::ErrorKind::Other]
             .into_iter()
@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_link_keeps_the_key_even_when_its_destination_looks_absent() {
+    fn unconfirmed_publication_retains_the_temporary_key() {
         let directory = directory("unconfirmed");
         for sync_fails in [false, true] {
             let file = directory.join(format!("sealed-{sync_fails}.bin"));
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_file_leaves_the_file_it_linked_to() {
+    fn replacing_a_link_preserves_its_target() {
         let directory = directory("write-replacing");
         let sealed = directory.join("sealed.bin");
         fs::write(&sealed, b"sealed").unwrap();

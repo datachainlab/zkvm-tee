@@ -124,7 +124,7 @@ fn documents_are_encoded_as_the_nsm_encodes_them() {
 }
 
 #[test]
-fn the_leaf_lasts_three_hours_and_is_replaced_at_the_next_document() {
+fn simulated_leaf_is_renewed_after_three_hours() {
     let platform = platform("a");
     let not_after = |platform: &SimulatedNsm| {
         document::verify_under(&evidence(platform, 5).document, Root::Simulation)
@@ -241,7 +241,7 @@ fn admits_only_matching_live_documents() {
 }
 
 #[test]
-fn a_sealed_keys_document_admits_its_key_only_where_sealed_keys_count() {
+fn kms_sealed_key_admission_requires_policy_opt_in() {
     let platform = platform("a");
     let verifiers = verifiers();
     let policy = policy(&platform);
@@ -338,7 +338,7 @@ fn receipts_are_as_fresh_as_their_oldest_peer_evidence() {
 }
 
 #[test]
-fn a_cached_signer_requires_its_measurement_in_the_current_receipt_policy() {
+fn cached_signer_requires_current_measurement_approval() {
     let platform = platform("a");
     let mut policy = policy(&platform);
     let signer = policy
@@ -445,7 +445,7 @@ fn registry(platform: &SimulatedNsm) -> Registry {
 }
 
 #[test]
-fn a_registry_refuses_a_key_lifetime_of_zero() {
+fn registry_rejects_zero_key_lifetime() {
     let platform = platform("a");
     let zero = Policy {
         max_age_ms: 0,
@@ -461,7 +461,7 @@ fn a_registry_refuses_a_key_lifetime_of_zero() {
 }
 
 #[test]
-fn a_key_registers_once_and_keeps_its_expiry() {
+fn registration_fixes_key_expiry_and_rejects_duplicates() {
     let platform = platform("a");
     let mut registry = registry(&platform);
     let key = SigningKey::from_bytes(&[5; 32].into()).unwrap();
@@ -506,7 +506,7 @@ fn a_key_registers_once_and_keeps_its_expiry() {
 }
 
 #[test]
-fn a_revoked_key_is_inactive_and_never_registers() {
+fn revocation_disables_signers_and_blocks_registration() {
     let platform = platform("a");
     let mut registry = registry(&platform);
     let [registered, other, unregistered] =

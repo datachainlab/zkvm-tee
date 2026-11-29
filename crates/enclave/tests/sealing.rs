@@ -84,7 +84,7 @@ fn own(platform: &Arc<SimulatedNsm>, accept_kms_sealed_keys: bool) -> Policy {
 }
 
 #[test]
-fn a_sealed_keys_generation_document_says_so() {
+fn generation_document_marks_kms_sealed_keys() {
     let platform = platform("sealing test");
     let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
     let admit = |policy: &Policy, document: &Evidence| {
@@ -109,7 +109,7 @@ fn a_sealed_keys_generation_document_says_so() {
 }
 
 #[test]
-fn a_restored_key_boots_with_its_own_generation_document_only() {
+fn restored_key_requires_its_original_generation_document() {
     let first = platform("sealing test");
     let (generated, document) = boot(&first, &mut Given::sealed(key(1))).unwrap();
 
@@ -194,7 +194,7 @@ fn signing_enclave() -> std::net::SocketAddr {
 }
 
 #[test]
-fn the_host_signs_kms_requests_on_the_init_connection() {
+fn host_signs_kms_requests_on_init_connection() {
     let mut client = Client::<Stream<TcpStream>, Toy>::connect(signing_enclave()).unwrap();
     client
         .init_sealed(Some(sealing()), &mut |request| {

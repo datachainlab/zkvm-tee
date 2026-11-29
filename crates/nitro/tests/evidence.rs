@@ -30,7 +30,7 @@ fn documents_of_protocol_2_name_no_key() {
 }
 
 #[test]
-fn a_document_without_report_data_is_not_evidence() {
+fn evidence_requires_report_data() {
     assert_eq!(document::verify(PROBE).unwrap().document.user_data, None);
     assert!(matches!(
         zkvm_tee_nitro::evidence(PROBE),

@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn the_core_decides_as_the_checks_on_the_executors_types() {
+    fn core_checks_match_executor_reference() {
         let resolved = BTreeSet::from([CHILD]);
         let cases = [
             vec![("honest", honest(), IMAGE)],
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_is_the_executions_in_the_cores_types() {
+    fn observation_preserves_executor_claim_and_output() {
         let observed = observed(honest());
         assert_eq!(observed.exit_code, zkvm_tee_risc0_core::ExitCode::Halted(0));
         assert_eq!(observed.pre_state, from_risc0(IMAGE));

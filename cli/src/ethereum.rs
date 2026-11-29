@@ -1248,7 +1248,7 @@ mod tests {
     /// An endpoint of another chain stops the command before anything else is asked, and the
     /// command's own error names the two chains, not the RPC URL, which may carry a key.
     #[tokio::test]
-    async fn an_endpoint_of_another_chain_is_named_by_its_chain() {
+    async fn chain_mismatch_reports_ids_without_exposing_rpc_url() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
             "http://{}/v2/secret?key=secret",

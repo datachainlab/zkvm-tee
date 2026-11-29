@@ -24,13 +24,13 @@ fn sp1_enclaves_boot_attest_compose_and_verify_onchain() {
 
 #[test]
 #[ignore = "needs the simulation enclaves, workers, test Guests and anvil: make e2e"]
-fn the_host_server_boots_serves_and_limits_a_risc0_enclave() {
+fn risc0_server_boots_and_limits_guest_execution() {
     serve(Zkvm::Risc0);
 }
 
 #[test]
 #[ignore = "needs the simulation enclaves, workers, test Guests and anvil: make e2e"]
-fn the_host_server_boots_serves_and_limits_an_sp1_enclave() {
+fn sp1_server_boots_and_limits_guest_execution() {
     serve(Zkvm::Sp1);
 }
 

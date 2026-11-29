@@ -103,7 +103,7 @@ fn bypass(mode: Bypass) -> Execution {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn a_worker_observes_what_the_executor_does_in_process() {
+fn worker_results_match_in_process_execution() {
     let compose = composition(&[b"child A", b"child B"]);
     for execution in [
         leaf(guests(), "leaf", b"hello"),
@@ -130,7 +130,7 @@ fn a_worker_observes_what_the_executor_does_in_process() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn a_worker_reports_what_the_checks_refuse() {
+fn worker_reports_exit_and_commitment_errors() {
     type Expected = fn(&CheckError) -> bool;
     let cases: [(Bypass, Expected); 4] = [
         (Bypass::Panic, |error: &CheckError| {
@@ -167,7 +167,7 @@ fn a_worker_reports_what_the_checks_refuse() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn a_worker_keeps_the_instruction_limit() {
+fn worker_enforces_instruction_limit() {
     let mut execution = bypass(Bypass::Loop);
     execution.max_cycles = Some(100_000);
     match resolve(worker(), &execution) {
@@ -190,7 +190,7 @@ fn execution_error(result: Result<Resolved, ExecError>) -> String {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn the_guest_memory_bound_counts_the_words_a_guest_writes() {
+fn guest_memory_limit_counts_written_words() {
     let engine = engine(
         Worker::new(binary()),
         Limits {
@@ -210,7 +210,7 @@ fn the_guest_memory_bound_counts_the_words_a_guest_writes() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn a_node_data_limit_bounds_what_the_guest_memory_bound_does_not() {
+fn node_data_limit_bounds_sparse_worker_allocations() {
     // One word in each 2 MiB region counts as one word against the Guest memory bound, but the
     // executor holds a page of 2^18 entries for it, 6 MiB: only the node's data limit stops the
     // executor's memory. Without one, 64 regions take 384 MiB.
@@ -231,7 +231,7 @@ fn a_node_data_limit_bounds_what_the_guest_memory_bound_does_not() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records and the worker binary"]
-fn a_job_beyond_its_node_data_limit_is_not_read() {
+fn worker_cannot_read_job_over_node_data_limit() {
     // The job alone does not fit the data limit: the worker cannot read it and ends without an
     // outcome (exit code 4), not by a seccomp kill (`SIGSYS`).
     let execution = Execution {

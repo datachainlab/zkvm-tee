@@ -1434,7 +1434,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_kms_keys_of_a_test_are_those_that_its_commands_named() {
+fn kms_key_records_pair_creation_and_key_name_per_command() {
     let log = format!(
         "{CREATION}0xaa\n{CREATED}0xaa: arn:a\nnot signing the KMS \"Decrypt\" request\n\
          {CREATION}0xbb\n{CREATION}0xcc\nError: the boot failed\n{CREATED}0xcc: arn:c\n"
@@ -1576,7 +1576,7 @@ fn cleanup_requires_complete_readable_records() {
 }
 
 #[test]
-fn a_process_is_read_from_where_its_own_output_begins() {
+fn process_output_skips_earlier_log_entries() {
     let log = scratch("process").join("server.log");
     fs::write(&log, "listening on earlier\n").unwrap();
     let mut command = Command::new("sh");
@@ -1586,7 +1586,7 @@ fn a_process_is_read_from_where_its_own_output_begins() {
 }
 
 #[test]
-fn a_command_that_is_stopped_leaves_what_it_said() {
+fn timed_out_command_retains_stderr() {
     let log = scratch("stopped").join("commands.log");
     let stopped = std::panic::catch_unwind(|| {
         let mut command = Command::new("sh");

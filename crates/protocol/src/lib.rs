@@ -567,7 +567,7 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_check_and_error_keep_their_place_for_every_version() {
+    fn status_request_and_protocol_error_keep_their_wire_encoding() {
         // The first request with protocol 2, as a protocol 2 host sends its `Hello`.
         assert_eq!(
             postcard::to_allocvec(&Request::Status { protocol: 2 }).unwrap(),

@@ -54,7 +54,7 @@ fn recovered(seal: &[u8], vkey: ProgramVKey, public_values: &[u8]) -> [u8; 20] {
 }
 
 #[test]
-fn the_tee_verifier_accepts_a_registered_keys_seal_of_the_statement_alone() {
+fn tee_verification_requires_registered_signature_on_statement() {
     let enclave = SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let stranger = SigningKey::from_bytes(&[8; 32].into()).unwrap();
     let registry = registered(&enclave);
@@ -95,7 +95,7 @@ fn the_tee_verifier_accepts_a_registered_keys_seal_of_the_statement_alone() {
 }
 
 #[test]
-fn the_and_verifier_needs_both_factors_of_one_statement() {
+fn combined_verifier_requires_both_factors_for_same_statement() {
     let enclave = SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let registry = registered(&enclave);
     let zkvm_tee = ZkvmTeeVerifier {

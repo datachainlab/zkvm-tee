@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_repeated_key_is_refused_at_any_depth() {
+    fn json_parser_rejects_duplicate_keys_at_any_depth() {
         let parsed = parse_unique(br#"{"a": [1, -2, 0.5, "s", null, true, {"b": {}}], "c": {}}"#);
         assert_eq!(
             parsed.unwrap(),

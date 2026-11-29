@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_is_well_formed() {
+    fn cli_definition_passes_clap_checks() {
         Cli::command().debug_assert();
     }
 
@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_signer_requires_a_sealed_file() {
+    fn restore_signer_requires_kms_and_sealed_file() {
         let signer = "0x0000000000000000000000000000000000000002";
         let init = "nitro init vsock:16:5005 --document D";
         parses(&format!("{init} --restore-signer {signer}"), false);
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn the_data_limit_of_an_execution_is_optional() {
+    fn attest_accepts_an_optional_data_limit() {
         let limit = |line: &str| {
             let command = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' ')));
             let Command::Nitro(crate::nitro::NitroCommand::Attest(attest)) =

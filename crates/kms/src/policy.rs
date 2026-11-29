@@ -252,7 +252,7 @@ mod tests {
 
     #[cfg(feature = "signer")]
     #[test]
-    fn a_sealing_policy_is_read_up_to_its_layout_only() {
+    fn sealing_policy_matches_exact_contents_ignoring_json_layout() {
         let pcrs = [[0xa1; 48], [0xb2; 48], [0xc3; 48]];
         let expected = key_policy(ACCOUNT, [&pcrs[0], &pcrs[1], &pcrs[2]]);
         let read = |policy: &str| sealing_policy_pcrs(policy, ACCOUNT);
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn the_policy_conditions_every_register_alone() {
+    fn sealing_policy_denies_each_pcr_mismatch() {
         let policy = key_policy(ACCOUNT, [&[1; 48], &[2; 48], &[3; 48]]);
         let statements = policy["Statement"].as_array().unwrap();
         // A deletion is final: nothing cancels it, or enables or disables the key.

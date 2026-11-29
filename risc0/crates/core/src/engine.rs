@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn a_node_may_assume_the_claims_of_its_children_and_peers() {
+    fn child_and_peer_claims_resolve_node_assumptions() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let resolved = resolve(&engine, &composed(), &[PEER]).unwrap();
         let leaf = ok_claim_digest(Digest::from_bytes([1; 32]), journal_digest(b"leaf"));
@@ -538,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_loads_once_and_within_the_image_bound() {
+    fn program_loading_reuses_cache_and_enforces_image_size_limit() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         resolve(&engine, &chain(3), &[]).unwrap();
         assert_eq!(*engine.adapter.loads.lock().unwrap(), 1);

@@ -220,7 +220,7 @@ async fn register_simulated(
 }
 
 #[tokio::test]
-async fn the_key_lifetime_is_what_deploy_and_set_max_age_name() {
+async fn deploy_and_set_max_age_control_key_lifetime() {
     let anvil = anvil(None);
     let identity = "zkvm-tee-cli key lifetime";
     let args = [
@@ -258,7 +258,7 @@ async fn the_key_lifetime_is_what_deploy_and_set_max_age_name() {
 }
 
 #[tokio::test]
-async fn a_kms_sealed_key_registers_unless_the_registry_refuses_it() {
+async fn registrar_applies_kms_sealed_key_policy() {
     let anvil = anvil(None);
     let platform = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli sealed key"), Clock::System);
     let signer = [7; 20];
@@ -349,7 +349,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
 }
 
 #[tokio::test]
-async fn a_simulated_enclaves_seals_follow_measurement_pause_and_revocation_policy() {
+async fn seal_verification_respects_measurement_pause_and_revocation() {
     let anvil = anvil(None);
     let Simulated {
         deployment,
@@ -860,7 +860,7 @@ async fn risc0s_zkvm_tee_verifier_takes_only_risc_zeros_groth16_verifier_and_its
 }
 
 #[tokio::test]
-async fn a_key_registers_verified_by_nitro_validator() {
+async fn nitro_validator_registration_caches_the_certificate_chain() {
     let anvil = anvil_at_generation();
     let args = [
         "--zkvm",
@@ -984,7 +984,7 @@ async fn no_certificate_is_paid_for_a_key_the_registry_refuses() {
 }
 
 #[tokio::test]
-async fn a_kms_sealed_key_registers_through_the_validator_if_accepted() {
+async fn nitro_validator_checks_kms_sealed_key_policy_before_caching() {
     let document = std::fs::read(KMS_SEALED_GENERATION).unwrap();
     let key = KeyDocument::verify(&document, Root::Aws).unwrap();
     assert!(key.kms_sealed);
@@ -1034,7 +1034,7 @@ async fn a_kms_sealed_key_registers_through_the_validator_if_accepted() {
 }
 
 #[tokio::test]
-async fn a_key_registers_by_a_registrar() {
+async fn registration_requires_registrar_role() {
     let anvil = anvil_at_generation();
     let deployment = deploy(&anvil, &["--zkvm", "risc0", "--deploy-mock-zk-verifier"]).await;
     let registry = deployment.registry.to_string();

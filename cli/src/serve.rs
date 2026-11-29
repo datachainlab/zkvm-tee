@@ -780,7 +780,7 @@ mod tests {
     const STUCK: Duration = Duration::from_secs(10);
 
     #[test]
-    fn a_running_server_requires_the_pinned_seal_even_with_a_saved_document() {
+    fn pinned_restore_requires_sealed_file_even_with_saved_document() {
         use clap::Parser as _;
         let (sealed, signer) = crate::sealing::tests::restore_fixture();
         let line = format!(
@@ -936,7 +936,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_named_program_runs_under_its_limits() {
+    async fn named_program_uses_configured_execution_limits() {
         let backend = Arc::new(Fake::default());
         let app = app(backend.clone(), false, &[]);
         let body = json!({"program": "leaf", "stdin": [STANDARD.encode(b"in")]});
@@ -1065,7 +1065,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_beyond_the_executions_is_busy_at_once() {
+    async fn full_server_rejects_requests_without_waiting() {
         let (open, gate) = mpsc::channel();
         let backend = Arc::new(Fake {
             gate: Some(Mutex::new(gate)),
@@ -1139,7 +1139,7 @@ mod tests {
     }
 
     #[test]
-    fn a_programs_file_reads_its_elves_and_limits() {
+    fn programs_file_loads_elfs_and_execution_limits() {
         let dir = std::env::temp_dir().join(format!("zkvm-tee-serve-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("leaf.elf"), b"leaf elf").unwrap();

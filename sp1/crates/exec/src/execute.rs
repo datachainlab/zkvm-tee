@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_payload_gives_its_message() {
+    fn panic_message_handles_borrowed_and_owned_strings() {
         let payload = catch_unwind(|| panic!("boom")).unwrap_err();
         assert_eq!(panic_message(payload.as_ref()), "boom");
         let payload = catch_unwind(|| panic!("{}", String::from("formatted"))).unwrap_err();

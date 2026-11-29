@@ -48,7 +48,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_program_is_the_one_beside_its_record() {
+    fn artifact_loader_verifies_elf_beside_build_record() {
         let directory =
             std::env::temp_dir().join(format!("zkvm-tee-risc0-testkit-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();

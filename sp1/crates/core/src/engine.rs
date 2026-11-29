@@ -622,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_takes_the_children_in_order_and_as_often_as_named() {
+    fn engine_preserves_child_order_and_repetitions_in_deferred_chain() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let peer = peer().claim_digest;
         let resolved = resolve(&engine, &composed(), &[peer]).unwrap();
@@ -650,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_is_a_child_only_by_the_statement_of_its_claim() {
+    fn peer_statement_requires_matching_claim_and_valid_key() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let request = composed();
         assert_eq!(
@@ -678,7 +678,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_loads_once_and_within_the_image_bound() {
+    fn program_loading_reuses_cache_and_enforces_image_size_limit() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let resolved = resolve(&engine, &chain(3), &[]).unwrap();
         assert_eq!(*engine.adapter.loads.lock().unwrap(), 1);
@@ -702,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn a_key_outside_the_field_is_refused_and_not_kept() {
+    fn invalid_vkey_words_are_rejected_before_caching() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let mut request = chain(1);
         request.programs = vec![Elf(vec![u8::MAX])];
@@ -718,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn an_index_out_of_range_leaves_the_cache_usable() {
+    fn invalid_program_index_leaves_cache_usable() {
         let engine = Engine::new(Scripted::new(1), Limits::default());
         let request = chain(1);
         let validated = engine.validate(&request).unwrap();
@@ -731,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_that_missed_a_program_waits_its_turn_and_finds_it() {
+    fn concurrent_cache_misses_share_one_program_load() {
         let (begun, loading) = mpsc::channel();
         let (finish, finished) = mpsc::channel();
         let adapter = Scripted::new(1);

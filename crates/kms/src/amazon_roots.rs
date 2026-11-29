@@ -47,7 +47,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_roots_are_the_bundles_amazon_roots() {
+    fn embedded_amazon_roots_match_webpki_bundle() {
         let bundled: Vec<_> = webpki_roots::TLS_SERVER_ROOTS
             .iter()
             .filter(|anchor| {

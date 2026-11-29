@@ -27,7 +27,7 @@ const LEAF_DOCUMENT: &[u8] = include_bytes!("../../../../crates/nitro/tests/data
 const MEASUREMENT: &str = "981f743a6964afc1fa2a0b66992113411afe7406c82a7ca3d793adc359e3c84b";
 
 #[test]
-fn the_claims_of_the_ec2_documents_are_ok_claims_of_their_guests() {
+fn nitro_claim_fixtures_match_guest_ok_claims() {
     for (image, journal, claim) in [
         (LEAF_IMAGE, LEAF_JOURNAL, LEAF_CLAIM),
         (COMPOSE_IMAGE, COMPOSE_JOURNAL, COMPOSE_CLAIM),
@@ -39,7 +39,7 @@ fn the_claims_of_the_ec2_documents_are_ok_claims_of_their_guests() {
 }
 
 #[test]
-fn a_claim_document_checks_against_the_claim_of_its_image_and_journal() {
+fn claim_document_binds_image_and_journal() {
     let verifiers = Verifiers::default().with(zkvm_tee_nitro::NitroVerifier);
     let document = Evidence {
         kind: PlatformKind::Nitro,
@@ -87,7 +87,7 @@ fn a_claim_document_checks_against_the_claim_of_its_image_and_journal() {
 }
 
 #[test]
-fn a_receipt_checks_against_the_claim_of_its_image_and_journal() {
+fn receipt_binds_image_and_journal() {
     let key = SigningKey::from_bytes(&[5; 32].into()).unwrap();
     let measurement = MeasurementDigest::from([1; 32]);
     let signer = Signer {

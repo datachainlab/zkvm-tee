@@ -87,6 +87,9 @@ public values, the claim digest and the seal.
 
 ## Checks
 
+Name Rust tests for the behavior they check, such as `generation_document_marks_kms_sealed_keys`.
+Starting with the subject or operation makes related tests easier to find with a Cargo filter.
+
 ```sh
 make test-guests   # the test Guests, each built in a pinned Docker image
 make test          # the shared libraries and each zkVM: shared-test, risc0-test and sp1-test

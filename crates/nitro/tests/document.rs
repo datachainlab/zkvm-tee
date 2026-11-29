@@ -45,7 +45,7 @@ fn field<'a>(entries: &'a mut [(Value, Value)], name: &str) -> &'a mut Value {
 }
 
 #[test]
-fn a_real_document_verifies_at_its_issue_time() {
+fn document_chain_is_verified_at_issue_time() {
     let verified = document::verify(TEELS).unwrap();
     let document = verified.document;
     assert_eq!(
@@ -74,7 +74,7 @@ fn a_real_document_verifies_at_its_issue_time() {
 }
 
 #[test]
-fn a_changed_payload_does_not_verify() {
+fn modified_payload_fails_signature_verification() {
     let changed = with_payload(|entries| {
         *field(entries, "user_data") = Value::Bytes(vec![0; 13]);
     });

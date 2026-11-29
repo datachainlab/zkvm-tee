@@ -97,11 +97,11 @@ fn check<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, expecte
 }
 
 #[test]
-fn the_attest_request_encodes_as_fixed() {
+fn attest_request_matches_wire_fixture() {
     check(&request(), REQUEST_ATTEST);
 }
 
 #[test]
-fn the_attested_answer_encodes_as_fixed() {
+fn attested_response_matches_wire_fixture() {
     check(&response(), RESPONSE_ATTESTED);
 }

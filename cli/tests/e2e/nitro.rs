@@ -63,13 +63,13 @@ fn sp1_keys_seal_restore_and_refuse_tampered_files() {
 
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
-fn the_host_server_seals_serves_and_restores_a_risc0_enclave() {
+fn risc0_server_seals_serves_and_restores() {
     serve(Zkvm::Risc0);
 }
 
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
-fn the_host_server_seals_serves_and_restores_an_sp1_enclave() {
+fn sp1_server_seals_serves_and_restores() {
     serve(Zkvm::Sp1);
 }
 
@@ -77,7 +77,7 @@ fn the_host_server_seals_serves_and_restores_an_sp1_enclave() {
 /// that key's KMS key, which its enclave gave it, opens the data key for its own EIF alone.
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
-fn a_sealed_key_opens_only_for_its_own_eif() {
+fn sealed_key_opens_only_for_its_own_eif() {
     let _turn = turn();
     let images = [Zkvm::Risc0, Zkvm::Sp1].map(|zkvm| Image::new(zkvm, "cross"));
     for (run, image) in &images {

@@ -1191,7 +1191,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pinned_restore_requires_the_existing_signer_of_the_image() {
+    fn pinned_restore_requires_matching_signer_and_image() {
         let (sealed, signer) = restore_fixture();
         let image = signer.measurement;
         let now = signer.issued_at_ms;
@@ -1230,7 +1230,7 @@ pub(crate) mod tests {
     const OTHER_KEY: &str = "arn:aws:kms:us-east-1:123456789012:key/other";
 
     #[test]
-    fn a_boot_has_only_its_own_requests_signed() {
+    fn boot_restricts_kms_requests_by_mode_and_elapsed_time() {
         let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
         let requests = [
             create.clone(),
@@ -1289,7 +1289,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_boots_signed_requests_name_the_kms_key_that_its_enclave_creates() {
+    fn boot_tracks_created_kms_key_from_signed_requests() {
         let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
         let first = data_key("GenerateDataKey", KEY, b"document");
         let mut boot = Boot::new(None, 1_800_000_000);
@@ -1352,7 +1352,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_signature_is_returned_only_once_its_request_is_on_record() {
+    fn boot_records_kms_requests_before_releasing_signatures() {
         let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
         let first = data_key("GenerateDataKey", KEY, b"document");
         let signatures = std::cell::Cell::new(0);
@@ -1406,7 +1406,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_line_that_its_descriptor_refuses_is_not_taken_for_written() {
+    fn log_write_propagates_descriptor_errors() {
         let directory =
             std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-line", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
@@ -1422,7 +1422,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_command_that_a_failed_boot_gives_is_one_of_this_command_line() {
+    fn failed_boot_reports_parseable_cleanup_command() {
         use clap::Parser as _;
 
         let mut boot = Boot::new(None, 1_800_000_000);
@@ -1445,7 +1445,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_new_sealed_key_is_written_only_as_what_its_boot_made() {
+    fn new_sealed_key_must_match_boot_requests_and_document() {
         const BEGAN_S: u64 = 1_800_000_000;
         const NOW_MS: u64 = BEGAN_S * 1000 + 2000;
         let platform = SimulatedNsm::new(
@@ -1534,7 +1534,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_answer_is_kept_only_as_what_its_boot_shows() {
+    fn boot_validates_sealing_and_restoration_before_reporting_success() {
         const BEGAN_S: u64 = 1_800_000_000;
         const NOW_MS: u64 = BEGAN_S * 1000 + 2000;
         let platform = SimulatedNsm::new(
@@ -1639,7 +1639,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_retained_sealed_key_leaves_no_kms_key_to_delete() {
+    fn retained_sealed_key_suppresses_kms_deletion_advice() {
         let mut boot = Boot::new(None, 1_800_000_000);
         let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
         boot.signed(&create).unwrap();
@@ -1689,7 +1689,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_signer_elsewhere_is_passed_only_the_requests_of_the_named_image() {
+    fn remote_signer_receives_only_requests_for_the_named_image() {
         let platform = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli passed"), Clock::System);
         let measurement = platform.measurement().unwrap();
         let Measurement::Nitro { pcr0, pcr1, pcr2 } = &measurement else {
@@ -1773,7 +1773,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_account_is_asked_of_sts_for_the_credentials_alone() {
+    fn sts_account_lookup_uses_only_signing_credentials() {
         let inherited = || {
             [
                 "AWS_PROFILE",
@@ -1842,7 +1842,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_kms_key_is_deleted_only_as_one_that_names_its_signing_key() {
+    fn kms_deletion_checks_signer_and_creation_time() {
         use serde_json::json;
 
         let arn = KeyArn::parse(KEY).unwrap();
@@ -1866,7 +1866,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_times_of_the_aws_cli_are_read_in_either_form() {
+    fn aws_timestamps_accept_rfc3339_and_unix_seconds() {
         use serde_json::json;
 
         for (time, seconds) in [

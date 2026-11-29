@@ -399,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn a_signer_says_where_it_signs() {
+    fn remote_signer_reports_its_account_and_region() {
         let credentials = Credentials {
             access_key_id: "AKIDEXAMPLE".into(),
             secret_access_key: "secret".into(),

@@ -55,7 +55,7 @@ fn limited(cpu_seconds: u64, timeout: Duration) -> Worker {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_worker_observes_what_the_executor_does_in_process() {
+fn worker_results_match_in_process_execution() {
     let guests = Guests::load();
     let mut context = probe(&guests, "context", &Probe::Context("K".into()));
     context.args = vec!["a".into(), "bc".into()];
@@ -96,7 +96,7 @@ fn a_worker_observes_what_the_executor_does_in_process() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_guest_sees_only_the_variables_of_its_request() {
+fn guest_environment_excludes_host_variables() {
     let guests = Guests::load();
     // Set for this process, which starts the worker, but not in the request.
     assert!(std::env::var_os("PATH").is_some());
@@ -109,7 +109,7 @@ fn a_guest_sees_only_the_variables_of_its_request() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_worker_past_its_deadline_is_killed() {
+fn deadline_terminates_worker() {
     let guests = Guests::load();
     let worker = limited(300, Duration::from_secs(2));
     let error = execution_error(resolve(worker, &probe(&guests, "spin", &Probe::Spin)));
@@ -118,7 +118,7 @@ fn a_worker_past_its_deadline_is_killed() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_worker_past_its_cpu_limit_ends_without_an_outcome() {
+fn cpu_limit_terminates_worker_without_outcome() {
     let guests = Guests::load();
     let cpu = limited(1, Duration::from_secs(300));
     let error = execution_error(resolve(cpu, &probe(&guests, "spin", &Probe::Spin)));
@@ -131,7 +131,7 @@ fn a_worker_past_its_cpu_limit_ends_without_an_outcome() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_node_data_limit_confines_its_worker() {
+fn node_data_limit_bounds_worker_allocations() {
     let guests = Guests::load();
     // The same probe passes without a data limit in the end-to-end run (`cli/tests/e2e`).
     let memory = Execution {

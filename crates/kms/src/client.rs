@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn the_signed_headers_must_name_this_request() {
+    fn signed_headers_must_match_operation_and_endpoint() {
         let checked = checked_headers(&signed(), Operation::Decrypt, ENDPOINT).unwrap();
         assert_eq!(checked[1], ("host".to_owned(), ENDPOINT.to_owned()));
         assert!(checked_headers(&signed(), Operation::GenerateDataKey, ENDPOINT).is_err());
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_keys_refusals_are_told_by_their_type() {
+    fn new_key_errors_are_identified_by_type() {
         let refused = |body: &str| KmsError::Api {
             status: 400,
             message: api_message(body.as_bytes()),
@@ -570,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn an_error_message_is_cut_at_a_character_boundary() {
+    fn error_message_truncation_preserves_utf8() {
         // The type, a space and 490 letters are 511 bytes, so a cut at 512 bytes would split
         // the two-byte character that follows.
         let message = format!("{}é{}", "a".repeat(490), "b".repeat(100));
