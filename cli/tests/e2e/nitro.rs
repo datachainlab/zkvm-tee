@@ -63,13 +63,13 @@ fn sp1_keys_seal_restore_and_refuse_tampered_files() {
 
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
-fn risc0_server_seals_serves_and_restores() {
+fn risc0_server_restores_and_serves() {
     serve(Zkvm::Risc0);
 }
 
 #[test]
 #[ignore = "needs a Nitro instance and the EIFs: make nitro-e2e"]
-fn sp1_server_seals_serves_and_restores() {
+fn sp1_server_restores_and_serves() {
     serve(Zkvm::Sp1);
 }
 
@@ -82,7 +82,7 @@ fn sealed_key_opens_only_for_its_own_eif() {
     let images = [Zkvm::Risc0, Zkvm::Sp1].map(|zkvm| Image::new(zkvm, "cross"));
     for (run, image) in &images {
         let enclave = image.start(run, "seal");
-        let sealed = run.json(&image.init(&enclave, "sealed.bin", "seal.cbor"));
+        let sealed = run.json(&image.create(&enclave, "sealed.bin", "seal.cbor"));
         assert!(sealed["sealed"]["new"].is_object(), "{sealed}");
     }
     for (i, (run, image)) in images.iter().enumerate() {
@@ -90,8 +90,18 @@ fn sealed_key_opens_only_for_its_own_eif() {
         let theirs = other_run.read("sealed.bin");
         let file = run.write("theirs.bin", &theirs);
         let enclave = image.start(run, "their-file");
-        let args = image.init(&enclave, &file, "their-file.cbor");
-        run.refused(&args, "AccessDeniedException");
+        run.refused(
+            &image.init(&enclave, &file, "their-file.cbor"),
+            "is not allowed",
+        );
+        // Admit this image's document to exercise KMS's policy on the other image's key.
+        let mut key: SealedKey = postcard::from_bytes(&theirs).unwrap();
+        key.document.document = run.read("seal.cbor");
+        let file = run.write("their-key.bin", &postcard::to_allocvec(&key).unwrap());
+        run.refused(
+            &image.init(&enclave, &file, "their-key.cbor"),
+            "AccessDeniedException",
+        );
         drop(enclave);
         assert_eq!(run.read("theirs.bin"), theirs);
     }
@@ -111,7 +121,7 @@ fn nothing_is_signed_for_an_enclave_of_another_image() {
         let signing = image.signer(run, "signer", &[other.measurement.as_str()]);
         for signer in [None, Some(&signing.address)] {
             let enclave = image.start(run, "other");
-            let mut init = image.init(&enclave, "sealed.bin", "generation.cbor");
+            let mut init = image.create(&enclave, "sealed.bin", "generation.cbor");
             let named = init.iter().position(|arg| arg == "--measurement").unwrap() + 1;
             init[named].clone_from(&other.measurement);
             if let Some(address) = signer {
@@ -144,7 +154,11 @@ fn enclaves_of(zkvm: Zkvm) {
 fn serve(zkvm: Zkvm) {
     let _turn = turn();
     let (run, image) = Image::new(zkvm, "serve");
+    let enclave = image.start(&run, "create");
+    run.ok(&image.create(&enclave, "sealed.bin", "created.cbor"));
+    drop(enclave);
     host_server(&run, &image.measurement, |label| image.start(&run, label));
+    assert_eq!(run.read("generation.cbor"), run.read("created.cbor"));
 }
 
 /// An enclave seals a new key under a KMS key that it creates, and its generation document
@@ -158,7 +172,7 @@ fn sealing(zkvm: Zkvm) {
     let (run, image) = Image::new(zkvm, "sealing");
     let stdin = zkvm.leaf_stdin(b"hello from the e2e");
     let enclave = image.start(&run, "seal");
-    let sealed = run.json(&image.init(&enclave, "sealed.bin", "seal.cbor"));
+    let sealed = run.json(&image.create(&enclave, "sealed.bin", "seal.cbor"));
     assert_eq!(sealed["sealed"]["new"]["file"], "sealed.bin", "{sealed}");
     assert_eq!(sealed["sealed"]["kms_key"], run.sealed_under("sealed.bin"));
     assert_eq!(sealed["kms_sealed"], true, "{sealed}");
@@ -177,23 +191,10 @@ fn sealing(zkvm: Zkvm) {
         let enclave = image.start(&run, label);
         let mut init = image.init(&enclave, &backup, &document);
         if let Some(address) = signed_at {
-            // A wrong pin must fail before even connecting to the signing service.
-            let mut wrong = hex::decode(signer.strip_prefix("0x").unwrap()).unwrap();
-            wrong[0] ^= 1;
-            let mut refused = init.clone();
-            refused.extend([
-                "--restore-signer".into(),
-                hex::encode(wrong),
-                "--signer".into(),
-                "127.0.0.1:0".into(),
-            ]);
-            run.refused(&refused, "from --restore-signer");
-            init.extend([
-                "--restore-signer".into(),
-                signer.clone(),
-                "--signer".into(),
-                address.clone(),
-            ]);
+            let mut duplicate = image.create(&enclave, &backup, &document);
+            duplicate.extend(["--signer".into(), "127.0.0.1:0".into()]);
+            run.refused(&duplicate, "already exists");
+            init.extend(["--signer".into(), address.clone()]);
         }
         let restored = run.json(&init);
         assert_eq!(restored["sealed"]["restored"], backup, "{restored}");
@@ -212,7 +213,7 @@ fn sealing(zkvm: Zkvm) {
     for (part, reason) in [
         ("data_key", "InvalidCiphertextException"),
         ("key", "the sealed key does not open under its data key"),
-        ("document", "the restored key's generation document"),
+        ("document", "the generation document of the sealed key"),
     ] {
         let file = run.write(&format!("tampered-{part}.bin"), &tampered(&original, part));
         let enclave = image.start(&run, &format!("tampered-{part}"));
@@ -333,8 +334,7 @@ impl Image {
         process
     }
 
-    /// `nitro init` with the enclave's key sealed in `sealed`: a new key, under a KMS key that
-    /// the enclave creates, if the file does not exist, else the key it holds.
+    /// Restore the key from `sealed`.
     fn init(&self, enclave: &Enclave, sealed: &str, document: &str) -> Vec<String> {
         [
             "nitro",
@@ -352,6 +352,12 @@ impl Image {
         ]
         .map(str::to_owned)
         .to_vec()
+    }
+
+    fn create(&self, enclave: &Enclave, sealed: &str, document: &str) -> Vec<String> {
+        let mut args = self.init(enclave, sealed, document);
+        args.push("--create-sealed-key".into());
+        args
     }
 }
 

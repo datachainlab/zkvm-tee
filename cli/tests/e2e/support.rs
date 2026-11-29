@@ -206,8 +206,7 @@ impl Zkvm {
 pub enum Platform {
     /// Simulated enclaves, whose documents verify under the simulation root.
     Simulated,
-    /// Nitro enclaves, whose documents verify under the AWS Nitro root, and whose keys
-    /// `nitro serve` seals with AWS KMS in this region.
+    /// Nitro enclaves, whose documents verify under the AWS Nitro root. Sealing uses this region.
     Nitro { region: String },
 }
 
@@ -950,7 +949,6 @@ impl Run {
         args.extend(self.root());
         let verified = self.json(&args);
         assert_eq!(verified["signer"], identity["signer"], "{verified}");
-        // On Nitro the server has the enclave seal its key, and the document says so.
         assert_eq!(identity["kms_sealed"], self.nitro(), "{identity}");
         assert_eq!(verified["kms_sealed"], self.nitro(), "{verified}");
         string(&identity["signer"])
@@ -1044,12 +1042,10 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
             "us-east-1",
             "--sealed",
             "missing.bin",
-            "--restore-signer",
-            &signer,
             "--signer",
             "127.0.0.1:0",
         ],
-        "needs an existing sealed key",
+        "read missing.bin",
     );
     let (same, other) = run.boot_and_admit(&second, "second.cbor", Some(&measurement));
     assert_eq!(same, measurement);
@@ -1061,12 +1057,8 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     run.onchain(&["first.cbor", "second.cbor"], &leaf, &compose);
 }
 
-/// `nitro serve` in front of a waiting enclave of the image of `measurement`, which `start`
-/// starts. It boots the enclave (on Nitro with its key sealed) and keeps its identity, serves its
-/// identity, status and executions to token holders, gives a named program its data limit, runs
-/// an ELF of a request only with `untrusted`, refuses an enclave of another measurement and a
-/// public address without tokens, and after a restart takes the running enclave's identity from
-/// the kept document. On Nitro, it then boots a new enclave with the same key, restored.
+/// Serve a waiting enclave, attach again after a server restart and, on Nitro, restore the
+/// same sealed key after replacing the enclave.
 pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave) {
     let enclave = start("enclave");
     let guest = |name| run.zkvm.guest(name).to_str().unwrap().to_owned();
@@ -1125,14 +1117,11 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
     let other = "00".repeat(32);
     run.refused(
         &run.serve_args(&enclave, &other, "programs.json"),
-        "is not admitted",
+        "is not allowed",
     );
     // Restarted, it takes the running enclave's identity from the kept document; with
     // `untrusted`, it runs the ELF of a request, under those limits.
-    let mut args = run.serve_args(&enclave, measurement, "untrusted.json");
-    if run.nitro() {
-        args.extend(["--restore-signer".into(), signer.clone()]);
-    }
+    let args = run.serve_args(&enclave, measurement, "untrusted.json");
     let server = run.serve("second", &args);
     assert_eq!(run.served_identity(&server.address, measurement), signer);
     run.served_elf(&server.address, &leaf["claim"], &signer);
@@ -1153,8 +1142,7 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
         let kept = run.read("generation.cbor");
         fs::remove_file(run.dir.join("generation.cbor")).unwrap();
         let enclave = start("restored");
-        let mut args = run.serve_args(&enclave, measurement, "programs.json");
-        args.extend(["--restore-signer".into(), signer.clone()]);
+        let args = run.serve_args(&enclave, measurement, "programs.json");
         let server = run.serve("restored", &args);
         assert_eq!(run.served_identity(&server.address, measurement), signer);
         assert_eq!(run.read("generation.cbor"), kept);

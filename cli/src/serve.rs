@@ -10,15 +10,14 @@
 use crate::{
     Zkvm,
     nitro::{
-        Client, Job, Sp1Client, image_policy, measurement_digest, read, read_sealed, report_risc0,
-        report_sp1,
+        Client, Job, Sp1Client, image_policy, measurement_digest, read, report_risc0, report_sp1,
     },
     now_ms,
     output::Output,
-    sealing::{Began, KmsOpts},
+    sealing::{Began, KmsOpts, read_for_restore},
     verifiers,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -182,16 +181,17 @@ impl Serve {
             Ok(_) => self.kept(now_ms()?),
             Err(ClientError::Enclave(report)) if report.message.contains("waits for Init") => {
                 let mut out = Output::new(false);
-                let document = match &self.sealing.kms {
-                    Some(region) => self.sealing.init(
+                let document = if self.sealing.kms.is_some() {
+                    self.sealing.init(
                         &self.address,
                         &mut client,
-                        region,
+                        false,
                         self.measurement,
                         began,
                         &mut out,
-                    )?,
-                    None => client.init()?,
+                    )?
+                } else {
+                    client.init()?
                 };
                 crate::files::write_replacing(&self.document, &document.document)?
                     .warn("the generation document", &self.document);
@@ -208,22 +208,19 @@ impl Serve {
     /// The generation document of a running enclave: `--document`, or the one in `--sealed`.
     fn kept(&self, now_ms: u64) -> Result<Evidence> {
         let kept = self.document.try_exists()?;
-        if kept && self.sealing.restore_signer.is_none() {
-            return Ok(Evidence {
-                kind: PlatformKind::Nitro,
-                document: read(&self.document)?,
-            });
-        }
         let Some(file) = self.sealing.sealed.as_deref() else {
-            bail!(
+            ensure!(
+                kept,
                 "the enclave runs, and {} does not exist: give the generation document of its \
                  Init, or restart the enclave",
                 self.document.display()
             );
+            return Ok(Evidence {
+                kind: PlatformKind::Nitro,
+                document: read(&self.document)?,
+            });
         };
-        let document = read_sealed(file)?.document;
-        self.sealing
-            .check_restore(&document, self.measurement, now_ms)?;
+        let document = read_for_restore(file, self.measurement, now_ms)?.document;
         if kept {
             ensure!(
                 read(&self.document)? == document.document,
@@ -780,21 +777,20 @@ mod tests {
     const STUCK: Duration = Duration::from_secs(10);
 
     #[test]
-    fn pinned_restore_requires_sealed_file_even_with_saved_document() {
+    fn kms_serve_requires_sealed_file_even_with_saved_document() {
         use clap::Parser as _;
         let (sealed, signer) = crate::sealing::tests::restore_fixture();
         let line = format!(
             "zkvm-tee nitro serve 127.0.0.1:0 --zkvm risc0 --measurement {} --programs P \
-             --document D --kms us-east-1 --sealed F --restore-signer {}",
+             --document D --kms us-east-1 --sealed F",
             signer.measurement,
-            hex::encode(signer.address)
         );
         let cli = crate::Cli::try_parse_from(line.split_whitespace()).unwrap();
         let crate::Command::Nitro(crate::nitro::NitroCommand::Serve(mut serve)) = cli.command
         else {
             unreachable!()
         };
-        let dir = std::env::temp_dir().join(format!("zkvm-tee-serve-pin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zkvm-tee-serve-kms-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("sealed.bin");
         serve.sealing.sealed = Some(file.clone());
@@ -804,6 +800,7 @@ mod tests {
         let now = signer.issued_at_ms;
         assert_eq!(serve.kept(now).unwrap(), sealed.document);
         assert_eq!(fs::read(&serve.document).unwrap(), sealed.document.document);
+        assert_eq!(serve.kept(now).unwrap(), sealed.document);
         fs::write(&serve.document, b"another document").unwrap();
         assert!(serve.kept(now).is_err());
         fs::write(&serve.document, &sealed.document.document).unwrap();
@@ -811,7 +808,6 @@ mod tests {
         assert!(serve.kept(now).is_err());
         fs::remove_file(&serve.document).unwrap();
         fs::write(&file, postcard::to_allocvec(&sealed).unwrap()).unwrap();
-        serve.sealing.restore_signer = None;
         serve.measurement = [0; 32].into();
         assert!(serve.kept(now).is_err());
         assert!(!serve.document.exists());

@@ -62,7 +62,7 @@ fn resolved(path: &Path) -> Result<PathBuf> {
 }
 
 /// Whether the name is taken, including by a dangling symlink.
-pub(crate) fn taken(file: &Path) -> Result<bool> {
+fn taken(file: &Path) -> Result<bool> {
     match fs::symlink_metadata(file) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -100,7 +100,7 @@ impl SealedKeyCreation {
         let (lock, metadata) = acquire_sealing_lock(&path)?;
         ensure!(
             !taken(file)?,
-            "{} already exists; retry to restore its key",
+            "{} already exists. Omit --create-sealed-key to restore its key",
             file.display()
         );
         let pending = Self::pending_path(file);

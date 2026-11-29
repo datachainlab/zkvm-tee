@@ -222,18 +222,15 @@ mod tests {
         let check = |command: &str| {
             let line = format!("{command} --simulation");
             parses(&line, true);
-            let signer = "--restore-signer 0x0000000000000000000000000000000000000002";
             for option in [
                 "--kms REGION",
                 "--sealed FILE",
-                signer,
                 "--signer ADDRESS",
                 "--external-proxy",
                 "--proxy-port 8000",
             ] {
                 parses(&format!("{line} {option}"), false);
             }
-            parses(&format!("{line} --sealed FILE {signer}"), false);
         };
         check("nitro init 127.0.0.1:5005 --document D");
         #[cfg(feature = "serve")]
@@ -244,26 +241,28 @@ mod tests {
     }
 
     #[test]
-    fn restore_signer_requires_kms_and_sealed_file() {
-        let signer = "0x0000000000000000000000000000000000000002";
+    fn only_kms_init_can_create_a_sealed_key() {
         let init = "nitro init vsock:16:5005 --document D";
-        parses(&format!("{init} --restore-signer {signer}"), false);
+        let create = "--create-sealed-key";
+        parses(&format!("{init} {create}"), false);
+        parses(&format!("{init} --simulation {create}"), false);
+        parses(&format!("{init} --kms REGION {create}"), false);
+        parses(&format!("{init} --sealed F {create}"), false);
+        parses(&format!("{init} --sealed F --kms REGION {create}"), true);
         parses(
-            &format!("{init} --kms REGION --restore-signer {signer}"),
+            &format!("{init} --sealed F --kms REGION {create} --simulation"),
             false,
         );
-        parses(
-            &format!("{init} --sealed F --restore-signer {signer}"),
-            false,
-        );
-        parses(
-            &format!("{init} --sealed F --kms REGION --restore-signer 0x01"),
-            false,
-        );
-        parses(
-            &format!("{init} --sealed F --kms REGION --restore-signer {signer}"),
-            true,
-        );
+        #[cfg(feature = "serve")]
+        {
+            let serve = format!(
+                "nitro serve vsock:16:5005 --document D --programs P --zkvm risc0 --measurement {} \
+                 --sealed F --kms REGION",
+                "00".repeat(32)
+            );
+            parses(&serve, true);
+            parses(&format!("{serve} {create}"), false);
+        }
     }
 
     #[test]

@@ -73,10 +73,11 @@ For a key that lasts only for this enclave's lifetime, initialize it with this c
 zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --document generation.cbor
 ```
 
-`init` saves the generation document for
-[registration](../contracts/README.md#allow-an-enclave-image-and-register-its-key). It verifies
-the document under the AWS Nitro root, checks the expected measurement and prints the signer
-address. To inspect the saved document on any machine:
+`init` saves the Nitro generation document for
+[registration](../contracts/README.md#allow-an-enclave-image-and-register-its-key). The document
+records the public address of the enclave's receipt-signing key when the key is created.
+`init` verifies the document under the AWS Nitro root, checks the expected measurement and prints
+that address as `signer`. You can inspect the saved document on any machine.
 
 ```sh
 zkvm-tee nitro identity generation.cbor --measurement DIGEST
@@ -166,28 +167,31 @@ parent port, or `--external-proxy` if a `vsock-proxy` already serves that port.
 
 **Create a signer.** Choose an unused `--sealed` path in a directory that supports file locks,
 hard links and directory sync. Reserve `FILE.lock` and `FILE.pending` for the CLI.
-A second creation attempt fails while the first holds the lock. Forward the CLI's stderr
+Creation stops before requesting a KMS key if the destination exists or another creator holds
+the lock. Forward the CLI's stderr
 to off-instance logs from the first boot so you can [trace a KMS key](#recover-an-interrupted-first-boot)
 if you lose the working disk. Run this command on the parent once the
 [enclave is waiting for initialization](#start-and-admit-an-enclave).
 
 ```sh
 zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
-  --sealed signing-key.sealed --document generation.cbor
+  --create-sealed-key --sealed signing-key.sealed --document generation.cbor
 ```
 
 [Back up the sealed file and record its signer](#what-to-persist) before registration or service.
 
 **Replace an instance or add a replica.** Fetch the recorded version of the sealed file onto
 each new parent. Start an enclave with the same PCR0–2 and use the original KMS account and
-region with permission to decrypt that key. Supply the signer address from deployment configuration:
+region with permission to decrypt that key.
 
 ```sh
 zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
-  --sealed signing-key.sealed --restore-signer SIGNER --document generation.cbor
+  --sealed signing-key.sealed --document generation.cbor
 ```
 
-`--restore-signer` stops initialization if the file is missing or its identity differs.
+A missing sealed file stops the restore. If your deployment pins a signer, compare the address
+printed by `init` or [`nitro identity`](#start-and-admit-an-enclave) with the configured address
+before routing traffic.
 All replicas share the signer's existing registration and expiry in each registry.
 Keep a restored instance on standby or add it to routing. When replacing a serving instance,
 route new requests to the replacement, drain the old instance, then stop its enclave.
@@ -197,10 +201,7 @@ route new requests to the replacement, drain the old instance, then stop its enc
 - **For each KMS-sealed signer, back up only the completed `--sealed FILE`.** The working
   directory can be on ephemeral storage. Before registering the signer or serving traffic,
   copy the file to versioned storage outside the instance. Read that version back and compare
-  it with the original (for example,
-  `cmp signing-key.sealed retrieved.sealed`). Run
-  `zkvm-tee nitro identity --sealed retrieved.sealed --measurement DIGEST` and match the
-  reported signer to the address from initialization.
+  it with the original (for example, `cmp signing-key.sealed retrieved.sealed`).
   The file contains the encrypted signing key, wrapped data key, KMS key ARN and original
   generation document. Keep the corresponding KMS key usable for as long as you need to restore
   the signer. A successful restore writes the original document to `--document`.
@@ -290,13 +291,13 @@ command after either the server process or its enclave restarts:
 ```sh
 zkvm-tee nitro serve vsock:16:5005 --zkvm risc0 --measurement DIGEST \
   --programs programs.json --document generation.cbor --listen 127.0.0.1:8080 \
-  --kms REGION --sealed signing-key.sealed --restore-signer SIGNER
+  --kms REGION --sealed signing-key.sealed
 ```
 
 With a waiting enclave, this restores the [backed-up signer](#first-boot-and-restoration) and
 writes its generation document. With a running enclave, the server reads the sealed file and
-checks any existing `--document` against it. For an unsealed deployment, omit all three KMS
-options. The server then initializes a waiting enclave with a fresh key or reads the saved
+checks any existing `--document` against it. For an unsealed deployment, omit `--kms` and
+`--sealed`. The server then initializes a waiting enclave with a fresh key or reads the saved
 `--document` of a running enclave. In each case it verifies the document against `--measurement`
 and checks every receipt against that signer's address.
 
@@ -431,13 +432,13 @@ target chain before that cutoff, allowing time for retries.
 
    ```sh
    zkvm-tee nitro init vsock:17:5005 --measurement DIGEST --kms REGION \
-     --sealed signing-key-2.sealed --document generation-2.cbor
+     --create-sealed-key --sealed signing-key-2.sealed --document generation-2.cbor
    ```
 
-   [Back up and verify](#what-to-persist) the completed file under a new version. Restore
-   that version on each new replica with `--restore-signer` set to the new address.
-   For an unsealed deployment, omit `--kms` and `--sealed`. Each enclave then generates
-   its own signer and needs its own registration.
+   [Back up and verify](#what-to-persist) the completed file under a new version.
+   [Restore that version](#first-boot-and-restoration) on each new replica. For an unsealed
+   deployment, [initialize each enclave](#start-and-admit-an-enclave) with its own signer
+   and register each one.
 3. **Register the new signer.** Submit its generation document to each target registry.
    With `nitro-validator`, registration must land while the certificate chain is valid.
    After the required confirmations, use `ethereum signer` to check the new signer's
@@ -505,7 +506,7 @@ KMS opens none of the image's sealed keys for it.
   scheduling a KMS key for deletion.
 - **Failed restore.** Keep the original sealed file and its KMS key. If the enclave booted but
   its identity could not be verified, terminate it by ID. [Retry the restore](#first-boot-and-restoration)
-  on the approved image with `--restore-signer` set to the signer in the deployment configuration.
+  on the approved image with the recorded version of the sealed file.
 
 ### Recover an interrupted first boot
 
@@ -518,9 +519,8 @@ An empty `FILE.lock` is normal after success.
 1. Stop first-boot attempts for this path, including automatic restarts. Preserve the record
    and any copies of `FILE` and `FILE.pending`. A pending file may be incomplete. Check each
    candidate with `zkvm-tee nitro identity --sealed CANDIDATE --measurement DIGEST` and compare
-   its signer to the recorded signer. Test a matching copy using `--restore-signer` on the same
-   image and [confirm it can sign](#check-an-enclave). Back up the verified sealed file and
-   keep its KMS key.
+   its signer to the recorded signer. Restore a matching copy on the same image and
+   [confirm it can sign](#check-an-enclave). Back up the verified sealed file and keep its KMS key.
 2. If no complete copy survives, the KMS key alone cannot restore the signer. Terminate the
    interrupted enclave by ID if it still runs.
    [Reconcile its KMS request](#identify-a-key-left-by-an-interrupted-boot).

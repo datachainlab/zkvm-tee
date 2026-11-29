@@ -1,7 +1,7 @@
 //! KMS sealing and restoration for Nitro enclaves. The host relays KMS traffic and has
 //! requests signed for the configured image, either locally or through a `sealing signer`.
 use crate::{
-    files::{Published, SealedKeyCreation, same_file, taken},
+    files::{Published, SealedKeyCreation, same_file},
     nitro::{Client, address, eif_pcrs, image_policy, measurement_digest, read_sealed},
     now_ms,
     output::{Output, Written},
@@ -35,11 +35,10 @@ use zkvm_tee_kms::{
 use zkvm_tee_protocol::{Booted, KmsRequest, SealedKey, Sealing};
 use zkvm_tee_types::{Address, Evidence, Measurement, MeasurementDigest, PlatformKind, ReportData};
 
-/// What `init` and `serve` say on their standard error once they have signed the creation of
-/// a KMS key: this, then the address of the signing key that the KMS key is for.
+/// What `init` writes to stderr when it signs a KMS key creation, followed by the signing address.
 pub const SIGNED_CREATION: &str = "signed the creation of a KMS key for the signing key ";
-/// What they say once a request for a data key that they signed names the KMS key that the
-/// enclave created: this, then the signing key's address, `: ` and the KMS key's ARN.
+/// What `init` writes when the data key request names the new KMS key, followed by the signing
+/// address, `: ` and the KMS key's ARN.
 pub const NAMED_KEY: &str = "the enclave names the KMS key that it created for ";
 /// How far an enclave's clock may be from this machine's (seconds).
 const CLOCK_MARGIN_S: u64 = 60;
@@ -90,16 +89,12 @@ fn startable(open: Duration) -> Result<()> {
 #[derive(Debug, Args)]
 #[group(conflicts_with = "simulation")]
 pub struct KmsOpts {
-    /// Use AWS KMS in REGION for an enclave of `--measurement`. Restore an existing sealed key
-    /// or, unless `--restore-signer` is given, seal a new signing key under a new KMS key.
+    /// Use AWS KMS in REGION for an enclave of `--measurement`.
     #[arg(long, value_name = "REGION", requires = "sealed")]
     pub kms: Option<String>,
-    /// The sealed key.
+    /// The sealed signing key to restore, or the destination when creating one.
     #[arg(long, value_name = "FILE", requires = "kms")]
     pub sealed: Option<PathBuf>,
-    /// Require an existing sealed key whose generation document names this signing address.
-    #[arg(long, value_name = "SIGNER", value_parser = address, requires = "sealed")]
-    pub restore_signer: Option<Address>,
     /// The parent's vsock port for the enclave's KMS connections, which this process relays to
     /// the region's KMS endpoint while it boots the enclave.
     #[arg(long, default_value_t = 8000, requires = "kms")]
@@ -138,7 +133,8 @@ impl KmsOpts {
     }
 
     /// Bind local or remote signing to this image and the credentials' account and region.
-    fn signing(&self, region: &str, measurement: MeasurementDigest) -> Result<(Location, Signing)> {
+    fn signing(&self, measurement: MeasurementDigest) -> Result<(Location, Signing)> {
+        let region = self.kms.as_deref().context("no --kms")?;
         let (location, sign): (Location, Signing) = if let Some(address) = &self.signer {
             let (location, sign) = remote_signer(address.clone())?;
             // The signer signs for the images that it was started for, which may be more.
@@ -158,63 +154,23 @@ impl KmsOpts {
         Ok((location, sign))
     }
 
-    fn key_to_restore(
-        &self,
-        file: &Path,
-        measurement: MeasurementDigest,
-        now_ms: u64,
-    ) -> Result<Option<SealedKey>> {
-        if !taken(file)? {
-            ensure!(
-                self.restore_signer.is_none(),
-                "--restore-signer needs an existing sealed key at {}",
-                file.display()
-            );
-            return Ok(None);
-        }
-        let key = read_sealed(file)?;
-        if self.restore_signer.is_some() {
-            self.check_restore(&key.document, measurement, now_ms)?;
-        }
-        Ok(Some(key))
-    }
-
-    pub(crate) fn check_restore(
-        &self,
-        document: &Evidence,
-        measurement: MeasurementDigest,
-        now_ms: u64,
-    ) -> Result<()> {
-        let signer = sealed_signer(document, measurement, &verifiers(false), now_ms)?;
-        if let Some(expected) = self.restore_signer {
-            ensure!(
-                signer.address == expected,
-                "the sealed key names signer 0x{}, expected 0x{} from --restore-signer",
-                hex::encode(signer.address),
-                hex::encode(expected)
-            );
-        }
-        Ok(())
-    }
-
     /// Boot an enclave, signing its KMS requests for `measurement`.
     pub(crate) fn init(
         &self,
         address: &str,
         client: &mut Client,
-        region: &str,
+        create: bool,
         measurement: MeasurementDigest,
         began: Began,
         out: &mut Output,
     ) -> Result<Evidence> {
         let file = self.sealed.as_deref().context("no --sealed")?;
-        let sealed = self.key_to_restore(file, measurement, now_ms()?)?;
-        let creation = if sealed.is_none() {
-            Some(SealedKeyCreation::acquire(file)?)
+        let (sealed, creation) = if create {
+            (None, Some(SealedKeyCreation::acquire(file)?))
         } else {
-            None
+            (Some(read_for_restore(file, measurement, now_ms()?)?), None)
         };
-        let (location, mut sign) = self.signing(region, measurement)?;
+        let (location, mut sign) = self.signing(measurement)?;
         if let Some(sealed) = &sealed {
             ensure!(
                 KeyArn::parse(&sealed.key_arn)?.location() == &location,
@@ -257,6 +213,17 @@ impl KmsOpts {
         kept.report(file, out)?;
         Ok(booted.document)
     }
+}
+
+/// Check the sealed key's generation document against the expected image before it is used.
+pub(crate) fn read_for_restore(
+    file: &Path,
+    measurement: MeasurementDigest,
+    now_ms: u64,
+) -> Result<SealedKey> {
+    let key = read_sealed(file)?;
+    sealed_signer(&key.document, measurement, &verifiers(false), now_ms)?;
+    Ok(key)
 }
 
 /// Write `line` to the standard error, under its lock: a line of the record of a boot's KMS
@@ -1236,16 +1203,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pinned_restore_requires_matching_signer_and_image() {
+    fn restore_requires_an_existing_sealed_key_of_the_image() {
         let (sealed, signer) = restore_fixture();
         let image = signer.measurement;
         let now = signer.issued_at_ms;
         let path = std::env::temp_dir().join(format!("zkvm-tee-restore-{}", std::process::id()));
         let _ = fs::remove_file(&path);
-        let mut options = KmsOpts {
+        let options = KmsOpts {
             kms: Some("us-east-1".into()),
             sealed: Some(path.clone()),
-            restore_signer: None,
             proxy_port: 8000,
             external_proxy: false,
             signer: None,
@@ -1256,17 +1222,12 @@ pub(crate) mod tests {
         ] {
             assert!(options.check_document(&reserved).is_err());
         }
-        assert_eq!(options.key_to_restore(&path, image, now).unwrap(), None);
-        options.restore_signer = Some(signer.address);
-        assert!(options.key_to_restore(&path, image, now).is_err());
+        assert!(read_for_restore(&path, image, now).is_err());
+        fs::write(&path, b"invalid").unwrap();
+        assert!(read_for_restore(&path, image, now).is_err());
         fs::write(&path, postcard::to_allocvec(&sealed).unwrap()).unwrap();
-        assert_eq!(
-            options.key_to_restore(&path, image, now).unwrap(),
-            Some(sealed)
-        );
-        assert!(options.key_to_restore(&path, [0; 32].into(), now).is_err());
-        options.restore_signer = Some([0; 20]);
-        assert!(options.key_to_restore(&path, image, now).is_err());
+        assert_eq!(read_for_restore(&path, image, now).unwrap(), sealed);
+        assert!(read_for_restore(&path, [0; 32].into(), now).is_err());
         fs::remove_file(path).unwrap();
     }
 
@@ -1815,16 +1776,15 @@ pub(crate) mod tests {
             pcr1: [2; 48],
             pcr2: [3; 48],
         };
-        let options = KmsOpts {
+        let mut options = KmsOpts {
             kms: Some("us-east-1".into()),
             sealed: None,
-            restore_signer: None,
             proxy_port: 8000,
             external_proxy: false,
             signer: Some(address),
         };
         // As `init --kms --signer ADDRESS` makes its signer.
-        let (location, mut sign) = options.signing("us-east-1", named.digest()).unwrap();
+        let (location, mut sign) = options.signing(named.digest()).unwrap();
         assert_eq!(location, Location::new(ACCOUNT, "us-east-1").unwrap());
         assert!(sign(&creation([&[1; 48], &[2; 48], &[3; 48]])).is_ok());
         // The creation of a key of another image stays here.
@@ -1833,7 +1793,8 @@ pub(crate) mod tests {
         drop(sign);
         assert_eq!(received.try_iter().collect::<Vec<_>>(), ["CreateKey"]);
         // The signer signs for its own region, which `--kms` is to name.
-        assert!(options.signing("eu-west-1", named.digest()).is_err());
+        options.kms = Some("eu-west-1".into());
+        assert!(options.signing(named.digest()).is_err());
     }
 
     #[test]

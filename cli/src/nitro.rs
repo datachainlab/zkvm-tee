@@ -37,9 +37,8 @@ pub(crate) type Sp1Client = zkvm_tee_host::Client<Stream<Connection>, Sp1>;
 
 #[derive(Debug, Subcommand)]
 pub enum NitroCommand {
-    /// Boot a waiting enclave: it generates its signing key, or with `--kms` seals a new key or
-    /// restores a sealed one, and returns its generation document, which `--document` keeps: the
-    /// enclave does not serve it again.
+    /// Boot a waiting enclave and save its generation document. With `--kms`, restore the
+    /// sealed key, or create one with `--create-sealed-key`.
     Init(Init),
     /// An enclave's identity, from its generation document: its measurement, its key, and
     /// whether the enclave sealed the key with AWS KMS, verified under the AWS Nitro root, and
@@ -199,21 +198,22 @@ pub struct Init {
     pub check: Check,
     #[command(flatten)]
     pub sealing: KmsOpts,
+    /// Create a signing key and its KMS key. The destination given by `--sealed` must be unused.
+    #[arg(long, requires = "sealed", conflicts_with = "simulation")]
+    pub create_sealed_key: bool,
 }
 
 impl Init {
     fn run(&self) -> Result<()> {
         // With `--kms`, the image whose enclaves have their KMS requests signed: the enclave
         // at the address is not known before it has booted.
-        let sealing = match &self.sealing.kms {
-            Some(region) => Some((
-                region,
-                self.check.measurement.context(
-                    "--kms needs --measurement: the enclave's KMS requests are signed only for \
-                     an enclave of that image",
-                )?,
-            )),
-            None => None,
+        let sealing = if self.sealing.kms.is_some() {
+            Some(self.check.measurement.context(
+                "--kms needs --measurement: the enclave's KMS requests are signed only for \
+                 an enclave of that image",
+            )?)
+        } else {
+            None
         };
         self.sealing.check_document(&self.document)?;
         // With `--json` the files' names are part of the output: found unfit before the
@@ -232,10 +232,14 @@ impl Init {
         let file = &self.document;
         let address = &self.address;
         let document = match sealing {
-            Some((region, measurement)) => {
-                self.sealing
-                    .init(address, &mut client, region, measurement, began, &mut out)?
-            }
+            Some(measurement) => self.sealing.init(
+                address,
+                &mut client,
+                self.create_sealed_key,
+                measurement,
+                began,
+                &mut out,
+            )?,
             None => client.init()?,
         };
         crate::files::write_replacing(file, &document.document)?
@@ -254,7 +258,7 @@ pub struct Identity {
     /// The enclave's generation document, as `init --document` writes it.
     #[arg(required_unless_present = "sealed", conflicts_with = "sealed")]
     pub document: Option<PathBuf>,
-    /// The sealed key that `init --kms --sealed` writes, which holds the key's generation
+    /// The sealed key that `init --create-sealed-key` writes, which holds the key's generation
     /// document and names a KMS key as the one that the enclave created for it.
     #[arg(long, value_name = "FILE")]
     pub sealed: Option<PathBuf>,
