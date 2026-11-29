@@ -6,12 +6,13 @@ use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
     fs,
-    io::{Read, Write as _},
+    io::{self, Read, Write as _},
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
+    sync::OnceLock,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use zkvm_tee_cli::sealing::{NAMED_KEY as CREATED, SIGNED_CREATION as CREATION};
 use zkvm_tee_protocol::SealedKey;
@@ -278,80 +279,104 @@ pub struct Run {
     pub dir: PathBuf,
 }
 
-/// The file that marks a test directory whose KMS keys are settled.
-const SETTLED: &str = "kms-keys.settled";
+const KEYS_LEFT: &str = "kms-keys-left.txt";
 
-/// The KMS keys that a test's enclaves created, as its commands said on their standard error
-/// while they signed the enclaves' requests (the command line's `SIGNED_CREATION`, then its
-/// `NAMED_KEY`): a record that waits neither for a sealed key to be written nor for the
-/// command to end.
+/// A creation and the subsequent key name must appear in the same command log.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct KmsKeys {
-    /// A key that an enclave named as the one it created, and the signing key it is for.
     created: Vec<(String, String)>,
-    /// A signing key whose KMS key's creation was signed, and no key named for it after.
     unnamed: Vec<String>,
+    /// Named keys with no preceding signed creation for the signer.
+    unrecorded: Vec<(String, String)>,
 }
 
 impl KmsKeys {
-    fn of(log: &str) -> Self {
+    /// An interrupted command can leave an incomplete final line.
+    fn of<'a>(logs: impl IntoIterator<Item = &'a str>) -> Self {
         let mut keys = Self::default();
-        for line in log.lines() {
-            if let Some((_, signer)) = line.split_once(CREATION) {
-                keys.unnamed.push(signer.trim().to_owned());
-            } else if let Some((_, named)) = line.split_once(CREATED)
-                && let Some((signer, key)) = named.trim().split_once(": ")
-            {
-                if let Some(creation) = keys.unnamed.iter().position(|unnamed| unnamed == signer) {
-                    keys.unnamed.remove(creation);
+        for log in logs {
+            let mut unnamed = Vec::new();
+            let whole = log.rsplit_once('\n').map_or("", |(lines, _)| lines);
+            for line in whole.lines() {
+                if let Some(signer) = line.strip_prefix(CREATION) {
+                    unnamed.push(signer.trim().to_owned());
+                } else if let Some(named) = line.strip_prefix(CREATED)
+                    && let Some((signer, key)) = named.trim().split_once(": ")
+                {
+                    let named = (key.to_owned(), signer.to_owned());
+                    match unnamed.iter().position(|unnamed| unnamed == signer) {
+                        Some(creation) => {
+                            unnamed.remove(creation);
+                            keys.created.push(named);
+                        }
+                        None => keys.unrecorded.push(named),
+                    }
                 }
-                keys.created.push((key.to_owned(), signer.to_owned()));
             }
+            keys.unnamed.append(&mut unnamed);
         }
         keys
     }
 }
 
-/// The list of the KMS keys that tests left, for whoever runs them: a key that a test kept
-/// (`ZKVM_TEE_NITRO_KEEP_KMS_KEYS`) or could not schedule for deletion, and, once the same test
-/// starts again, the keys of a test that did not end: until then those are in the `.log` files
-/// of its directory alone. No test clears the list, which is under Cargo's target directory
-/// with the test directories: read both before that directory is removed.
-fn ledger() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("e2e")
-        .join("kms-keys-left.txt")
+/// A named run directory must also be new, so an interrupted run retains its logs.
+fn run_directory() -> &'static Path {
+    static RUN: OnceLock<PathBuf> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let dir = std::env::var_os("ZKVM_TEE_E2E_RUN_DIR").map_or_else(
+            || {
+                let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e");
+                fs::create_dir_all(&base).unwrap();
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+                base.join(format!("run-{}-{}", now.as_nanos(), std::process::id()))
+            },
+            PathBuf::from,
+        );
+        assert!(dir.is_absolute(), "test run directory must be absolute");
+        fs::create_dir(&dir).unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
+        dir
+    })
 }
 
-/// The output of a test's commands and processes: every `.log` of its directory.
-fn logs(dir: &Path) -> String {
-    let mut files: Vec<_> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|file| file.extension().is_some_and(|extension| extension == "log"))
-        .collect();
-    files.sort();
-    let mut logs = String::new();
-    for file in files {
-        logs.push_str(&String::from_utf8_lossy(
-            &fs::read(file).unwrap_or_default(),
-        ));
-        logs.push('\n');
+/// Read every log before deleting any keys. A surviving child still holds its log's shared lock.
+fn logs(dir: &Path) -> io::Result<Vec<String>> {
+    let mut logs = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "log") {
+            let mut log = fs::OpenOptions::new().read(true).write(true).open(&path)?;
+            log.try_lock().map_err(|error| {
+                io::Error::other(format!(
+                    "cannot lock {} for cleanup: {error}",
+                    path.display()
+                ))
+            })?;
+            let mut bytes = Vec::new();
+            log.read_to_end(&mut bytes)?;
+            logs.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
     }
-    logs
+    Ok(logs)
 }
 
-/// Schedules the deletion of a KMS key, by its ARN and its signing key.
+fn sealed(dir: &Path) -> io::Result<Option<SealedKey>> {
+    match fs::read(dir.join("sealed.bin")) {
+        Ok(sealed) => postcard::from_bytes(&sealed).map(Some).map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("sealed.bin: {error}"))
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 type Delete<'a> = &'a mut dyn FnMut(&str, &str) -> Result<(), String>;
 
-/// Settle the KMS keys of the test directory `dir`, and mark it settled. `delete` schedules the
-/// deletion of a key that the test's commands named as created, by its ARN and its signing key,
-/// and of no other. A key that it cannot schedule, or that no `delete` is given for, a creation
-/// that named no key, and a `sealed.bin` whose key no command named, are added to `ledger`.
-/// Returns what went wrong, for the test to fail with.
-fn settle(dir: &Path, ledger: &Path, mut delete: Option<Delete<'_>>) -> Vec<String> {
-    let keys = KmsKeys::of(&logs(dir));
+/// Schedule deletion only for keys this test recorded as created. List its outstanding keys
+/// beside the original logs.
+fn settle(dir: &Path, mut delete: Option<Delete<'_>>) -> io::Result<()> {
+    let logs = logs(dir)?;
+    let sealed = sealed(dir)?;
+    let keys = KmsKeys::of(logs.iter().map(String::as_str));
     let (mut left, mut wrong) = (Vec::new(), Vec::new());
     for (key, signer) in &keys.created {
         match delete.as_mut().map(|delete| delete(key, signer)) {
@@ -369,9 +394,15 @@ fn settle(dir: &Path, ledger: &Path, mut delete: Option<Delete<'_>>) -> Vec<Stri
             "the creation of a KMS key of {signer} was signed, and no request named the key"
         ));
     }
-    let sealed = fs::read(dir.join("sealed.bin"))
-        .ok()
-        .and_then(|sealed| postcard::from_bytes::<SealedKey>(&sealed).ok());
+    for (key, signer) in &keys.unrecorded {
+        left.push(format!(
+            "{key} of {signer}, named with no record of its creation"
+        ));
+        wrong.push(format!(
+            "a line names the KMS key {key} of {signer}, and none says that its creation was \
+             signed"
+        ));
+    }
     if let Some(sealed) = sealed
         && keys.created.iter().all(|(key, _)| *key != sealed.key_arn)
     {
@@ -381,41 +412,20 @@ fn settle(dir: &Path, ledger: &Path, mut delete: Option<Delete<'_>>) -> Vec<Stri
             sealed.key_arn
         ));
     }
-    if !left.is_empty() {
-        let mut list = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(ledger)
-            .unwrap_or_else(|error| panic!("{}: {error}: left {left:?}", ledger.display()));
-        for key in &left {
-            writeln!(list, "{}: {key}", dir.display()).unwrap();
-        }
+    let pending = dir.join("kms-keys-left.tmp");
+    let mut file = fs::File::create_new(&pending)?;
+    for line in left {
+        writeln!(file, "{line}")?;
     }
-    fs::write(dir.join(SETTLED), "").unwrap();
-    wrong
+    file.sync_all()?;
+    fs::rename(pending, dir.join(KEYS_LEFT))?;
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(wrong.join("; ")))
+    }
 }
 
-/// A new, empty test directory at `dir`. The KMS keys of an earlier test there that did not
-/// end, and so did not settle them, go to `ledger` first.
-fn fresh(dir: &Path, ledger: &Path) {
-    if dir.exists() && !dir.join(SETTLED).exists() {
-        settle(dir, ledger, None);
-    }
-    match fs::remove_dir_all(dir) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            panic!("cannot clear {}: {error}", dir.display())
-        }
-        _ => {}
-    }
-    fs::create_dir_all(dir.parent().unwrap()).unwrap();
-    fs::create_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
-}
-
-/// On Nitro, a test's enclaves create KMS keys for the keys they seal, which nothing else uses.
-/// When the test ends, it schedules the deletion of each key that its commands named as
-/// created, and fails if a key is left, unless it fails already. With
-/// `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, it leaves the keys, listed in `kms-keys-left.txt` beside
-/// the test directories, to whoever runs the tests.
 impl Drop for Run {
     fn drop(&mut self) {
         if !self.nitro() {
@@ -437,29 +447,21 @@ impl Drop for Run {
             }
         };
         let keep = std::env::var_os("ZKVM_TEE_NITRO_KEEP_KMS_KEYS").is_some();
-        let wrong = settle(
-            &self.dir,
-            &ledger(),
-            if keep { None } else { Some(&mut delete) },
-        );
-        if wrong.is_empty() {
-            return;
-        }
-        let wrong = format!("{}: see {}", wrong.join("; "), ledger().display());
-        if thread::panicking() {
-            eprintln!("{wrong}");
-        } else {
-            panic!("{wrong}");
+        if let Err(error) = settle(&self.dir, if keep { None } else { Some(&mut delete) }) {
+            let message = format!("KMS cleanup in {}: {error}", self.dir.display());
+            if thread::panicking() {
+                eprintln!("{message}");
+            } else {
+                panic!("{message}");
+            }
         }
     }
 }
 
 impl Run {
     pub fn new(zkvm: Zkvm, platform: Platform, name: &str) -> Self {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("e2e")
-            .join(format!("{}-{}-{name}", platform.name(), zkvm.name()));
-        fresh(&dir, &ledger());
+        let dir = run_directory().join(format!("{}-{}-{name}", platform.name(), zkvm.name()));
+        fs::create_dir(&dir).unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
         Self {
             zkvm,
             platform,
@@ -1179,11 +1181,13 @@ pub struct Process {
 }
 
 fn appended(log: &Path) -> fs::File {
-    fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log)
-        .unwrap_or_else(|error| panic!("{}: {error}", log.display()))
+        .unwrap_or_else(|error| panic!("{}: {error}", log.display()));
+    file.lock_shared().unwrap();
+    file
 }
 
 impl Process {
@@ -1244,46 +1248,34 @@ impl Drop for Process {
     }
 }
 
-/// Run `command` to its end, killing it after `limit`. What it says on its standard error is
-/// appended to `log`, if one is given, as it says it: a command that is killed, here or with
+/// Run `command` to its end, killing it after `limit`. With `log`, the command writes its
+/// standard error there, after what the file holds: a command that is killed, here or with
 /// the test, leaves there what it had said.
 fn within(mut command: Command, limit: Duration, log: Option<&Path>) -> Output {
+    let described = format!("{command:?}");
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let log = log.map(|log| {
+        let said = appended(log);
+        let before = said.metadata().unwrap().len();
+        command.stderr(said);
+        (log, before)
+    });
+    if log.is_none() {
+        command.stderr(Stdio::piped());
+    }
     let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
-        .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
-    let mut log = log.map(|log| {
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log)
-            .unwrap_or_else(|error| panic!("{}: {error}", log.display()))
-    });
-    let mut out = child.stdout.take().unwrap();
-    let stdout = thread::spawn(move || {
-        let mut printed = Vec::new();
-        let _ = out.read_to_end(&mut printed);
-        printed
-    });
-    let mut err = child.stderr.take().unwrap();
-    let stderr = thread::spawn(move || {
-        let (mut said, mut buffer) = (Vec::new(), [0; 4096]);
-        loop {
-            match err.read(&mut buffer) {
-                Ok(0) => break said,
-                Ok(read) => {
-                    if let Some(log) = &mut log {
-                        log.write_all(&buffer[..read]).unwrap();
-                    }
-                    said.extend_from_slice(&buffer[..read]);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break said,
-            }
-        }
-    });
+        .unwrap_or_else(|error| panic!("cannot start {described}: {error}"));
+    drop(command);
+    let all = |mut stream: Box<dyn Read + Send>| {
+        thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = stream.read_to_end(&mut said);
+            said
+        })
+    };
+    let stdout = all(Box::new(child.stdout.take().unwrap()));
+    let piped = child.stderr.take().map(|stderr| all(Box::new(stderr)));
     let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -1292,20 +1284,22 @@ fn within(mut command: Command, limit: Duration, log: Option<&Path>) -> Output {
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            // All that it said is in the log before the test fails. A process that it left
-            // may hold its standard error open: that one is not waited for.
-            let killed = Instant::now();
-            while !stderr.is_finished() && killed.elapsed() < Duration::from_secs(2) {
-                thread::sleep(Duration::from_millis(20));
-            }
-            panic!("{command:?} did not end within {limit:?}");
+            panic!("{described} did not end within {limit:?}");
         }
         thread::sleep(Duration::from_millis(20));
+    };
+    let stderr = match (log, piped) {
+        (Some((log, before)), _) => {
+            let said = fs::read(log).unwrap();
+            said[usize::try_from(before).unwrap()..].to_vec()
+        }
+        (None, Some(piped)) => piped.join().unwrap(),
+        (None, None) => Vec::new(),
     };
     Output {
         status,
         stdout: stdout.join().unwrap(),
-        stderr: stderr.join().unwrap(),
+        stderr,
     }
 }
 
@@ -1430,13 +1424,9 @@ fn described<S: AsRef<OsStr>>(args: &[S], output: &Output) -> String {
     )
 }
 
-/// A new directory for a test of what these tests do with KMS keys.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("e2e-harness")
-        .join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = run_directory().join(format!("support-{name}"));
+    fs::create_dir(&dir).unwrap();
     dir
 }
 
@@ -1448,83 +1438,100 @@ fn the_kms_keys_of_a_test_are_those_that_its_commands_named() {
     );
     let named = |key: &str, signer: &str| (key.to_owned(), signer.to_owned());
     assert_eq!(
-        KmsKeys::of(&log),
+        KmsKeys::of([log.as_str()]),
         KmsKeys {
             created: vec![named("arn:a", "0xaa"), named("arn:c", "0xcc")],
             unnamed: vec!["0xbb".to_owned()],
+            unrecorded: Vec::new(),
         }
     );
     // A restoration creates no key.
     assert_eq!(
-        KmsKeys::of("sealed      restored from sealed.bin\n"),
+        KmsKeys::of(["sealed      restored from sealed.bin, as the enclave answered\n"]),
         KmsKeys::default()
+    );
+    // A key that is named with no line of its creation before it is not one that the test
+    // created, as far as its record goes; nor is what another line only quotes.
+    let partial = format!(
+        "{CREATED}0xdd: arn:d\n{CREATION}0xee\n{CREATED}0xff: arn:f\n\
+         the log said: {CREATION}0x11\n  {CREATED}0x11: arn:1\n"
+    );
+    assert_eq!(
+        KmsKeys::of([partial.as_str()]),
+        KmsKeys {
+            created: Vec::new(),
+            unnamed: vec!["0xee".to_owned()],
+            unrecorded: vec![named("arn:d", "0xdd"), named("arn:f", "0xff")],
+        }
+    );
+    // Each log is a record of its own: a key that one names is not the one whose creation
+    // another shows. A line that its command did not end names nothing, nor does it join the
+    // next log's first line.
+    let creation =
+        format!("{CREATION}0xaa\n{CREATED}0xaa: arn:a\n{CREATION}0xbb\n{CREATED}0xbb: arn");
+    let naming = format!(":b\n{CREATED}0xbb: arn:c\n{CREATION}0xcc");
+    assert_eq!(
+        KmsKeys::of([creation.as_str(), naming.as_str()]),
+        KmsKeys {
+            created: vec![named("arn:a", "0xaa")],
+            unnamed: vec!["0xbb".to_owned()],
+            unrecorded: vec![named("arn:c", "0xbb")],
+        }
     );
 }
 
 #[test]
-fn a_test_settles_the_kms_keys_that_its_commands_named_and_no_other() {
-    let root = scratch("settle");
-    let (dir, ledger) = (root.join("run"), root.join("left.txt"));
-    let said = |name: &str, lines: &str| fs::write(dir.join(name), lines).unwrap();
-    let listed = || fs::read_to_string(&ledger).unwrap_or_default();
-    fresh(&dir, &ledger);
-    said(
-        "commands.log",
-        &format!("{CREATION}0xaa\n{CREATED}0xaa: arn:a\n{CREATION}0xbb\n{CREATED}0xbb: arn:b\n"),
-    );
-    // It deletes each key that a command named, with its signing key, and lists the one it
-    // could not.
+fn cleanup_records_only_this_tests_keys() {
+    let dir = scratch("cleanup");
+    let log =
+        format!("{CREATION}0xaa\n{CREATED}0xaa: first\n{CREATION}0xbb\n{CREATED}0xbb: second\n");
+    fs::write(dir.join("commands.log"), &log).unwrap();
     let mut deleted = Vec::new();
     let mut delete = |key: &str, signer: &str| {
         deleted.push((key.to_owned(), signer.to_owned()));
-        if key == "arn:b" {
+        if key == "second" {
             Err("denied".to_owned())
         } else {
             Ok(())
         }
     };
-    let wrong = settle(&dir, &ledger, Some(&mut delete));
+    assert!(settle(&dir, Some(&mut delete)).is_err());
     assert_eq!(
         deleted,
         [
-            ("arn:a".to_owned(), "0xaa".to_owned()),
-            ("arn:b".to_owned(), "0xbb".to_owned())
+            ("first".to_owned(), "0xaa".to_owned()),
+            ("second".to_owned(), "0xbb".to_owned())
         ]
     );
-    assert_eq!(wrong.len(), 1, "{wrong:?}");
-    let left = listed();
-    assert!(
-        left.contains("arn:b of 0xbb") && !left.contains("arn:a"),
-        "{left}"
-    );
-    // The next test there starts in an empty directory, and lists nothing again.
-    fresh(&dir, &ledger);
-    assert_eq!(listed(), left);
-    assert!(fs::read_dir(&dir).unwrap().next().is_none());
-
-    // A test that did not end settled nothing: the next one lists its keys, and a creation
-    // that named no key, before it clears the directory.
-    said(
-        "first.log",
-        &format!("{CREATION}0xcc\n{CREATED}0xcc: arn:c\n{CREATION}0xdd\n"),
-    );
-    fresh(&dir, &ledger);
-    let left = listed();
-    assert!(
-        left.contains("arn:c of 0xcc") && left.contains("a key of 0xdd"),
-        "{left}"
+    assert_eq!(
+        fs::read_to_string(dir.join(KEYS_LEFT)).unwrap(),
+        "second of 0xbb\n"
     );
 
-    // Keys that are kept are listed, and none is deleted. A sealed key under a key that no
-    // command named is reported: the record and the commands disagree.
-    said(
-        "commands.log",
-        &format!("{CREATION}0xee\n{CREATED}0xee: arn:e\n"),
+    let kept = scratch("keep");
+    fs::write(kept.join("commands.log"), &log).unwrap();
+    settle(&kept, None).unwrap();
+    assert_eq!(
+        fs::read_to_string(kept.join(KEYS_LEFT)).unwrap(),
+        "first of 0xaa\nsecond of 0xbb\n"
     );
-    assert_eq!(settle(&dir, &ledger, None), Vec::<String>::new());
-    assert!(listed().contains("arn:e of 0xee"), "{}", listed());
+
+    let other = scratch("other");
+    settle(&other, None).unwrap();
+    assert_eq!(fs::read_to_string(other.join(KEYS_LEFT)).unwrap(), "");
+    assert_eq!(fs::read_to_string(dir.join("commands.log")).unwrap(), log);
+}
+
+#[test]
+fn incomplete_records_leave_keys_for_the_operator() {
+    let dir = scratch("incomplete");
+    fs::write(
+        dir.join("commands.log"),
+        format!("{CREATION}0xaa\n{CREATED}0xbb: other\n"),
+    )
+    .unwrap();
     let sealed = SealedKey {
-        key_arn: "arn:f".to_owned(),
+        key_arn: "foreign".to_owned(),
         data_key: Vec::new(),
         key: Vec::new(),
         document: zkvm_tee_types::Evidence {
@@ -1537,20 +1544,32 @@ fn a_test_settles_the_kms_keys_that_its_commands_named_and_no_other() {
         postcard::to_allocvec(&sealed).unwrap(),
     )
     .unwrap();
-    let mut deleted = Vec::new();
-    let mut delete = |key: &str, _: &str| {
-        deleted.push(key.to_owned());
-        Ok(())
-    };
-    let wrong = settle(&dir, &ledger, Some(&mut delete));
-    assert_eq!(wrong.len(), 1, "{wrong:?}");
-    // It is listed, and not deleted: only what a command named is.
-    assert_eq!(deleted, ["arn:e"]);
+    let mut delete =
+        |_: &str, _: &str| -> Result<(), String> { panic!("no key has a matching creation") };
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    let left = fs::read_to_string(dir.join(KEYS_LEFT)).unwrap();
     assert!(
-        listed().contains("arn:f, which sealed.bin names"),
-        "{}",
-        listed()
+        left.contains("a key of 0xaa")
+            && left.contains("other of 0xbb")
+            && left.contains("foreign"),
+        "{left}"
     );
+}
+
+#[test]
+fn cleanup_requires_complete_readable_records() {
+    let dir = scratch("unread");
+    let log = dir.join("commands.log");
+    let mut writer = appended(&log);
+    writeln!(writer, "{CREATION}0xaa\n{CREATED}0xaa: first").unwrap();
+    let mut delete = |_: &str, _: &str| -> Result<(), String> { panic!("records are incomplete") };
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    assert!(!dir.join(KEYS_LEFT).exists());
+    drop(writer);
+    fs::write(dir.join("sealed.bin"), b"invalid").unwrap();
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    assert!(!dir.join(KEYS_LEFT).exists());
+    assert!(fs::read_to_string(log).unwrap().contains("first"));
 }
 
 #[test]

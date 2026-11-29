@@ -13,10 +13,10 @@
 //! test whose enclave creates a KMS key schedules that key's deletion with the AWS CLI when it
 //! ends, after it has read the key's description: the role needs `kms:DescribeKey` and
 //! `kms:ScheduleKeyDeletion` for that, besides what sealing needs. With
-//! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys. Those, and the keys that a test
-//! could not schedule, are listed in `kms-keys-left.txt` beside the test directories, which no
-//! test clears. The keys of a test that did not end are named in the `.log` files of its
-//! directory, and join that list when the same test starts again.
+//! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys. Each test lists outstanding
+//! keys in its own `kms-keys-left.txt`. If it is interrupted, reconcile its original logs.
+//! Runs have separate directories under Cargo's `tmp/e2e`, or use an unused absolute path
+//! specified by `ZKVM_TEE_E2E_RUN_DIR`.
 use crate::support::{
     Enclave, Platform, Process, Run, STARTUP, Zkvm, enclaves, host_server, nitro_cli, string,
 };
