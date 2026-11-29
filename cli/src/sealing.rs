@@ -1,13 +1,13 @@
 //! KMS sealing and restoration for Nitro enclaves. The host relays KMS traffic and has
 //! requests signed for the configured image, either locally or through a `sealing signer`.
 use crate::{
-    files::{Published, Unconfirmed, same_file, taken, write_new},
+    files::{Published, SealedKeyCreation, same_file, taken},
     nitro::{Client, address, eif_pcrs, image_policy, measurement_digest, read_sealed},
     now_ms,
     output::{Output, Written},
     verifiers,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clap::{Args, Subcommand};
 use std::{
@@ -115,8 +115,7 @@ pub struct KmsOpts {
 }
 
 impl KmsOpts {
-    /// Refuse `--sealed` and `--document` that name one file: the generation document written over
-    /// the sealed key would leave nothing to restore the key from.
+    /// Writing the generation document must preserve the sealed key and its recovery files.
     pub(crate) fn check_document(&self, document: &Path) -> Result<()> {
         if let Some(sealed) = self.sealed.as_deref() {
             ensure!(
@@ -124,6 +123,16 @@ impl KmsOpts {
                 "--sealed and --document name the same file, {}: give each its own",
                 sealed.display()
             );
+            for path in [
+                SealedKeyCreation::lock_path(sealed),
+                SealedKeyCreation::pending_path(sealed),
+            ] {
+                ensure!(
+                    !same_file(&path, document)?,
+                    "--document names {}, which is reserved for sealing",
+                    path.display()
+                );
+            }
         }
         Ok(())
     }
@@ -200,6 +209,11 @@ impl KmsOpts {
     ) -> Result<Evidence> {
         let file = self.sealed.as_deref().context("no --sealed")?;
         let sealed = self.key_to_restore(file, measurement, now_ms()?)?;
+        let creation = if sealed.is_none() {
+            Some(SealedKeyCreation::acquire(file)?)
+        } else {
+            None
+        };
         let (location, mut sign) = self.signing(region, measurement)?;
         if let Some(sealed) = &sealed {
             ensure!(
@@ -210,6 +224,7 @@ impl KmsOpts {
             );
         }
         let mut boot = Boot::new(sealed.as_ref(), began.unix_s);
+        boot.creation = creation.map(|creation| (creation, location.clone()));
         // A restored key comes back with the generation document of its file.
         let restored = sealed.as_ref().map(|sealed| sealed.document.clone());
         let endpoint = format!("{}:443", location.endpoint());
@@ -229,29 +244,18 @@ impl KmsOpts {
         // What a boot that ends here may have left in KMS goes with its error.
         let booted = booted.map_err(|error| boot.failed(error.into()))?;
         let restored = restored.as_ref();
-        let kept = now_ms()
-            .and_then(|now| {
-                let root = verifiers(false);
-                keep(file, &boot, &booted, restored, measurement, &root, now)
-            })
-            .map_err(|error| unkept(error, &boot))?;
+        let now = now_ms().map_err(|error| boot.failed(error.context(UNKEPT)))?;
+        let kept = keep(
+            &boot,
+            &booted,
+            restored,
+            measurement,
+            &verifiers(false),
+            now,
+        )?;
         // The key is kept: nothing that fails from here on is a reason to delete its KMS key.
         kept.report(file, out)?;
         Ok(booted.document)
-    }
-}
-
-/// A retained copy still needs its KMS key.
-fn unkept(error: anyhow::Error, boot: &Boot) -> anyhow::Error {
-    if !error.is::<Unconfirmed>() {
-        return boot.failed(error.context(UNKEPT));
-    }
-    if let Some(key) = &boot.key {
-        error.context(format!(
-            "keep KMS key {key} in use. The retained sealed key contains the generation document"
-        ))
-    } else {
-        error
     }
 }
 
@@ -331,11 +335,8 @@ impl Kept {
     }
 }
 
-/// Keep what a booted enclave answered: write a new sealed key to `file`, if the boot bears it
-/// out, or see that the answer is that of a boot that restored the key of `file`, whose
-/// generation document is `restored`. [`Unconfirmed`] carries the path to the retained key.
+/// Validate the boot's answer before saving a new key or reporting a restoration.
 fn keep(
-    file: &Path,
     boot: &Boot,
     booted: &Booted,
     restored: Option<&Evidence>,
@@ -343,11 +344,26 @@ fn keep(
     verifiers: &Verifiers,
     now_ms: u64,
 ) -> Result<Kept> {
+    let unkept = |error: anyhow::Error| boot.failed(error.context(UNKEPT));
     match (&booted.sealed, restored) {
         (Some(sealed), None) => {
-            let key = boot.sealed(sealed, &booted.document, measurement, verifiers, now_ms)?;
-            let bytes = postcard::to_allocvec(sealed)?;
-            let published = write_new(file, &bytes)?;
+            let key = boot
+                .sealed(sealed, &booted.document, measurement, verifiers, now_ms)
+                .map_err(unkept)?;
+            let bytes = postcard::to_allocvec(sealed).map_err(|err| unkept(err.into()))?;
+            let (creation, _) = boot
+                .creation
+                .as_ref()
+                .context("missing lock for a new sealed key")?;
+            let file = creation.path();
+            let published = creation.publish(&bytes).with_context(|| {
+                format!(
+                    "keep KMS key {key} in use until you check {} and {}. The boot record is in {}",
+                    file.display(),
+                    SealedKeyCreation::pending_path(file).display(),
+                    SealedKeyCreation::lock_path(file).display()
+                )
+            })?;
             // Publication succeeded even if stderr has closed.
             let _ = (boot.note)(&format!(
                 "wrote the sealed key to {}: its KMS key, {key}, is in use",
@@ -360,10 +376,13 @@ fn keep(
             })
         }
         (None, Some(held)) => {
-            boot.restored(held, &booted.document, measurement, verifiers, now_ms)?;
+            boot.restored(held, &booted.document, measurement, verifiers, now_ms)
+                .map_err(unkept)?;
             Ok(Kept::Restored)
         }
-        _ => bail!("the enclave did not seal or restore a key as asked"),
+        _ => Err(unkept(anyhow::anyhow!(
+            "the enclave did not seal or restore a key as asked"
+        ))),
     }
 }
 
@@ -386,6 +405,8 @@ fn passing(
 /// sent them: a generation document of this boot bears out the signing key ([`Self::sealed`]),
 /// and nothing here the KMS key, which `sealing delete-kms-key` checks against what KMS holds.
 struct Boot {
+    /// Held for a new key until its sealed file is durable.
+    creation: Option<(SealedKeyCreation, Location)>,
     /// The KMS key and the wrapped data key of the sealed key to restore, as the enclave's
     /// request names them (`KeyId`, `CiphertextBlob`); none for a boot that seals a new key.
     restoring: Option<(String, String)>,
@@ -404,6 +425,7 @@ struct Boot {
 impl Boot {
     fn new(sealed: Option<&SealedKey>, began_s: u64) -> Self {
         Self {
+            creation: None,
             restoring: sealed.map(|key| (key.key_arn.clone(), STANDARD.encode(&key.data_key))),
             began_s,
             signer: None,
@@ -478,9 +500,8 @@ impl Boot {
             self.unwrapped |= request.operation == Operation::Decrypt.name();
             return Ok(());
         }
-        let Ok(body) = serde_json::from_slice::<serde_json::Value>(&request.body) else {
-            return Ok(());
-        };
+        let body: serde_json::Value =
+            serde_json::from_slice(&request.body).map_err(|error| error.to_string())?;
         let note = self.note;
         let record = |line: String| {
             note(&line).map_err(|error| {
@@ -490,25 +511,49 @@ impl Boot {
                 )
             })
         };
+        let recovery_error = |error| {
+            format!(
+                "could not persist the KMS recovery record ({error}): the signature is not returned"
+            )
+        };
         if request.operation == Operation::CreateKey.name() {
-            if let Some(signer) = body["Description"].as_str().and_then(described_signer) {
-                record(format!("{SIGNED_CREATION}0x{}", hex::encode(signer)))?;
-                record(format!(
-                    "the boot began at {0} (Unix seconds): if it writes no sealed key, delete \
-                     a KMS key that it leaves only once no other boot of yours that seals a \
-                     new key is running and no sealed key of yours names the key, and only \
-                     with `sealing delete-kms-key --created-since {0}`",
-                    self.began_s
-                ))?;
-                (self.signer, self.key) = (Some(signer), None);
+            let signer = body["Description"]
+                .as_str()
+                .and_then(described_signer)
+                .ok_or("cannot record the signer from the CreateKey description")?;
+            let address = hex::encode(signer);
+            record(format!("{SIGNED_CREATION}0x{address}"))?;
+            record(format!(
+                "the boot began at {0} (Unix seconds): if it writes no sealed key, delete \
+                 a KMS key that it leaves only once no other boot of yours that seals a \
+                 new key is running and no sealed key of yours names the key, and only \
+                 with `sealing delete-kms-key --created-since {0}`",
+                self.began_s
+            ))?;
+            if let Some((creation, location)) = &self.creation {
+                creation
+                    .record(&format!(
+                        "account={} region={} signer=0x{address} created_since={}",
+                        location.account(),
+                        location.region(),
+                        self.began_s
+                    ))
+                    .map_err(recovery_error)?;
             }
+            (self.signer, self.key) = (Some(signer), None);
         } else if let (Some(signer), None) = (self.signer, &self.key)
             && request.operation == Operation::GenerateDataKey.name()
-            && let Some(key) = body["KeyId"]
+        {
+            let key = body["KeyId"]
                 .as_str()
                 .and_then(|arn| KeyArn::parse(arn).ok())
-        {
+                .ok_or("cannot record the KMS key from GenerateDataKey")?;
             record(format!("{NAMED_KEY}0x{}: {key}", hex::encode(signer)))?;
+            if let Some((creation, _)) = &self.creation {
+                creation
+                    .record(&format!("kms_key={key}"))
+                    .map_err(recovery_error)?;
+            }
             self.key = Some(key);
         }
         Ok(())
@@ -1205,6 +1250,12 @@ pub(crate) mod tests {
             external_proxy: false,
             signer: None,
         };
+        for reserved in [
+            SealedKeyCreation::lock_path(&path),
+            SealedKeyCreation::pending_path(&path),
+        ] {
+            assert!(options.check_document(&reserved).is_err());
+        }
         assert_eq!(options.key_to_restore(&path, image, now).unwrap(), None);
         options.restore_signer = Some(signer.address);
         assert!(options.key_to_restore(&path, image, now).is_err());
@@ -1406,6 +1457,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn boot_persists_kms_identity_before_releasing_signatures() {
+        let directory =
+            std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-recovery", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("key");
+        let record = SealedKeyCreation::lock_path(&file);
+        let mut boot = Boot::new(None, 1_800_000_000);
+        boot.creation = Some((
+            SealedKeyCreation::acquire(&file).unwrap(),
+            Location::new(ACCOUNT, "us-east-1").unwrap(),
+        ));
+        let sign = |_: &KmsRequest| Ok(Vec::new());
+        let missing_signer = request("CreateKey", &serde_json::json!({}));
+        assert!(boot.sign(&missing_signer, Duration::ZERO, sign).is_err());
+        assert_eq!(fs::read(&record).unwrap(), b"");
+
+        let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
+        boot.sign(&create, Duration::ZERO, sign).unwrap();
+        let intent = format!(
+            "account={ACCOUNT} region=us-east-1 signer=0x{} created_since=1800000000\n",
+            hex::encode(SIGNER)
+        );
+        assert_eq!(fs::read_to_string(&record).unwrap(), intent);
+
+        let first = data_key("GenerateDataKey", KEY, b"document");
+        boot.sign(&first, Duration::ZERO, sign).unwrap();
+        boot.sign(&first, Duration::ZERO, sign).unwrap();
+        drop(boot);
+        assert_eq!(
+            fs::read_to_string(&record).unwrap(),
+            format!("{intent}kms_key={KEY}\n")
+        );
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
     fn log_write_propagates_descriptor_errors() {
         let directory =
             std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-line", std::process::id()));
@@ -1552,15 +1640,7 @@ pub(crate) mod tests {
         fs::create_dir_all(&directory).unwrap();
         let file = directory.join("sealed.bin");
         let kept = |boot: &Boot, booted: &Booted, restored: Option<&Evidence>| {
-            keep(
-                &file,
-                boot,
-                booted,
-                restored,
-                measurement,
-                &simulated,
-                NOW_MS,
-            )
+            keep(boot, booted, restored, measurement, &simulated, NOW_MS)
         };
         let answer = |document: &Evidence, sealed: Option<SealedKey>| Booted {
             document: document.clone(),
@@ -1569,6 +1649,10 @@ pub(crate) mod tests {
 
         // A new sealed key that the boot bears out is written, under the key that was named.
         let mut sealing = Boot::new(None, BEGAN_S);
+        sealing.creation = Some((
+            SealedKeyCreation::acquire(&file).unwrap(),
+            KeyArn::parse(KEY).unwrap().location().clone(),
+        ));
         sealing
             .signed(&creation([&[1; 48], &[2; 48], &[3; 48]]))
             .unwrap();
@@ -1579,7 +1663,11 @@ pub(crate) mod tests {
         let new = answer(&document, Some(sealed.clone()));
         // One that it does not bear out leaves no file.
         let other = answer(&document, Some(sealed_key(OTHER_KEY, &document)));
-        assert!(kept(&sealing, &other, None).is_err());
+        let rejected = format!("{:#}", kept(&sealing, &other, None).unwrap_err());
+        assert!(
+            rejected.contains(UNKEPT) && rejected.contains("delete-kms-key"),
+            "{rejected}"
+        );
         assert!(!file.exists());
         // It is written whether or not that can be said: no signature waits for that line.
         sealing.note = unwritten;
@@ -1591,7 +1679,12 @@ pub(crate) mod tests {
         let stored = postcard::from_bytes::<SealedKey>(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(stored, sealed);
         // A sealed key that is not written is an error, and the file there stays.
-        assert!(kept(&sealing, &new, None).is_err());
+        let collision = format!("{:#}", kept(&sealing, &new, None).unwrap_err());
+        assert!(
+            collision.contains("keep KMS key") && collision.contains("sealed.bin.pending"),
+            "{collision}"
+        );
+        assert!(!collision.contains("delete-kms-key"), "{collision}");
         assert_eq!(
             fs::read(&file).unwrap(),
             postcard::to_allocvec(&sealed).unwrap()
@@ -1636,35 +1729,6 @@ pub(crate) mod tests {
         assert!(kept(&restoring, &new, Some(&document)).is_err());
         assert!(kept(&sealing, &same, None).is_err());
         fs::remove_dir_all(&directory).unwrap();
-    }
-
-    #[test]
-    fn retained_sealed_key_suppresses_kms_deletion_advice() {
-        let mut boot = Boot::new(None, 1_800_000_000);
-        let create = creation([&[1; 48], &[2; 48], &[3; 48]]);
-        boot.signed(&create).unwrap();
-        let first = data_key("GenerateDataKey", KEY, b"document");
-        boot.signed(&first).unwrap();
-        // A sealed key that was not written: nothing was kept, and the boot left its KMS key.
-        let lost = format!("{:#}", unkept(anyhow::anyhow!("no space left"), &boot));
-        assert!(lost.contains(UNKEPT), "{lost}");
-        assert!(lost.contains(&format!("delete-kms-key {KEY}")), "{lost}");
-        let dir = std::env::temp_dir().join(format!("zkvm-tee-retained-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("sealed.bin");
-        fs::write(&file, b"another boot").unwrap();
-        let error = write_new(&file, b"this boot").unwrap_err();
-        let said = format!("{:#}", unkept(error, &boot));
-        assert!(said.contains("names a different file"), "{said}");
-        assert!(
-            said.contains(&format!("keep KMS key {KEY} in use")),
-            "{said}"
-        );
-        assert!(
-            !said.contains(UNKEPT) && !said.contains("delete-kms-key"),
-            "{said}"
-        );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

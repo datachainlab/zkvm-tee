@@ -3,9 +3,9 @@
 //! beside its own, then published under its name, so that a failure leaves no partial file there.
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
-    fmt, fs,
+    fs,
     io::{self, Write as _},
-    os::unix::fs::MetadataExt as _,
+    os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
 };
 
@@ -61,8 +61,7 @@ fn resolved(path: &Path) -> Result<PathBuf> {
     bail!("{}: too many links", path.display())
 }
 
-/// Whether something has the name `file`, a link to a missing file included: [`write_new`]
-/// cannot write there.
+/// Whether the name is taken, including by a dangling symlink.
 pub(crate) fn taken(file: &Path) -> Result<bool> {
     match fs::symlink_metadata(file) {
         Ok(_) => Ok(true),
@@ -71,76 +70,133 @@ pub(crate) fn taken(file: &Path) -> Result<bool> {
     }
 }
 
-/// The completed file is kept under its temporary name when publication cannot be confirmed.
+/// Exclusive first boot for one sealed file. The lock also holds its KMS recovery record.
 #[derive(Debug)]
-pub(crate) struct Unconfirmed {
+pub(crate) struct SealedKeyCreation {
     file: PathBuf,
-    temporary: PathBuf,
-    different_file: bool,
+    lock: fs::File,
 }
 
-impl fmt::Display for Unconfirmed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (file, temporary) = (self.file.display(), self.temporary.display());
-        if self.different_file {
-            write!(f, "{file} names a different file. ")?;
-        } else {
-            write!(f, "could not confirm publication at {file}. ")?;
+impl SealedKeyCreation {
+    pub(crate) fn path(&self) -> &Path {
+        &self.file
+    }
+
+    pub(crate) fn lock_path(file: &Path) -> PathBuf {
+        file.with_added_extension("lock")
+    }
+
+    pub(crate) fn pending_path(file: &Path) -> PathBuf {
+        file.with_added_extension("pending")
+    }
+
+    pub(crate) fn acquire(file: &Path) -> Result<Self> {
+        ensure!(
+            file.file_name().is_some(),
+            "{} names no file",
+            file.display()
+        );
+        let path = Self::lock_path(file);
+        let (lock, metadata) = acquire_sealing_lock(&path)?;
+        ensure!(
+            !taken(file)?,
+            "{} already exists; retry to restore its key",
+            file.display()
+        );
+        let pending = Self::pending_path(file);
+        ensure!(
+            metadata.len() == 0 && !taken(&pending)?,
+            "unfinished sealed key creation for {}: check the KMS record in {} and any \
+             sealed key in {} before retrying",
+            file.display(),
+            path.display(),
+            pending.display()
+        );
+        // The lock name must survive a crash along with the record written before CreateKey.
+        sync_directory(&path)?;
+        Ok(Self {
+            file: file.to_owned(),
+            lock,
+        })
+    }
+
+    pub(crate) fn record(&self, line: &str) -> io::Result<()> {
+        (&self.lock).write_all(format!("{line}\n").as_bytes())?;
+        self.lock.sync_all()
+    }
+
+    pub(crate) fn publish(&self, bytes: &[u8]) -> Result<Published> {
+        let pending = Self::pending_path(&self.file);
+        let mut new = fs::File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&pending)
+            .with_context(|| format!("create {}", pending.display()))?;
+        new.write_all(bytes)
+            .and_then(|()| new.sync_all())
+            .with_context(|| format!("write {}: it may be incomplete", pending.display()))?;
+        sync_directory(&pending)?;
+        fs::hard_link(&pending, &self.file).with_context(|| {
+            format!(
+                "link the complete sealed key at {} to {}",
+                pending.display(),
+                self.file.display()
+            )
+        })?;
+        if let Err(error) = sync_directory(&self.file) {
+            return Ok(Published::Unsynced(error));
         }
-        write!(
-            f,
-            "This boot's sealed key is in {temporary}. Give it a permanent name with a hard \
-             link to an unused path and back it up. Until then, use {temporary} with --sealed"
-        )
+        // Both names are durable. Retire the recovery record after removing the staging name.
+        let cleanup = || -> Result<()> {
+            fs::remove_file(&pending)?;
+            sync_directory(&pending)?;
+            self.lock.set_len(0)?;
+            self.lock.sync_all()?;
+            Ok(())
+        };
+        if let Err(error) = cleanup() {
+            let _ = writeln!(
+                io::stderr(),
+                "the sealed key is saved at {}; could not finish clearing {} and {}: {error:#}",
+                self.file.display(),
+                pending.display(),
+                Self::lock_path(&self.file).display()
+            );
+        }
+        Ok(Published::Synced)
     }
 }
 
-impl std::error::Error for Unconfirmed {}
-
-/// Publish a sealed key without replacing one written by another boot.
-pub(crate) fn write_new(file: &Path, bytes: &[u8]) -> Result<Published> {
-    publish_new(
-        file,
-        bytes,
-        |src, dst| fs::hard_link(src, dst),
-        sync_directory,
-    )
-}
-
-fn publish_new(
-    file: &Path,
-    bytes: &[u8],
-    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
-    sync: impl FnOnce(&Path) -> Result<()>,
-) -> Result<Published> {
-    let temporary = written(file, bytes)?;
-    // NFS may report an error after making the link, or cache an absent name.
-    // Only a positive inode match confirms publication after an error.
-    if let Err(error) = link(&temporary, file) {
-        let same = same_entry(&temporary, file);
-        if same != Some(true) {
-            let mut error = anyhow::Error::from(error);
-            if let Err(sync_error) = sync(&temporary) {
-                error = error.context(format!(
-                    "{sync_error:#}. Copy {} to durable storage before a crash",
-                    temporary.display()
-                ));
-            }
-            return Err(error.context(Unconfirmed {
-                file: file.to_owned(),
-                temporary,
-                different_file: same == Some(false),
-            }));
+/// The recovery record is appended to and later truncated, so only this path may name it.
+fn acquire_sealing_lock(path: &Path) -> Result<(fs::File, fs::Metadata)> {
+    let mut options = fs::File::options();
+    options.read(true).append(true).mode(0o600);
+    let lock = match options.create_new(true).open(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let entry = fs::symlink_metadata(path)?;
+            ensure!(
+                entry.is_file() && entry.nlink() == 1,
+                "{} must be a regular file without other links",
+                path.display()
+            );
+            options.create_new(false).open(path)
         }
+        result => result,
     }
-    let _ = fs::remove_file(&temporary);
-    Ok(sync(file).map_or_else(Published::Unsynced, |()| Published::Synced))
-}
-
-fn same_entry(a: &Path, b: &Path) -> Option<bool> {
-    let a = fs::symlink_metadata(a).ok()?;
-    let b = fs::symlink_metadata(b).ok()?;
-    Some((a.dev(), a.ino()) == (b.dev(), b.ino()))
+    .with_context(|| format!("open sealing lock {}", path.display()))?;
+    lock.try_lock()
+        .with_context(|| format!("cannot acquire sealing lock {}", path.display()))?;
+    let held = lock.metadata()?;
+    let named = fs::symlink_metadata(path)?;
+    ensure!(
+        held.is_file()
+            && held.nlink() == 1
+            && (held.dev(), held.ino()) == (named.dev(), named.ino()),
+        "{} no longer names the sealing lock",
+        path.display()
+    );
+    Ok((lock, held))
 }
 
 /// Atomically replace a generation document. A symlink at the destination is replaced.
@@ -237,8 +293,7 @@ mod tests {
         let link = directory.join("link");
         symlink("missing", &link).unwrap();
         assert!(taken(&link).unwrap());
-        // As `write_new` finds it.
-        assert!(write_new(&link, b"sealed").is_err());
+        assert!(SealedKeyCreation::acquire(&link).is_err());
         assert!(taken(&link).unwrap());
         fs::write(&file, b"sealed").unwrap();
         assert!(taken(&file).unwrap());
@@ -246,104 +301,97 @@ mod tests {
     }
 
     #[test]
-    fn write_new_preserves_both_files_on_collision() {
-        let directory = directory("write-new");
-        let file = directory.join("sealed.bin");
+    fn only_one_creator_publishes_a_sealed_key() {
+        let dir = directory("one-creator");
+        let file = dir.join("sealed");
+        let creator = SealedKeyCreation::acquire(&file).unwrap();
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        creator.record("create key").unwrap();
         assert!(matches!(
-            write_new(&file, b"first").unwrap(),
+            creator.publish(b"sealed key").unwrap(),
             Published::Synced
         ));
-        let error = write_new(&file, b"second").unwrap_err();
+        drop(creator);
+        assert_eq!(fs::read(&file).unwrap(), b"sealed key");
+        assert_eq!(fs::read(SealedKeyCreation::lock_path(&file)).unwrap(), b"");
+        assert!(!taken(&SealedKeyCreation::pending_path(&file)).unwrap());
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn publication_collision_keeps_the_key_and_record() {
+        let dir = directory("collision");
+        let file = dir.join("sealed");
+        let creator = SealedKeyCreation::acquire(&file).unwrap();
+        creator.record("create key").unwrap();
+        fs::write(&file, b"existing").unwrap();
+        assert!(creator.publish(b"new key").is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"existing");
+        let pending = SealedKeyCreation::pending_path(&file);
+        assert_eq!(fs::read(&pending).unwrap(), b"new key");
+        assert_eq!(
+            fs::read(SealedKeyCreation::lock_path(&file)).unwrap(),
+            b"create key\n"
+        );
+        drop(creator);
+        fs::remove_file(&file).unwrap();
+        fs::write(SealedKeyCreation::lock_path(&file), []).unwrap();
         assert!(
-            error.to_string().contains("names a different file"),
+            SealedKeyCreation::acquire(&file).is_err(),
+            "a retained staging file blocks a new boot"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn process_exit_releases_the_lock_and_preserves_the_creation_record() {
+        const CHILD_PATH: &str = "ZKVM_TEE_TEST_CRASH_BEFORE_SEALED_FILE";
+        if let Some(file) = std::env::var_os(CHILD_PATH) {
+            let creator = SealedKeyCreation::acquire(Path::new(&file)).unwrap();
+            creator.record("boot time and signer").unwrap();
+            std::process::exit(23); // Skip every destructor.
+        }
+        let dir = directory("interrupted");
+        let file = dir.join("sealed");
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "files::tests::process_exit_releases_the_lock_and_preserves_the_creation_record",
+            ])
+            .env(CHILD_PATH, &file)
+            .output()
+            .unwrap();
+        assert_eq!(child.status.code(), Some(23), "{child:?}");
+        let error = SealedKeyCreation::acquire(&file).unwrap_err();
+        assert!(
+            error.to_string().contains("unfinished sealed key creation"),
             "{error:#}"
         );
-        let retained = &error.downcast_ref::<Unconfirmed>().unwrap().temporary;
-        assert_eq!(fs::read(retained).unwrap(), b"second");
-        assert_eq!(fs::read(&file).unwrap(), b"first");
-        fs::remove_dir_all(&directory).unwrap();
-    }
-
-    #[test]
-    fn directory_sync_failure_keeps_the_published_file() {
-        let directory = directory("unsynced");
-        let file = directory.join("sealed.bin");
-        // Before the file has its name, a failure is an error, and leaves nothing.
-        assert!(write_new(&directory.join("missing").join("sealed.bin"), b"sealed").is_err());
+        assert_eq!(
+            fs::read(SealedKeyCreation::lock_path(&file)).unwrap(),
+            b"boot time and signer\n"
+        );
         assert!(!taken(&file).unwrap());
-        // Once it has its name, the file is there, whatever its directory's sync says.
-        let unsynced = |_: &Path| -> Result<()> { bail!("the disk fails") };
-        let published = publish_new(
-            &file,
-            b"sealed",
-            |src, dst| fs::hard_link(src, dst),
-            unsynced,
-        )
-        .unwrap();
-        let Published::Unsynced(error) = published else {
-            panic!("{published:?}");
-        };
-        assert!(error.to_string().contains("the disk fails"), "{error:#}");
-        assert_eq!(fs::read(&file).unwrap(), b"sealed");
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-        fs::remove_dir_all(&directory).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn existing_hard_link_confirms_publication_after_error() {
-        let directory = directory("answered");
-        for (i, kind) in [io::ErrorKind::AlreadyExists, io::ErrorKind::Other]
-            .into_iter()
-            .enumerate()
-        {
-            let file = directory.join(format!("sealed-{i}.bin"));
-            let link = |new: &Path, name: &Path| {
-                fs::hard_link(new, name)?;
-                Err(kind.into())
-            };
-            let published = publish_new(&file, b"sealed", link, sync_directory).unwrap();
-            assert!(matches!(published, Published::Synced));
-            assert_eq!(fs::read(file).unwrap(), b"sealed");
-        }
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
-        fs::remove_dir_all(&directory).unwrap();
-    }
-
-    #[test]
-    fn unconfirmed_publication_retains_the_temporary_key() {
-        let directory = directory("unconfirmed");
-        for sync_fails in [false, true] {
-            let file = directory.join(format!("sealed-{sync_fails}.bin"));
-            let link = |_: &Path, _: &Path| Err(io::Error::other("link timed out"));
-            let sync = |temporary: &Path| {
-                assert_ne!(temporary, file.as_path());
-                assert_eq!(fs::read(temporary).unwrap(), b"sealed");
-                if sync_fails {
-                    bail!("directory sync failed");
-                }
-                sync_directory(temporary)
-            };
-            let error = publish_new(&file, b"sealed", link, sync).unwrap_err();
-            let retained = &error.downcast_ref::<Unconfirmed>().unwrap().temporary;
-            assert_eq!(fs::read(retained).unwrap(), b"sealed");
-            let said = format!("{error:#}");
-            assert!(said.contains("could not confirm publication at"), "{said}");
-            assert!(said.contains(retained.to_str().unwrap()));
-            assert_eq!(said.contains("durable storage"), sync_fails);
-
-            // A later boot with the same PID can publish its own key beside the retained one.
-            assert!(matches!(
-                write_new(&file, b"another key").unwrap(),
-                Published::Synced
-            ));
-            assert_eq!(
-                fs::hard_link(retained, &file).unwrap_err().kind(),
-                io::ErrorKind::AlreadyExists
-            );
-            assert_eq!(fs::read(&file).unwrap(), b"another key");
-            assert_eq!(fs::read(retained).unwrap(), b"sealed");
-        }
-        fs::remove_dir_all(&directory).unwrap();
+    fn sealing_lock_rejects_symlinks_and_hard_links() {
+        let dir = directory("lock-links");
+        let file = dir.join("sealed");
+        let path = SealedKeyCreation::lock_path(&file);
+        let target = dir.join("other");
+        symlink(&target, &path).unwrap();
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        assert!(!taken(&target).unwrap());
+        fs::write(&target, []).unwrap();
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&target, &path).unwrap();
+        assert!(SealedKeyCreation::acquire(&file).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
