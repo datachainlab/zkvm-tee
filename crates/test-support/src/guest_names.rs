@@ -57,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_of_no_guest_is_refused_whatever_the_others_are() {
+    fn guest_selection_rejects_unknown_names() {
         for given in [&["leef"][..], &["leaf", "leef"]] {
             let error = chosen(&GUESTS, &names(given)).unwrap_err().to_string();
             assert!(error.starts_with("no test Guest is named leef:"), "{error}");

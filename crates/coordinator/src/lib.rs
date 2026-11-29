@@ -17,13 +17,14 @@ pub mod startup;
 fn answer_boot<T, S: std::io::Read + std::io::Write, Z: zkvm_tee_protocol::Zkvm>(
     pending: zkvm_tee_enclave::PendingInit<S, Z>,
     booted: Result<(T, zkvm_tee_types::Evidence), zkvm_tee_enclave::BootError>,
-    sealed: Option<(Vec<u8>, Vec<u8>)>,
+    sealed: Option<(String, Vec<u8>, Vec<u8>)>,
 ) -> anyhow::Result<T> {
     use zkvm_tee_protocol::{Booted, ErrorCode, ErrorReport, SealedKey};
 
     let (enclave, answer) = match booted {
         Ok((enclave, document)) => {
-            let sealed = sealed.map(|(data_key, key)| SealedKey {
+            let sealed = sealed.map(|(key_arn, data_key, key)| SealedKey {
+                key_arn,
                 data_key,
                 key,
                 document: document.clone(),

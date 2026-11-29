@@ -4,7 +4,7 @@
 //! enclave's public key and a challenge, whose first byte is no kind of zkvm-tee's, so policy
 //! refuses them. A document without `user_data` is not evidence.
 #[cfg(feature = "std")]
-use zkvm_tee_attest::{AdmissionError, key_document_signer};
+use zkvm_tee_attest::{AdmissionError, key_document};
 use zkvm_tee_nitro::document::{self, DocumentError};
 
 const HELLO: &[u8] = include_bytes!("data/nitro-hello.cbor");
@@ -25,15 +25,12 @@ fn documents_of_protocol_2_name_no_key() {
         let report_data = zkvm_tee_nitro::evidence(document).unwrap().report_data;
         assert_eq!((report_data.0.len(), report_data.0[0]), (64, 0xbe));
         #[cfg(feature = "std")]
-        assert_eq!(
-            key_document_signer(&report_data),
-            Err(AdmissionError::Binding)
-        );
+        assert_eq!(key_document(&report_data), Err(AdmissionError::Binding));
     }
 }
 
 #[test]
-fn a_document_without_report_data_is_not_evidence() {
+fn evidence_requires_report_data() {
     assert_eq!(document::verify(PROBE).unwrap().document.user_data, None);
     assert!(matches!(
         zkvm_tee_nitro::evidence(PROBE),

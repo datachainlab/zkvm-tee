@@ -50,13 +50,12 @@ admitting it by its measurement, Guest execution, KMS sealing and teardown. The
 
 | zkVM release | Measurement digest | PCR0–2 |
 | --- | --- | --- |
-| RISC Zero 3.1.0 | `ceb0c7214536849b34346501839068a0548c3cac55afc80890e2615f4f97e063` | [`risc0/pcrs.json`](risc0/pcrs.json) |
-| SP1 6.10.0 | `12a8d3f360430420cb52106a456ecc2bf08d7ec41e055e6ed97aee70519cc7e1` | [`sp1/pcrs.json`](sp1/pcrs.json) |
+| RISC Zero 3.1.0 | `ab5b56c7c92655a96e18b509a1a78727aeddfa1c785adc11f89e5be44d0a4e37` | [`risc0/pcrs.json`](risc0/pcrs.json) |
+| SP1 6.10.0 | `76cc83de6616ae1ac0f0b569dfa7e1445ae1fcd9c90eaf52bf9c69d98896e457` | [`sp1/pcrs.json`](sp1/pcrs.json) |
 
 The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
 `pcrs.json` under `Measurements`.
 
-To seal signing keys with KMS, each different set of PCR0–2 needs a KMS key of its own, so a
-change to the PCRs needs a new KMS key
-([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).
+A key sealed with KMS opens only for an enclave of the same PCR0–2, so a change to the PCRs
+needs new signing keys ([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).

@@ -48,6 +48,7 @@ fn attest_and_verify(client: &mut Client<Stream<TcpStream>, Sp1>, document: &Evi
     let policy = Policy {
         measurements: [measurement.digest()].into(),
         max_age_ms: 60_000,
+        accept_kms_sealed_keys: false,
     };
     assert_eq!(client.status().unwrap().protocol, PROTOCOL_VERSION);
     // The generation document, which the host kept, admits the key: the enclave's measurement.

@@ -801,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn the_verifier_refuses_only_with_its_error() {
+    fn verifier_refusal_requires_matching_verifier_error() {
         let exit_code = Expected::Verifier("Unexpected exit code: 1");
         let verify = |error: &str| Refusal::Verify {
             node: 0,
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_assertion_needs_its_division_in_the_log() {
+    fn assertion_failure_requires_logged_division_by_zero() {
         assert_eq!(
             Expected::Assertion.cause(&prove(NOT_FOUND), ASSERTION),
             Some("fatal error: attempted to perform base field division 1768063862/0")
@@ -830,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_constraint_check_needs_the_deadline_and_the_log() {
+    fn constraint_failure_requires_timeout_and_matching_log() {
         assert_eq!(
             Expected::Constraints.cause(&stopped(true), CONSTRAINTS),
             Some(

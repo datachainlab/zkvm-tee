@@ -73,7 +73,7 @@ receipts into an application.
 | --- | --- |
 | Understand the mechanism and guarantees | [How it works](docs/HOW_IT_WORKS.md), [security model](docs/SECURITY.md) |
 | Integrate, deploy and administer the contracts | [Contracts](contracts/README.md) |
-| Run an enclave | [Nitro operations](docs/NITRO.md) |
+| Run or replace an enclave | [Nitro operations](docs/NITRO.md), [what to persist](docs/NITRO.md#what-to-persist) |
 | Build and identify enclave images | [EIF builds and PCRs](nitro/README.md) |
 | Develop and test | [Development](docs/DEVELOPMENT.md) |
 

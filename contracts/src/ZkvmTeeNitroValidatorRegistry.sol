@@ -52,7 +52,9 @@ contract ZkvmTeeNitroValidatorRegistry is ZkvmTeeRegistry {
     INitroValidator public immutable VALIDATOR;
     ICertManager public immutable CERT_MANAGER;
 
-    constructor(address admin, uint64 maxAgeMs_, INitroValidator validator) ZkvmTeeRegistry(admin, maxAgeMs_) {
+    constructor(address admin, uint64 maxAgeMs_, bool acceptsKmsSealedKeys_, INitroValidator validator)
+        ZkvmTeeRegistry(admin, maxAgeMs_, acceptsKmsSealedKeys_)
+    {
         VALIDATOR = validator;
         CERT_MANAGER = validator.certManager();
     }

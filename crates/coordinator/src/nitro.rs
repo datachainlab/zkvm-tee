@@ -3,9 +3,9 @@
 //!
 //! Its arguments are the image's command, so PCR2 measures them with the binaries. It waits for
 //! the parent's `Init`, and only then obtains its key: generated, or, with KMS sealing,
-//! generated and sealed or restored from a sealed key. KMS
-//! requests go over this enclave's TLS through the parent's vsock proxy, and the parent signs
-//! them on the `Init` connection.
+//! generated and sealed under a KMS key that the enclave creates, or restored from a sealed key.
+//! KMS requests go over this enclave's TLS through the parent's vsock proxy, and the parent
+//! signs them on the `Init` connection.
 //! Peers' claim documents are verified against the AWS Nitro root and must name this enclave's
 //! measurement. Output goes to the console, which only a debug enclave shows.
 use anyhow::{Context, Result, bail};
@@ -14,7 +14,7 @@ use vsock::{VMADDR_CID_ANY, VsockListener, VsockStream};
 use zkvm_tee_attest::{Ephemeral, Verifiers};
 use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{Config, Enclave, Listener, PendingInit, TCP_TIMEOUT, await_init, serve};
-use zkvm_tee_kms::{Connect, KeyArn, Kms, KmsKeys, Operation, Signer};
+use zkvm_tee_kms::{Connect, Kms, KmsKeys, Location, Operation, Signer};
 use zkvm_tee_nitro::{NitroVerifier, NsmPlatform};
 use zkvm_tee_protocol::{Engine, KmsRequest, Zkvm};
 use zkvm_tee_worker::Worker;
@@ -135,14 +135,14 @@ pub fn run<E: Engine + 'static>(
             None,
         ),
         Some(sealing) => {
-            let arn = match KeyArn::parse(&sealing.key_arn) {
-                Ok(arn) => arn,
+            let location = match Location::new(&sealing.account, &sealing.region) {
+                Ok(location) => location,
                 Err(error) => {
                     pending.refuse(&error.to_string())?;
                     bail!("{error}");
                 }
             };
-            let kms = Kms::new(arn, Parent(&mut pending), Proxy(sealing.proxy_port));
+            let kms = Kms::new(location, Parent(&mut pending), Proxy(sealing.proxy_port));
             let mut keys = KmsKeys::new(kms, sealing.sealed);
             let booted = Enclave::boot(platform, verifiers, engine, &mut keys, config);
             (booted, keys.take_generated())

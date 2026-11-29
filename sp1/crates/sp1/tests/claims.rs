@@ -23,6 +23,7 @@ fn signer(key: &SigningKey, measurement: MeasurementDigest) -> Signer {
     Signer {
         measurement,
         address: address(key.verifying_key()),
+        kms_sealed: false,
         kind: PlatformKind::Nitro,
         issued_at_ms: 0,
         expires_at_ms: 100,
@@ -30,12 +31,13 @@ fn signer(key: &SigningKey, measurement: MeasurementDigest) -> Signer {
 }
 
 #[test]
-fn a_receipt_checks_against_the_claim_of_its_key_and_public_values() {
+fn receipt_binds_vkey_and_public_values() {
     let key = SigningKey::from_bytes(&[5; 32].into()).unwrap();
     let measurement = MeasurementDigest::from([1; 32]);
     let policy = Policy {
         measurements: [measurement].into(),
         max_age_ms: 100,
+        accept_kms_sealed_keys: false,
     };
     let claim = claim_digest(VKEY, public_values_digest(b"public values"));
     let receipt = TeeReceipt::sign(&key, claim, PeerTimes::NONE);
@@ -60,7 +62,7 @@ fn a_receipt_checks_against_the_claim_of_its_key_and_public_values() {
 }
 
 #[test]
-fn a_claim_document_checks_against_the_claim_of_its_key_and_public_values() {
+fn claim_document_binds_vkey_and_public_values() {
     let nsm = SimulatedNsm::new(
         SimulatedNsm::pcrs("zkvm-tee-sp1 claims"),
         Clock::manual(1_000),
@@ -79,6 +81,7 @@ fn a_claim_document_checks_against_the_claim_of_its_key_and_public_values() {
     let policy = Policy {
         measurements: [nsm.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,
+        accept_kms_sealed_keys: false,
     };
     let check = |vkey, public_values: &[u8]| {
         verify_claim_document(

@@ -32,7 +32,7 @@ impl Attest for BootOnly {
 
 fn exchange(
     booted: Result<(u8, Evidence), BootError>,
-    sealed: Option<(Vec<u8>, Vec<u8>)>,
+    sealed: Option<(String, Vec<u8>, Vec<u8>)>,
 ) -> (Response<BootOnly>, anyhow::Result<u8>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -63,13 +63,18 @@ fn boot_success_sends_the_sealed_key_and_returns_the_runtime() {
         kind: PlatformKind::Nitro,
         document: vec![3, 4],
     };
-    let (response, runtime) = exchange(Ok((7, document.clone())), Some((vec![1], vec![2])));
+    let key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd";
+    let (response, runtime) = exchange(
+        Ok((7, document.clone())),
+        Some((key_arn.to_owned(), vec![1], vec![2])),
+    );
     assert_eq!(runtime.unwrap(), 7);
     let Response::Booted(booted) = response else {
         panic!("unexpected response: {response:?}");
     };
     assert_eq!(booted.document, document);
     let sealed = booted.sealed.unwrap();
+    assert_eq!(sealed.key_arn, key_arn);
     assert_eq!(sealed.data_key, vec![1]);
     assert_eq!(sealed.key, vec![2]);
     assert_eq!(sealed.document, document);

@@ -1,18 +1,21 @@
 //! What both platforms share: the zkVMs' Guests and inputs, the processes and enclaves a test
 //! starts, the commands it runs in its directory, and the flows that both run.
+use alloy::primitives::keccak256;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
     fs,
-    io::{BufRead as _, BufReader, Read, Write as _},
+    io::{self, Read, Write as _},
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::OnceLock,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use zkvm_tee_cli::sealing::{NAMED_KEY as CREATED, SIGNED_CREATION as CREATION};
+use zkvm_tee_protocol::SealedKey;
 
 /// The private key of Anvil's first account.
 const KEY: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -73,13 +76,38 @@ impl Zkvm {
         }
     }
 
+    /// The leaf's public output for `message`, with the secret that [`Self::leaf_stdin`]
+    /// gives RISC Zero's: its journal is `keccak256(keccak256(secret) || message)`, and SP1's
+    /// public values are `message || fnv1a64(message)`.
+    fn leaf_output(self, message: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Risc0 => {
+                let secret = keccak256([7_u8; 32]);
+                keccak256([secret.as_slice(), message].concat()).to_vec()
+            }
+            Self::Sp1 => {
+                let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+                for byte in message {
+                    hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+                }
+                [message, &hash.to_le_bytes()].concat()
+            }
+        }
+    }
+
+    /// The program and the public output that an attested execution's answer names.
+    fn statement_of(self, attested: &Value) -> (Vec<u8>, Vec<u8>) {
+        let (program, output) = match self {
+            Self::Risc0 => ("image_id", "journal"),
+            Self::Sp1 => ("program_vkey", "public_values"),
+        };
+        (hex_field(attested, program), hex_field(attested, output))
+    }
+
     /// The compose Guest's input, which asks for one statement: the leaf's, or with `other`,
     /// the leaf's program with other output.
     fn compose_stdin(self, leaf: &Value, other: bool) -> Vec<Vec<u8>> {
-        let mut output = match self {
-            Self::Risc0 => hex_field(leaf, "journal"),
-            Self::Sp1 => hex_field(leaf, "public_values"),
-        };
+        let (_, mut output) = self.statement_of(leaf);
         if other {
             *output.last_mut().unwrap() ^= 1;
         }
@@ -178,9 +206,8 @@ impl Zkvm {
 pub enum Platform {
     /// Simulated enclaves, whose documents verify under the simulation root.
     Simulated,
-    /// Nitro enclaves, whose documents verify under the AWS Nitro root, and whose keys
-    /// `nitro serve` seals under this KMS key.
-    Nitro { kms: String },
+    /// Nitro enclaves, whose documents verify under the AWS Nitro root. Sealing uses this region.
+    Nitro { region: String },
 }
 
 impl Platform {
@@ -241,7 +268,7 @@ impl Drop for Enclave {
 pub fn nitro_cli<S: AsRef<OsStr>>(args: &[S]) -> Output {
     let mut command = Command::new("nitro-cli");
     command.args(args);
-    within(command, COMMAND)
+    within(command, COMMAND, None)
 }
 
 /// One test's directory, where its commands run, on its platform.
@@ -251,13 +278,189 @@ pub struct Run {
     pub dir: PathBuf,
 }
 
+const KEYS_LEFT: &str = "kms-keys-left.txt";
+
+/// A creation and the subsequent key name must appear in the same command log.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct KmsKeys {
+    created: Vec<(String, String)>,
+    unnamed: Vec<String>,
+    /// Named keys with no preceding signed creation for the signer.
+    unrecorded: Vec<(String, String)>,
+}
+
+impl KmsKeys {
+    /// An interrupted command can leave an incomplete final line.
+    fn of<'a>(logs: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut keys = Self::default();
+        for log in logs {
+            let mut unnamed = Vec::new();
+            let whole = log.rsplit_once('\n').map_or("", |(lines, _)| lines);
+            for line in whole.lines() {
+                if let Some(signer) = line.strip_prefix(CREATION) {
+                    unnamed.push(signer.trim().to_owned());
+                } else if let Some(named) = line.strip_prefix(CREATED)
+                    && let Some((signer, key)) = named.trim().split_once(": ")
+                {
+                    let named = (key.to_owned(), signer.to_owned());
+                    match unnamed.iter().position(|unnamed| unnamed == signer) {
+                        Some(creation) => {
+                            unnamed.remove(creation);
+                            keys.created.push(named);
+                        }
+                        None => keys.unrecorded.push(named),
+                    }
+                }
+            }
+            keys.unnamed.append(&mut unnamed);
+        }
+        keys
+    }
+}
+
+/// A named run directory must also be new, so an interrupted run retains its logs.
+fn run_directory() -> &'static Path {
+    static RUN: OnceLock<PathBuf> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let dir = std::env::var_os("ZKVM_TEE_E2E_RUN_DIR").map_or_else(
+            || {
+                let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e");
+                fs::create_dir_all(&base).unwrap();
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+                base.join(format!("run-{}-{}", now.as_nanos(), std::process::id()))
+            },
+            PathBuf::from,
+        );
+        assert!(dir.is_absolute(), "test run directory must be absolute");
+        fs::create_dir(&dir).unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
+        dir
+    })
+}
+
+/// Read every log before deleting any keys. A surviving child still holds its log's shared lock.
+fn logs(dir: &Path) -> io::Result<Vec<String>> {
+    let mut logs = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "log") {
+            let mut log = fs::OpenOptions::new().read(true).write(true).open(&path)?;
+            log.try_lock().map_err(|error| {
+                io::Error::other(format!(
+                    "cannot lock {} for cleanup: {error}",
+                    path.display()
+                ))
+            })?;
+            let mut bytes = Vec::new();
+            log.read_to_end(&mut bytes)?;
+            logs.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+    }
+    Ok(logs)
+}
+
+fn sealed(dir: &Path) -> io::Result<Option<SealedKey>> {
+    match fs::read(dir.join("sealed.bin")) {
+        Ok(sealed) => postcard::from_bytes(&sealed).map(Some).map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("sealed.bin: {error}"))
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+type Delete<'a> = &'a mut dyn FnMut(&str, &str) -> Result<(), String>;
+
+/// Schedule deletion only for keys this test recorded as created. List its outstanding keys
+/// beside the original logs.
+fn settle(dir: &Path, mut delete: Option<Delete<'_>>) -> io::Result<()> {
+    let logs = logs(dir)?;
+    let sealed = sealed(dir)?;
+    let keys = KmsKeys::of(logs.iter().map(String::as_str));
+    let (mut left, mut wrong) = (Vec::new(), Vec::new());
+    for (key, signer) in &keys.created {
+        match delete.as_mut().map(|delete| delete(key, signer)) {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                left.push(format!("{key} of {signer}"));
+                wrong.push(format!("the KMS key {key} of {signer} is left: {error}"));
+            }
+            None => left.push(format!("{key} of {signer}")),
+        }
+    }
+    for signer in &keys.unnamed {
+        left.push(format!("a key of {signer}, if KMS created it"));
+        wrong.push(format!(
+            "the creation of a KMS key of {signer} was signed, and no request named the key"
+        ));
+    }
+    for (key, signer) in &keys.unrecorded {
+        left.push(format!(
+            "{key} of {signer}, named with no record of its creation"
+        ));
+        wrong.push(format!(
+            "a line names the KMS key {key} of {signer}, and none says that its creation was \
+             signed"
+        ));
+    }
+    if let Some(sealed) = sealed
+        && keys.created.iter().all(|(key, _)| *key != sealed.key_arn)
+    {
+        left.push(format!("{}, which sealed.bin names", sealed.key_arn));
+        wrong.push(format!(
+            "sealed.bin names the KMS key {}, which no command named as created",
+            sealed.key_arn
+        ));
+    }
+    let pending = dir.join("kms-keys-left.tmp");
+    let mut file = fs::File::create_new(&pending)?;
+    for line in left {
+        writeln!(file, "{line}")?;
+    }
+    file.sync_all()?;
+    fs::rename(pending, dir.join(KEYS_LEFT))?;
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(wrong.join("; ")))
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.nitro() {
+            return;
+        }
+        let mut delete = |key: &str, signer: &str| {
+            let output = self.cli(&[
+                "nitro",
+                "sealing",
+                "delete-kms-key",
+                key,
+                "--signer",
+                signer,
+            ]);
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            }
+        };
+        let keep = std::env::var_os("ZKVM_TEE_NITRO_KEEP_KMS_KEYS").is_some();
+        if let Err(error) = settle(&self.dir, if keep { None } else { Some(&mut delete) }) {
+            let message = format!("KMS cleanup in {}: {error}", self.dir.display());
+            if thread::panicking() {
+                eprintln!("{message}");
+            } else {
+                panic!("{message}");
+            }
+        }
+    }
+}
+
 impl Run {
     pub fn new(zkvm: Zkvm, platform: Platform, name: &str) -> Self {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("e2e")
-            .join(format!("{}-{}-{name}", platform.name(), zkvm.name()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = run_directory().join(format!("{}-{}-{name}", platform.name(), zkvm.name()));
+        fs::create_dir(&dir).unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
         Self {
             zkvm,
             platform,
@@ -294,7 +497,16 @@ impl Run {
         fs::read(self.dir.join(name)).unwrap()
     }
 
-    /// `zkvm-tee ARGS` in the directory, within `COMMAND`.
+    /// The KMS key that the sealed key in `name` names: the one its enclave created for it.
+    pub fn sealed_under(&self, name: &str) -> String {
+        postcard::from_bytes::<SealedKey>(&self.read(name))
+            .unwrap()
+            .key_arn
+    }
+
+    /// `zkvm-tee ARGS` in the directory, within `COMMAND`. What it says on its standard error
+    /// goes to `commands.log` as it says it: there a command names the KMS key that its enclave
+    /// created, also if the command, or the test, is stopped before its end.
     pub fn cli<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
         command
@@ -302,7 +514,7 @@ impl Run {
             .current_dir(&self.dir)
             .env("ZKVM_TEE_PRIVATE_KEY", KEY)
             .env("NO_COLOR", "1");
-        within(command, COMMAND)
+        within(command, COMMAND, Some(&self.dir.join("commands.log")))
     }
 
     /// The standard output of `zkvm-tee ARGS`, which must succeed.
@@ -349,6 +561,7 @@ impl Run {
         let booted = self.json(&init);
         let issued = Instant::now();
         assert_eq!(booted["document"]["file"], document, "{booted}");
+        assert_eq!(booted["kms_sealed"], false, "{booted}");
         assert_eq!(booted["admitted"].is_object(), self.nitro(), "{booted}");
         let (found, signer) = (string(&booted["measurement"]), string(&booted["signer"]));
         if let Some(measurement) = measurement {
@@ -429,6 +642,29 @@ impl Run {
         let mut args = self.attest_args(enclave, program, label, stdin, extra);
         args.push("--json".into());
         self.json(&args)
+    }
+
+    /// The enclave signs with the key of `signer` now: a leaf whose public output carries a
+    /// value that nobody knew before. A receipt names a program and its public output, not an
+    /// input or a time, so one that the key signed earlier, as `earlier`, shows no such thing:
+    /// it is of another output.
+    pub fn signs_anew(&self, enclave: &Enclave, signer: &str, earlier: &Value) {
+        let challenge = challenge();
+        let stdin = self.zkvm.leaf_stdin(&challenge);
+        let extra = ["--signer", signer];
+        let answer = self.attest(enclave, "leaf", "challenge", &stdin, &extra);
+        self.carries(&answer, &challenge, signer, earlier);
+    }
+
+    /// `answer` is of the leaf, with the output that it has for `challenge`, by `signer`:
+    /// which `earlier`, of the same program and key, is not.
+    fn carries(&self, answer: &Value, challenge: &[u8], signer: &str, earlier: &Value) {
+        let (program, output) = self.zkvm.statement_of(answer);
+        assert_eq!(output, self.zkvm.leaf_output(challenge), "{answer}");
+        assert_eq!(answer["signer"], signer, "{answer}");
+        let (same, before) = self.zkvm.statement_of(earlier);
+        assert_eq!(program, same, "{answer}");
+        assert_ne!(output, before, "{earlier}");
     }
 
     /// A leaf signed by `signer`, with its claim document and its peer claim in `leaf.peer`.
@@ -529,7 +765,7 @@ impl Run {
     fn onchain(&self, documents: &[&str], leaf: &Value, compose: &Value) {
         let mut anvil = Command::new("anvil");
         anvil.args(["--port", "0", "--hardfork", "prague"]);
-        let anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
+        let mut anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
         let rpc = format!("http://{}", anvil.after("Listening on "));
         let schemes: &[&str] = if self.nitro() {
             &["registrar", "nitro-validator"]
@@ -605,6 +841,43 @@ impl Run {
         self.refused(&verify(leaf, proven(compose, leaf)), "InactiveSigner");
     }
 
+    /// A sealed key's `document` registers on a new registry of each scheme, and not on one
+    /// deployed with `--no-kms-sealed-keys`, which allows its measurement too.
+    pub fn sealed_key_onchain(&self, document: &str) {
+        let mut anvil = Command::new("anvil");
+        anvil.args(["--port", "0", "--hardfork", "prague"]);
+        let mut anvil = Process::spawn(anvil, &self.dir.join("anvil.log"));
+        let rpc = format!("http://{}", anvil.after("Listening on "));
+        for scheme in ["registrar", "nitro-validator"] {
+            for accepted in [true, false] {
+                let mut deploy = vec!["ethereum", "deploy", "--rpc-url", &rpc, "--zkvm"];
+                deploy.extend([self.zkvm.name(), "--scheme", scheme]);
+                deploy.extend(["--deploy-mock-zk-verifier", "--json"]);
+                if !accepted {
+                    deploy.push("--no-kms-sealed-keys");
+                }
+                let deployment = self.json(&deploy);
+                assert_eq!(
+                    deployment["accept_kms_sealed_keys"], accepted,
+                    "{deployment}"
+                );
+                let registry = string(&deployment["registry"]);
+                let on_registry = ["--rpc-url", &rpc, "--registry", &registry];
+                let mut allow = vec!["ethereum", "allow-measurement", "--eif"];
+                allow.push("describe-eif.json");
+                allow.extend(on_registry);
+                self.ok(&allow);
+                let mut register = vec!["ethereum", "register", document, "--scheme", scheme];
+                register.extend(on_registry);
+                if accepted {
+                    assert!(self.ok(&register).contains("kms_sealed  yes"));
+                } else {
+                    self.refused(&register, "registers no KMS-sealed key");
+                }
+            }
+        }
+    }
+
     /// `nitro serve` for the enclave, with its generation document in `generation.cbor`, and on
     /// Nitro its key sealed in `sealed.bin`.
     fn serve_args(&self, enclave: &Enclave, measurement: &str, programs: &str) -> Vec<String> {
@@ -626,10 +899,10 @@ impl Run {
         .map(str::to_owned)
         .to_vec();
         args.extend(self.root().into_iter().map(str::to_owned));
-        if let Platform::Nitro { kms } = &self.platform {
+        if let Platform::Nitro { region } = &self.platform {
             args.extend([
                 "--kms".into(),
-                kms.clone(),
+                region.clone(),
                 "--sealed".into(),
                 "sealed.bin".into(),
             ]);
@@ -637,11 +910,11 @@ impl Run {
         args
     }
 
-    fn serve(&self, label: &str, enclave: &Enclave, measurement: &str, programs: &str) -> Process {
+    fn serve(&self, label: &str, args: &[String]) -> Process {
         let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
         command
             .current_dir(&self.dir)
-            .args(self.serve_args(enclave, measurement, programs))
+            .args(args)
             .args(["--listen", "127.0.0.1:0"])
             .env("NO_COLOR", "1");
         let mut process = Process::spawn(command, &self.dir.join(format!("{label}.log")));
@@ -676,12 +949,12 @@ impl Run {
         args.extend(self.root());
         let verified = self.json(&args);
         assert_eq!(verified["signer"], identity["signer"], "{verified}");
+        assert_eq!(identity["kms_sealed"], self.nitro(), "{identity}");
+        assert_eq!(verified["kms_sealed"], self.nitro(), "{verified}");
         string(&identity["signer"])
     }
 
-    /// The server's status, its named programs (the answer `nitro attest --json`'s, with a peer
-    /// claim that a composition through it takes), the probe's data limit, and its refusals;
-    /// the leaf's claim.
+    /// Exercise the server's execution API and return the attested leaf for the restoration check.
     fn served_executions(&self, server: &str, enclave: &Enclave, signer: &str) -> Value {
         let (code, status) = http(server, "GET", "/v1/status", Some(TOKEN), None);
         assert_eq!(code, 200, "{status}");
@@ -717,7 +990,7 @@ impl Run {
         let elf = STANDARD.encode(fs::read(self.zkvm.guest("leaf")).unwrap());
         let (code, answer) = post(&json!({"program": {"elf": elf}, "stdin": encoded(&stdin)}));
         assert_eq!(code, 400, "{answer}");
-        leaf["claim"].clone()
+        leaf
     }
 
     /// An ELF of a request, which the server runs only with `untrusted`: the same claim as the
@@ -747,6 +1020,7 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     let (measurement, signer) = run.boot_and_admit(&first, "first.cbor", measurement);
     let leaf = run.leaf(&first, &signer);
     let issued = Instant::now();
+    run.signs_anew(&first, &signer, &leaf);
     run.data_limit(&first);
     let status = run.json(&["nitro", "status", &first.address, "--json"]);
     assert_eq!(status["protocol"], 5, "{status}");
@@ -754,6 +1028,25 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     drop(first);
 
     let second = start("second");
+    // A missing backup must stop a handoff before the signing service is contacted.
+    run.refused(
+        &[
+            "nitro",
+            "init",
+            &second.address,
+            "--document",
+            "second.cbor",
+            "--measurement",
+            &measurement,
+            "--kms",
+            "us-east-1",
+            "--sealed",
+            "missing.bin",
+            "--signer",
+            "127.0.0.1:0",
+        ],
+        "read missing.bin",
+    );
     let (same, other) = run.boot_and_admit(&second, "second.cbor", Some(&measurement));
     assert_eq!(same, measurement);
     assert_ne!(other, signer);
@@ -764,12 +1057,8 @@ pub fn enclaves(run: &Run, measurement: Option<&str>, start: impl Fn(&str) -> En
     run.onchain(&["first.cbor", "second.cbor"], &leaf, &compose);
 }
 
-/// `nitro serve` in front of a waiting enclave of the image of `measurement`, which `start`
-/// starts. It boots the enclave (on Nitro with its key sealed) and keeps its identity, serves its
-/// identity, status and executions to token holders, gives a named program its data limit, runs
-/// an ELF of a request only with `untrusted`, refuses an enclave of another measurement and a
-/// public address without tokens, and after a restart takes the running enclave's identity from
-/// the kept document. On Nitro, it then boots a new enclave with the same key, restored.
+/// Serve a waiting enclave, attach again after a server restart and, on Nitro, restore the
+/// same sealed key after replacing the enclave.
 pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave) {
     let enclave = start("enclave");
     let guest = |name| run.zkvm.guest(name).to_str().unwrap().to_owned();
@@ -793,19 +1082,20 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
     );
     run.write("tokens", format!("{TOKEN}\n").as_bytes());
     // Without tokens, the server listens on a loopback address only.
-    let mut open = run.serve_args(&enclave, measurement, "programs.json");
+    let programs = run.serve_args(&enclave, measurement, "programs.json");
+    let mut open = programs.clone();
     open.retain(|arg| !["--token-file", "tokens"].contains(&arg.as_str()));
     open.extend(["--listen".into(), "0.0.0.0:0".into()]);
     run.refused(&open, "loopback address only");
 
-    let server = run.serve("first", &enclave, measurement, "programs.json");
+    let server = run.serve("first", &programs);
     // It booted the enclave before it listened.
     run.settled(Instant::now());
     let signer = run.served_identity(&server.address, measurement);
-    let claim = run.served_executions(&server.address, &enclave, &signer);
+    let leaf = run.served_executions(&server.address, &enclave, &signer);
     drop(server);
     if run.nitro() {
-        // The sealed key holds the same identity.
+        // The sealed key holds the same identity, and names its KMS key.
         let sealed = run.json(&[
             "nitro",
             "identity",
@@ -816,19 +1106,25 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
             "--json",
         ]);
         assert_eq!(sealed["signer"], signer, "{sealed}");
+        assert_eq!(
+            sealed["kms_key"],
+            run.sealed_under("sealed.bin"),
+            "{sealed}"
+        );
     }
 
     // A server serves only an enclave of its measurement.
     let other = "00".repeat(32);
     run.refused(
         &run.serve_args(&enclave, &other, "programs.json"),
-        "is not admitted",
+        "is not allowed",
     );
     // Restarted, it takes the running enclave's identity from the kept document; with
     // `untrusted`, it runs the ELF of a request, under those limits.
-    let server = run.serve("second", &enclave, measurement, "untrusted.json");
+    let args = run.serve_args(&enclave, measurement, "untrusted.json");
+    let server = run.serve("second", &args);
     assert_eq!(run.served_identity(&server.address, measurement), signer);
-    run.served_elf(&server.address, &claim, &signer);
+    run.served_elf(&server.address, &leaf["claim"], &signer);
     // The server reports an enclave that stopped, at its next check.
     drop(enclave);
     let stopped = Instant::now();
@@ -846,86 +1142,92 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
         let kept = run.read("generation.cbor");
         fs::remove_file(run.dir.join("generation.cbor")).unwrap();
         let enclave = start("restored");
-        let server = run.serve("restored", &enclave, measurement, "programs.json");
+        let args = run.serve_args(&enclave, measurement, "programs.json");
+        let server = run.serve("restored", &args);
         assert_eq!(run.served_identity(&server.address, measurement), signer);
         assert_eq!(run.read("generation.cbor"), kept);
-        let stdin = encoded(&run.zkvm.leaf_stdin(b"hello from the e2e"));
+        let challenge = challenge();
+        let stdin = encoded(&run.zkvm.leaf_stdin(&challenge));
         let body = json!({"program": "leaf", "stdin": stdin});
-        let (code, answer) = http(
+        let (code, anew) = http(
             &server.address,
             "POST",
             "/v1/attest",
             Some(TOKEN),
             Some(&body),
         );
-        assert_eq!(code, 200, "{answer}");
-        assert_eq!(
-            (&answer["claim"], &answer["signer"]),
-            (&claim, &signer.into())
-        );
+        assert_eq!(code, 200, "{anew}");
+        run.carries(&anew, &challenge, &signer, &leaf);
     }
 }
 
 /// A process this test started, killed when it is dropped, whose output lines it reads.
 pub struct Process {
     child: Child,
-    lines: mpsc::Receiver<String>,
     log: PathBuf,
+    /// The length of the log when the process started: what it says comes after.
+    before: usize,
     /// The address it listens on, once known.
     pub address: String,
 }
 
+fn appended(log: &Path) -> fs::File {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap_or_else(|error| panic!("{}: {error}", log.display()));
+    file.lock_shared().unwrap();
+    file
+}
+
 impl Process {
-    /// Start `command`, its standard output and error lines both copied to `log`.
+    /// Start `command`, which writes its standard output and error to `log`.
     pub fn spawn(mut command: Command, log: &Path) -> Self {
-        let mut child = command
+        let said = appended(log);
+        let before = usize::try_from(said.metadata().unwrap().len()).unwrap();
+        let child = command
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(said.try_clone().unwrap())
+            .stderr(said)
             .spawn()
             .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
-        let file = Arc::new(Mutex::new(fs::File::create(log).unwrap()));
-        let (sender, lines) = mpsc::channel();
-        let streams: [Box<dyn Read + Send>; 2] = [
-            Box::new(child.stdout.take().unwrap()),
-            Box::new(child.stderr.take().unwrap()),
-        ];
-        for stream in streams {
-            let (file, sender) = (file.clone(), sender.clone());
-            thread::spawn(move || {
-                for line in BufReader::new(stream).lines() {
-                    let Ok(line) = line else { return };
-                    let _ = writeln!(file.lock().unwrap(), "{line}");
-                    let _ = sender.send(line);
-                }
-            });
-        }
         Self {
             child,
-            lines,
             log: log.to_owned(),
+            before,
             address: String::new(),
         }
     }
 
     /// The word after `marker` in the first line that has it, within `STARTUP`.
-    pub fn after(&self, marker: &str) -> String {
+    pub fn after(&mut self, marker: &str) -> String {
         let deadline = Instant::now() + STARTUP;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(line) = self.lines.recv_timeout(left) else {
-                panic!(
-                    "no `{marker}` from the process: {}",
-                    fs::read_to_string(&self.log).unwrap_or_default()
-                );
+            // The look at the process comes first: once it has ended, all it said is there.
+            let ended = self.child.try_wait().unwrap().is_some();
+            let said = fs::read(&self.log).unwrap_or_default();
+            let said = String::from_utf8_lossy(said.get(self.before..).unwrap_or_default());
+            // While it runs, the process may be in the middle of its last line.
+            let lines = match said.rsplit_once('\n') {
+                Some((lines, _)) if !ended => lines,
+                None if !ended => "",
+                _ => &said,
             };
-            if let Some((_, rest)) = without_escapes(&line).split_once(marker) {
-                return rest
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
+            for line in lines.lines() {
+                if let Some((_, rest)) = without_escapes(line).split_once(marker) {
+                    return rest
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned();
+                }
             }
+            assert!(
+                !ended && Instant::now() < deadline,
+                "no `{marker}` from the process: {said}"
+            );
+            thread::sleep(Duration::from_millis(20));
         }
     }
 }
@@ -937,24 +1239,34 @@ impl Drop for Process {
     }
 }
 
-/// Run `command` to its end, killing it after `limit`.
-fn within(mut command: Command, limit: Duration) -> Output {
+/// Run `command` to its end, killing it after `limit`. With `log`, the command writes its
+/// standard error there, after what the file holds: a command that is killed, here or with
+/// the test, leaves there what it had said.
+fn within(mut command: Command, limit: Duration, log: Option<&Path>) -> Output {
+    let described = format!("{command:?}");
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let log = log.map(|log| {
+        let said = appended(log);
+        let before = said.metadata().unwrap().len();
+        command.stderr(said);
+        (log, before)
+    });
+    if log.is_none() {
+        command.stderr(Stdio::piped());
+    }
     let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
-        .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
-    let read = |stream: Option<Box<dyn Read + Send>>| {
-        let mut stream = stream.unwrap();
+        .unwrap_or_else(|error| panic!("cannot start {described}: {error}"));
+    drop(command);
+    let all = |mut stream: Box<dyn Read + Send>| {
         thread::spawn(move || {
-            let mut out = Vec::new();
-            let _ = stream.read_to_end(&mut out);
-            out
+            let mut said = Vec::new();
+            let _ = stream.read_to_end(&mut said);
+            said
         })
     };
-    let stdout = read(child.stdout.take().map(|s| Box::new(s) as _));
-    let stderr = read(child.stderr.take().map(|s| Box::new(s) as _));
+    let stdout = all(Box::new(child.stdout.take().unwrap()));
+    let piped = child.stderr.take().map(|stderr| all(Box::new(stderr)));
     let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -963,14 +1275,22 @@ fn within(mut command: Command, limit: Duration) -> Output {
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("{command:?} did not end within {limit:?}");
+            panic!("{described} did not end within {limit:?}");
         }
         thread::sleep(Duration::from_millis(20));
+    };
+    let stderr = match (log, piped) {
+        (Some((log, before)), _) => {
+            let said = fs::read(log).unwrap();
+            said[usize::try_from(before).unwrap()..].to_vec()
+        }
+        (None, Some(piped)) => piped.join().unwrap(),
+        (None, None) => Vec::new(),
     };
     Output {
         status,
         stdout: stdout.join().unwrap(),
-        stderr: stderr.join().unwrap(),
+        stderr,
     }
 }
 
@@ -1048,6 +1368,15 @@ fn hex_field(value: &Value, field: &str) -> Vec<u8> {
     hex::decode(text.strip_prefix("0x").unwrap_or(&text)).unwrap()
 }
 
+/// A value that nobody knew before.
+fn challenge() -> Vec<u8> {
+    let mut value = vec![0; 32];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut value))
+        .unwrap();
+    value
+}
+
 fn encoded(buffers: &[Vec<u8>]) -> Vec<String> {
     buffers
         .iter()
@@ -1084,4 +1413,174 @@ fn described<S: AsRef<OsStr>>(args: &[S], output: &Output) -> String {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = run_directory().join(format!("support-{name}"));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn kms_key_records_pair_creation_and_key_name_per_command() {
+    let log = format!(
+        "{CREATION}0xaa\n{CREATED}0xaa: arn:a\nnot signing the KMS \"Decrypt\" request\n\
+         {CREATION}0xbb\n{CREATION}0xcc\nError: the boot failed\n{CREATED}0xcc: arn:c\n"
+    );
+    let named = |key: &str, signer: &str| (key.to_owned(), signer.to_owned());
+    assert_eq!(
+        KmsKeys::of([log.as_str()]),
+        KmsKeys {
+            created: vec![named("arn:a", "0xaa"), named("arn:c", "0xcc")],
+            unnamed: vec!["0xbb".to_owned()],
+            unrecorded: Vec::new(),
+        }
+    );
+    // A restoration creates no key.
+    assert_eq!(
+        KmsKeys::of(["sealed      restored from sealed.bin, as the enclave answered\n"]),
+        KmsKeys::default()
+    );
+    // A key that is named with no line of its creation before it is not one that the test
+    // created, as far as its record goes; nor is what another line only quotes.
+    let partial = format!(
+        "{CREATED}0xdd: arn:d\n{CREATION}0xee\n{CREATED}0xff: arn:f\n\
+         the log said: {CREATION}0x11\n  {CREATED}0x11: arn:1\n"
+    );
+    assert_eq!(
+        KmsKeys::of([partial.as_str()]),
+        KmsKeys {
+            created: Vec::new(),
+            unnamed: vec!["0xee".to_owned()],
+            unrecorded: vec![named("arn:d", "0xdd"), named("arn:f", "0xff")],
+        }
+    );
+    // Each log is a record of its own: a key that one names is not the one whose creation
+    // another shows. A line that its command did not end names nothing, nor does it join the
+    // next log's first line.
+    let creation =
+        format!("{CREATION}0xaa\n{CREATED}0xaa: arn:a\n{CREATION}0xbb\n{CREATED}0xbb: arn");
+    let naming = format!(":b\n{CREATED}0xbb: arn:c\n{CREATION}0xcc");
+    assert_eq!(
+        KmsKeys::of([creation.as_str(), naming.as_str()]),
+        KmsKeys {
+            created: vec![named("arn:a", "0xaa")],
+            unnamed: vec!["0xbb".to_owned()],
+            unrecorded: vec![named("arn:c", "0xbb")],
+        }
+    );
+}
+
+#[test]
+fn cleanup_records_only_this_tests_keys() {
+    let dir = scratch("cleanup");
+    let log =
+        format!("{CREATION}0xaa\n{CREATED}0xaa: first\n{CREATION}0xbb\n{CREATED}0xbb: second\n");
+    fs::write(dir.join("commands.log"), &log).unwrap();
+    let mut deleted = Vec::new();
+    let mut delete = |key: &str, signer: &str| {
+        deleted.push((key.to_owned(), signer.to_owned()));
+        if key == "second" {
+            Err("denied".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    assert_eq!(
+        deleted,
+        [
+            ("first".to_owned(), "0xaa".to_owned()),
+            ("second".to_owned(), "0xbb".to_owned())
+        ]
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join(KEYS_LEFT)).unwrap(),
+        "second of 0xbb\n"
+    );
+
+    let kept = scratch("keep");
+    fs::write(kept.join("commands.log"), &log).unwrap();
+    settle(&kept, None).unwrap();
+    assert_eq!(
+        fs::read_to_string(kept.join(KEYS_LEFT)).unwrap(),
+        "first of 0xaa\nsecond of 0xbb\n"
+    );
+
+    let other = scratch("other");
+    settle(&other, None).unwrap();
+    assert_eq!(fs::read_to_string(other.join(KEYS_LEFT)).unwrap(), "");
+    assert_eq!(fs::read_to_string(dir.join("commands.log")).unwrap(), log);
+}
+
+#[test]
+fn incomplete_records_leave_keys_for_the_operator() {
+    let dir = scratch("incomplete");
+    fs::write(
+        dir.join("commands.log"),
+        format!("{CREATION}0xaa\n{CREATED}0xbb: other\n"),
+    )
+    .unwrap();
+    let sealed = SealedKey {
+        key_arn: "foreign".to_owned(),
+        data_key: Vec::new(),
+        key: Vec::new(),
+        document: zkvm_tee_types::Evidence {
+            kind: zkvm_tee_types::PlatformKind::Nitro,
+            document: Vec::new(),
+        },
+    };
+    fs::write(
+        dir.join("sealed.bin"),
+        postcard::to_allocvec(&sealed).unwrap(),
+    )
+    .unwrap();
+    let mut delete =
+        |_: &str, _: &str| -> Result<(), String> { panic!("no key has a matching creation") };
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    let left = fs::read_to_string(dir.join(KEYS_LEFT)).unwrap();
+    assert!(
+        left.contains("a key of 0xaa")
+            && left.contains("other of 0xbb")
+            && left.contains("foreign"),
+        "{left}"
+    );
+}
+
+#[test]
+fn cleanup_requires_complete_readable_records() {
+    let dir = scratch("unread");
+    let log = dir.join("commands.log");
+    let mut writer = appended(&log);
+    writeln!(writer, "{CREATION}0xaa\n{CREATED}0xaa: first").unwrap();
+    let mut delete = |_: &str, _: &str| -> Result<(), String> { panic!("records are incomplete") };
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    assert!(!dir.join(KEYS_LEFT).exists());
+    drop(writer);
+    fs::write(dir.join("sealed.bin"), b"invalid").unwrap();
+    assert!(settle(&dir, Some(&mut delete)).is_err());
+    assert!(!dir.join(KEYS_LEFT).exists());
+    assert!(fs::read_to_string(log).unwrap().contains("first"));
+}
+
+#[test]
+fn process_output_skips_earlier_log_entries() {
+    let log = scratch("process").join("server.log");
+    fs::write(&log, "listening on earlier\n").unwrap();
+    let mut command = Command::new("sh");
+    command.args(["-c", "echo listening on later"]);
+    let mut process = Process::spawn(command, &log);
+    assert_eq!(process.after("listening on "), "later");
+}
+
+#[test]
+fn timed_out_command_retains_stderr() {
+    let log = scratch("stopped").join("commands.log");
+    let stopped = std::panic::catch_unwind(|| {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo said >&2; exec sleep 30"]);
+        within(command, Duration::from_millis(500), Some(&log))
+    });
+    assert!(stopped.is_err());
+    assert_eq!(fs::read_to_string(&log).unwrap(), "said\n");
 }

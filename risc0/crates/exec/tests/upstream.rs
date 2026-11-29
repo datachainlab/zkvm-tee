@@ -22,7 +22,7 @@ fn digest(value: &Value) -> Digest {
 }
 
 #[test]
-fn the_fixed_vectors_are_this_releases_ok_claims() {
+fn ok_claim_vectors_match_pinned_release() {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
     for (name, vector) in vectors["vectors"].as_object().unwrap() {
         let (image, journal) = (
@@ -45,7 +45,7 @@ fn the_fixed_vectors_are_this_releases_ok_claims() {
 }
 
 #[test]
-fn the_groth16_selector_is_this_releases() {
+fn groth16_selector_matches_pinned_release() {
     let parameters = Groth16ReceiptVerifierParameters::default().digest();
     assert_eq!(GROTH16_SELECTOR, parameters.as_bytes()[..4]);
 }

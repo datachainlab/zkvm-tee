@@ -270,7 +270,7 @@ mod tests {
     /// signature. These bytes and the signer's address come from another implementation of
     /// secp256k1 and of RFC 6979: a seal does not depend on the library that made it.
     #[test]
-    fn a_fixed_key_claim_and_peer_time_give_a_fixed_signature() {
+    fn receipt_signature_and_seal_match_known_vector() {
         const SIGNATURE: [u8; SIGNATURE_LEN] = [
             0x96, 0x94, 0xd4, 0xb7, 0x19, 0x78, 0xee, 0x89, 0xe0, 0x2d, 0xd7, 0x50, 0x53, 0x3f,
             0x60, 0xf4, 0x2b, 0xf6, 0x42, 0x01, 0x69, 0x95, 0x74, 0x87, 0x3e, 0x98, 0xc3, 0x2c,

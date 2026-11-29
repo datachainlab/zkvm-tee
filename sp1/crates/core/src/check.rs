@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_takes_each_child_in_order_as_often_as_it_appears() {
+    fn deferred_digest_commits_to_child_order_and_repetitions() {
         let (a, b) = (child(1), child(2));
         let once =
             |digest, child: ChildClaim| step(digest, child.vk_words, child.public_values_digest);

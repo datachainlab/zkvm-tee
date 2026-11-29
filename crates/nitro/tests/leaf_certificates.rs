@@ -50,7 +50,7 @@ fn leaf_validity(bytes: &[u8]) -> (u64, u64) {
 }
 
 #[test]
-fn an_expired_leaf_is_replaced_at_the_next_document() {
+fn next_document_uses_renewed_leaf_after_expiry() {
     let expiring = document::verify(EXPIRING).unwrap();
     let renewed = document::verify(RENEWED).unwrap();
     assert_eq!(
@@ -68,7 +68,7 @@ fn an_expired_leaf_is_replaced_at_the_next_document() {
 }
 
 #[test]
-fn the_first_leaf_begins_at_the_first_document_not_at_boot() {
+fn first_document_starts_leaf_validity() {
     let delayed = document::verify(DELAYED).unwrap();
     assert_eq!(delayed.document.timestamp_ms, DELAYED_MS);
     assert_eq!(leaf_validity(DELAYED), DELAYED_LEAF_MS);

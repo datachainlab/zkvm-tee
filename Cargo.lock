@@ -1248,6 +1248,7 @@ dependencies = [
  "serde_json",
  "vsock",
  "zkvm-tee-kms",
+ "zkvm-tee-nitro",
  "zkvm-tee-protocol",
  "zkvm-tee-types",
 ]

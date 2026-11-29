@@ -4,8 +4,8 @@
 //! commands are the same for both and do not take it.
 use crate::{
     Zkvm, now_ms,
-    output::{Output, Written},
-    sealing::{KmsOpts, SealingCommand},
+    output::{Output, Written, yes},
+    sealing::{Began, KmsOpts, SealingCommand},
     verifiers,
 };
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
@@ -18,8 +18,9 @@ use std::{
     sync::Arc,
 };
 use std::{os::unix::process::CommandExt as _, process::Command};
-use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document_signer};
+use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document};
 use zkvm_tee_host::{Connection, Stream};
+use zkvm_tee_kms::KeyArn;
 use zkvm_tee_protocol::{PeerClaim, SealedKey};
 use zkvm_tee_risc0::{Execution, Risc0, Tree, journal_digest, ok_claim_digest};
 use zkvm_tee_sp1::{Sp1, Statement, claim_digest, public_values_digest};
@@ -36,13 +37,12 @@ pub(crate) type Sp1Client = zkvm_tee_host::Client<Stream<Connection>, Sp1>;
 
 #[derive(Debug, Subcommand)]
 pub enum NitroCommand {
-    /// Boot a waiting enclave: it generates its signing key, or with `--kms` restores it, and
-    /// returns its generation document, which `--document` keeps: the enclave does not serve it
-    /// again.
+    /// Boot a waiting enclave and save its generation document. With `--kms`, restore the
+    /// sealed key, or create one with `--create-sealed-key`.
     Init(Init),
-    /// An enclave's identity, from its generation document: its measurement and its key,
-    /// verified under the AWS Nitro root, and with `--measurement` admitted. It needs no
-    /// enclave.
+    /// An enclave's identity, from its generation document: its measurement, its key, and
+    /// whether the enclave sealed the key with AWS KMS, verified under the AWS Nitro root, and
+    /// with `--measurement` admitted. It needs no enclave.
     Identity(Identity),
     /// A running enclave's status.
     Status {
@@ -68,7 +68,8 @@ pub enum NitroCommand {
     /// simulated NSM, served over TCP. Its documents are Nitro documents under the simulation
     /// root, which prove nothing; verify them with `--simulation`.
     SimulateEnclave(SimulateEnclave),
-    /// The KMS key that seals enclave keys.
+    /// KMS sealing of enclave keys: the key policy of an image's KMS keys, a signer of its
+    /// enclaves' KMS requests, and the deletion of a KMS key.
     #[command(subcommand)]
     Sealing(SealingCommand),
 }
@@ -107,7 +108,8 @@ impl NitroCommand {
 #[derive(Debug, Args)]
 pub struct Check {
     /// Admit the key: the document must also name this measurement digest. Its age is the
-    /// registry's to judge.
+    /// registry's to judge. `init --kms` needs it, and has the enclave's KMS requests signed
+    /// only for an enclave of this image.
     #[arg(long, value_parser = measurement_digest)]
     pub measurement: Option<MeasurementDigest>,
     /// The enclave is simulated: verify its document under the simulation root instead of the
@@ -121,27 +123,34 @@ pub struct Check {
 
 impl Check {
     /// Verify a generation document and print the identity it attests: the enclave's
-    /// measurement and its key's address; with `--measurement`, admit the key.
+    /// measurement, its key's address and whether it sealed that key with KMS.
+    /// With `--measurement`, also admit the key.
     fn report(&self, document: &Evidence, out: &mut Output) -> Result<()> {
         let verifiers = verifiers(self.simulation);
         let admitted = if let Some(measurement) = self.measurement {
-            let policy = Policy {
-                measurements: [measurement].into(),
-                max_age_ms: NO_EXPIRY,
-            };
-            Some(policy.admit(&verifiers, document, now_ms()?)?)
+            Some(image_policy(measurement).admit(&verifiers, document, now_ms()?)?)
         } else {
             None
         };
-        let (measurement, signer, issued) = if let Some(signer) = &admitted {
-            (signer.measurement, signer.address, signer.issued_at_ms)
+        let (measurement, signer, kms_sealed, issued) = if let Some(signer) = &admitted {
+            (
+                signer.measurement,
+                signer.address,
+                signer.kms_sealed,
+                signer.issued_at_ms,
+            )
         } else {
             let verified = verifiers
                 .verify(document)
                 .map_err(|error| anyhow!("the generation document: {error}"))?;
-            let signer = key_document_signer(&verified.report_data)
+            let key = key_document(&verified.report_data)
                 .map_err(|error| anyhow!("the generation document: {error}"))?;
-            (verified.measurement.digest(), signer, verified.issued_at_ms)
+            (
+                verified.measurement.digest(),
+                key.signer,
+                key.kms_sealed,
+                verified.issued_at_ms,
+            )
         };
         let measurement = measurement.to_string();
         out.put("measurement", &measurement, || {
@@ -149,6 +158,9 @@ impl Check {
         })?;
         let signer = format!("0x{}", hex::encode(signer));
         out.put("signer", &signer, || format!("signer      {signer}"))?;
+        out.put("kms_sealed", kms_sealed, || {
+            format!("kms_sealed  {}", yes(kms_sealed))
+        })?;
         out.put("issued_at_ms", issued, || {
             format!("issued      at {issued} ms")
         })?;
@@ -186,20 +198,52 @@ pub struct Init {
     pub check: Check,
     #[command(flatten)]
     pub sealing: KmsOpts,
+    /// Create a signing key and its KMS key. The destination given by `--sealed` must be unused.
+    #[arg(long, requires = "sealed", conflicts_with = "simulation")]
+    pub create_sealed_key: bool,
 }
 
 impl Init {
     fn run(&self) -> Result<()> {
+        // With `--kms`, the image whose enclaves have their KMS requests signed: the enclave
+        // at the address is not known before it has booted.
+        let sealing = if self.sealing.kms.is_some() {
+            Some(self.check.measurement.context(
+                "--kms needs --measurement: the enclave's KMS requests are signed only for \
+                 an enclave of that image",
+            )?)
+        } else {
+            None
+        };
+        self.sealing.check_document(&self.document)?;
+        // With `--json` the files' names are part of the output: found unfit before the
+        // enclave boots, not after.
+        let named = [Some(&self.document), self.sealing.sealed.as_ref()];
+        for file in named.into_iter().flatten() {
+            ensure!(
+                !self.check.json || file.to_str().is_some(),
+                "{} is not UTF-8, which --json prints",
+                file.display()
+            );
+        }
+        let began = Began::now()?;
         let mut client = Client::open(&self.address)?;
         let mut out = Output::new(self.check.json);
         let file = &self.document;
-        let document = match &self.sealing.kms {
-            Some(arn) => self
-                .sealing
-                .init(&self.address, &mut client, arn, file, &mut out)?,
+        let address = &self.address;
+        let document = match sealing {
+            Some(measurement) => self.sealing.init(
+                address,
+                &mut client,
+                self.create_sealed_key,
+                measurement,
+                began,
+                &mut out,
+            )?,
             None => client.init()?,
         };
-        crate::files::write_replacing(file, &document.document)?;
+        crate::files::write_replacing(file, &document.document)?
+            .warn("the generation document", file);
         let bytes = document.document.len();
         out.put("document", Written { file, bytes }, || {
             format!("document    {bytes} bytes, written to {}", file.display())
@@ -214,8 +258,8 @@ pub struct Identity {
     /// The enclave's generation document, as `init --document` writes it.
     #[arg(required_unless_present = "sealed", conflicts_with = "sealed")]
     pub document: Option<PathBuf>,
-    /// The sealed key that `init --kms --sealed` writes, which holds the key's generation
-    /// document.
+    /// The sealed key that `init --create-sealed-key` writes, which holds the key's generation
+    /// document and names a KMS key as the one that the enclave created for it.
     #[arg(long, value_name = "FILE")]
     pub sealed: Option<PathBuf>,
     #[command(flatten)]
@@ -224,19 +268,25 @@ pub struct Identity {
 
 impl Identity {
     fn run(&self) -> Result<()> {
+        let mut out = Output::new(self.check.json);
         let document = match (&self.document, &self.sealed) {
             (Some(file), _) => Evidence {
                 kind: PlatformKind::Nitro,
                 document: read(file)?,
             },
             (None, Some(file)) => {
-                postcard::from_bytes::<SealedKey>(&read(file)?)
-                    .with_context(|| format!("{} is not a sealed key", file.display()))?
-                    .document
+                let sealed = read_sealed(file)?;
+                // The file's word, which no document attests: `sealing delete-kms-key` checks
+                // it against what KMS holds.
+                let key = KeyArn::parse(&sealed.key_arn)
+                    .with_context(|| format!("{}: the sealed key's KMS key", file.display()))?;
+                out.put("kms_key", key.as_str(), || {
+                    format!("KMS key     {key}, as the file names it")
+                })?;
+                sealed.document
             }
             (None, None) => bail!("give a generation document or --sealed"),
         };
-        let mut out = Output::new(self.check.json);
         self.check.report(&document, &mut out)?;
         out.finish()
     }
@@ -460,6 +510,20 @@ pub(crate) fn read(file: &Path) -> Result<Vec<u8>> {
     fs::read(file).with_context(|| format!("read {}", file.display()))
 }
 
+pub(crate) fn read_sealed(file: &Path) -> Result<SealedKey> {
+    postcard::from_bytes(&read(file)?)
+        .with_context(|| format!("{} is not a sealed key", file.display()))
+}
+
+/// The host admits either kind of key for its image. Expiry is the registry's to enforce.
+pub(crate) fn image_policy(measurement: MeasurementDigest) -> Policy {
+    Policy {
+        measurements: [measurement].into(),
+        max_age_ms: NO_EXPIRY,
+        accept_kms_sealed_keys: true,
+    }
+}
+
 /// A peer claim from the bytes that `--peer-claim` writes: RISC Zero's is the claim, SP1's the
 /// claim and its statement.
 fn decode_peer_claim<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
@@ -643,7 +707,7 @@ fn unadmitted() {
     );
 }
 
-fn address(address: &str) -> Result<Address> {
+pub(crate) fn address(address: &str) -> Result<Address> {
     let mut bytes = [0; 20];
     let hex = address
         .strip_prefix("0x")

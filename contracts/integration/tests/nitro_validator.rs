@@ -16,7 +16,7 @@ use zkvm_tee_types::{Evidence, Measurement, PeerTimes, PlatformKind};
 
 sol! {
     contract ZkvmTeeNitroValidatorRegistry {
-        constructor(address admin, uint64 maxAgeMs_, address validator);
+        constructor(address admin, uint64 maxAgeMs_, bool acceptsKmsSealedKeys_, address validator);
         function POLICY_ROLE() external view returns (bytes32);
         function grantRole(bytes32 role, address account) external;
         function allowMeasurement(bytes pcr0, bytes pcr1, bytes pcr2) external returns (bytes32);
@@ -135,6 +135,7 @@ impl Deployment {
             &ZkvmTeeNitroValidatorRegistry::constructorCall::new((
                 Address::from(admin),
                 max_age_ms,
+                false,
                 Address::from(validator),
             ))
             .abi_encode(),
@@ -332,6 +333,7 @@ fn model() -> Registry {
     let policy = Policy {
         measurements: [Measurement::Nitro { pcr0, pcr1, pcr2 }.digest()].into(),
         max_age_ms: DAY_MS,
+        accept_kms_sealed_keys: false,
     };
     Registry::new(policy, Verifiers::default().with(NitroVerifier))
         .unwrap()

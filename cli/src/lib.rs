@@ -14,8 +14,8 @@
 //!
 //! A simulated enclave makes Nitro documents under a simulation root whose key is public, so they
 //! prove nothing: anyone can make one, with any PCRs. Only `--simulation` verifies documents
-//! under that root instead of the AWS Nitro root, for development: a registrar registry trusts
-//! its registrar to verify every document under the AWS Nitro root. Likewise, only
+//! under that root for development. In production, `--scheme registrar` trusts the registrar to
+//! verify every document under the AWS Nitro root. Likewise, only
 //! `--deploy-mock-zk-verifier` deploys a mock ZK verifier.
 #[allow(clippy::all, clippy::pedantic)]
 #[cfg(feature = "ethereum")]
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_is_well_formed() {
+    fn cli_definition_passes_clap_checks() {
         Cli::command().debug_assert();
     }
 
@@ -149,10 +149,12 @@ mod tests {
             "nitro simulate-enclave --zkvm risc0",
             "nitro simulate-enclave --zkvm sp1",
             "nitro simulate-enclave --zkvm risc0 --boot --document D",
-            "nitro init 127.0.0.1:5005 --document D --simulation",
             simulated.as_str(),
-            "nitro init vsock:16:5005 --document D --kms ARN --sealed FILE --proxy-port 8001",
-            "nitro init vsock:16:5005 --document D --kms ARN --sealed FILE --external-proxy",
+            "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --proxy-port 8001",
+            "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --external-proxy",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd --signer 0x0000000000000000000000000000000000000002",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd --signer 0x0000000000000000000000000000000000000002 --created-since 1800000000 --days 30",
+            "nitro sealing signer 127.0.0.1:7000 --region REGION --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity document.cbor --measurement 0000000000000000000000000000000000000000000000000000000000000000",
             "nitro identity --sealed sealed.bin --json",
             "nitro status vsock:16:5005",
@@ -200,9 +202,99 @@ mod tests {
     }
 
     #[test]
+    fn sealing_needs_the_image_that_the_credentials_serve() {
+        // Before it connects: the enclave at the address would have its KMS requests signed.
+        let line = "nitro init vsock:16:5005 --document D --kms us-east-1 --sealed FILE";
+        let cli = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' '))).unwrap();
+        let error = match cli.command {
+            Command::Nitro(command) => command.run().unwrap_err(),
+            #[cfg(feature = "ethereum")]
+            Command::Ethereum(_) => unreachable!(),
+        };
+        assert!(
+            error.to_string().contains("--kms needs --measurement"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn simulation_refuses_all_sealing_options() {
+        let check = |command: &str| {
+            let line = format!("{command} --simulation");
+            parses(&line, true);
+            for option in [
+                "--kms REGION",
+                "--sealed FILE",
+                "--signer ADDRESS",
+                "--external-proxy",
+                "--proxy-port 8000",
+            ] {
+                parses(&format!("{line} {option}"), false);
+            }
+        };
+        check("nitro init 127.0.0.1:5005 --document D");
+        #[cfg(feature = "serve")]
+        check(&format!(
+            "nitro serve 127.0.0.1:5005 --document D --programs P --zkvm risc0 --measurement {}",
+            "00".repeat(32)
+        ));
+    }
+
+    #[test]
+    fn only_kms_init_can_create_a_sealed_key() {
+        let init = "nitro init vsock:16:5005 --document D";
+        let create = "--create-sealed-key";
+        parses(&format!("{init} {create}"), false);
+        parses(&format!("{init} --simulation {create}"), false);
+        parses(&format!("{init} --kms REGION {create}"), false);
+        parses(&format!("{init} --sealed F {create}"), false);
+        parses(&format!("{init} --sealed F --kms REGION {create}"), true);
+        parses(
+            &format!("{init} --sealed F --kms REGION {create} --simulation"),
+            false,
+        );
+        #[cfg(feature = "serve")]
+        {
+            let serve = format!(
+                "nitro serve vsock:16:5005 --document D --programs P --zkvm risc0 --measurement {} \
+                 --sealed F --kms REGION",
+                "00".repeat(32)
+            );
+            parses(&serve, true);
+            parses(&format!("{serve} {create}"), false);
+        }
+    }
+
+    #[test]
+    fn json_takes_only_the_file_names_that_it_can_print() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt as _};
+
+        // Before it connects: a sealed key written under such a name could not be reported.
+        let unprintable = OsString::from_vec(b"file-\xff".to_vec());
+        let digest = "00".repeat(32);
+        for line in [
+            "nitro init 127.0.0.1:0 --json --document".to_owned(),
+            format!(
+                "nitro init 127.0.0.1:0 --json --document D --kms us-east-1 \
+                 --measurement {digest} --sealed"
+            ),
+        ] {
+            let line = ["zkvm-tee"].into_iter().chain(line.split(' '));
+            let line = line.map(OsString::from).chain([unprintable.clone()]);
+            let cli = Cli::try_parse_from(line).unwrap();
+            let error = match cli.command {
+                Command::Nitro(command) => command.run().unwrap_err(),
+                #[cfg(feature = "ethereum")]
+                Command::Ethereum(_) => unreachable!(),
+            };
+            assert!(error.to_string().contains("is not UTF-8"), "{error:#}");
+        }
+    }
+
+    #[test]
     fn flags_that_would_do_nothing_are_refused() {
         for line in [
-            "nitro init 127.0.0.1:5005 --document D --kms ARN --sealed FILE --simulation",
+            "nitro init 127.0.0.1:5005 --document D --kms REGION --sealed FILE --simulation",
             "nitro init 127.0.0.1:5005",
             "nitro identity",
             "nitro identity document.cbor --sealed sealed.bin",
@@ -215,6 +307,7 @@ mod tests {
             "nitro init vsock:16:5005 --document D --external-proxy",
             "nitro init 127.0.0.1:5005 --document D --sealed FILE",
             "nitro attest --zkvm zisk 127.0.0.1:5005 guest.elf",
+            "nitro sealing delete-kms-key arn:aws:kms:us-east-1:123456789012:key/1234abcd",
         ] {
             parses(line, false);
         }
@@ -279,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn the_data_limit_of_an_execution_is_optional() {
+    fn attest_accepts_an_optional_data_limit() {
         let limit = |line: &str| {
             let command = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' ')));
             let Command::Nitro(crate::nitro::NitroCommand::Attest(attest)) =

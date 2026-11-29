@@ -2,14 +2,15 @@
 //! - a simulated enclave's key registers by a registrar, in a registry for development, and its
 //!   seals verify until its measurement is disallowed, the registry pauses, or its key is revoked;
 //!   a simulated document registers only under the simulation root, and only by a registrar;
+//! - KMS-sealed keys register unless the registry was deployed with `--no-kms-sealed-keys`;
 //! - SP1's zkvm-tee verifier, deployed on a registry of its own, takes the seals of SP1's
 //!   simulated enclave and not of RISC Zero's, whose verifier does not take SP1's; it takes only
 //!   SP1's Groth16 verifier as its ZK verifier, and then the difftest's real Groth16 proofs;
 //! - RISC Zero's zkvm-tee verifier takes only RISC Zero's Groth16 verifier 3.1.0 as its ZK
 //!   verifier, and then the difftest's real Groth16 proof;
 //! - zkvm-tee's own generation document registers in a `ZkvmTeeNitroValidatorRegistry` over
-//!   base/nitro-validator's contracts (scheme C), and in a `ZkvmTeeRegistrarRegistry` (scheme D);
-//!   in scheme C, no certificate is cached for a key that the registry would refuse.
+//!   base/nitro-validator's contracts (scheme C), and in a `ZkvmTeeTrustedRegistrarRegistry`
+//!   (scheme D). In scheme C, no certificate is cached for a key that the registry would refuse.
 use alloy::{
     network::TransactionBuilder as _,
     node_bindings::{Anvil, AnvilInstance},
@@ -44,6 +45,11 @@ use zkvm_tee_types::{Digest, Measurement, PeerTimes, ReportData, TeeReceipt, add
 const GENERATION: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/nitro/tests/data/nitro-generation.cbor"
+);
+/// The generation document of a signing key sealed with KMS.
+const KMS_SEALED_GENERATION: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/nitro/tests/data/nitro-sealed-generation.cbor"
 );
 /// A claim document of the same enclave, which names no key.
 const CLAIM: &[u8] = include_bytes!("../../../crates/nitro/tests/data/nitro-claim.cbor");
@@ -142,8 +148,7 @@ fn file(name: &str, contents: &[u8]) -> PathBuf {
     path
 }
 
-/// A simulated enclave's key, registered by its simulated generation document in a new registrar
-/// registry, with the verifiers of a deployment.
+/// A simulated enclave's key registered under the `registrar` scheme, with its verifiers.
 struct Simulated {
     deployment: Deployment,
     key: SigningKey,
@@ -206,6 +211,7 @@ async fn register_simulated(
     let args = ["--registry", registry, "--simulation", path];
     let registered = register(anvil, 0, &args).await.unwrap();
     assert_eq!(registered.signer.0.0, address(key.verifying_key()));
+    assert!(!registered.kms_sealed);
     let issued_ms = zkvm_tee_nitro::document::parse(&evidence.document)
         .unwrap()
         .timestamp_ms;
@@ -213,7 +219,7 @@ async fn register_simulated(
 }
 
 #[tokio::test]
-async fn the_key_lifetime_is_what_deploy_and_set_max_age_name() {
+async fn deploy_and_set_max_age_control_key_lifetime() {
     let anvil = anvil(None);
     let identity = "zkvm-tee-cli key lifetime";
     let args = [
@@ -251,6 +257,39 @@ async fn the_key_lifetime_is_what_deploy_and_set_max_age_name() {
 }
 
 #[tokio::test]
+async fn registrar_applies_kms_sealed_key_policy() {
+    let anvil = anvil(None);
+    let platform = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli sealed key"), Clock::System);
+    let signer = [7; 20];
+    let evidence = platform
+        .attest(&ReportData::kms_sealed_key_document(signer), &[])
+        .unwrap();
+    let document = file("sealed-key.cbor", &evidence.document);
+    let path = document.to_str().unwrap();
+    for accepted in [true, false] {
+        let mut args = vec!["--zkvm", "risc0", "--deploy-mock-zk-verifier"];
+        if !accepted {
+            args.push("--no-kms-sealed-keys");
+        }
+        let deployment = deploy(&anvil, &args).await;
+        assert_eq!(deployment.accept_kms_sealed_keys, accepted);
+        let registry = deployment.registry.to_string();
+        let args = ["--registry", &registry, "--document", path, "--simulation"];
+        allow(&anvil, &args).await.unwrap();
+        let args = ["--registry", &registry, "--simulation", path];
+        let registered = register(&anvil, 0, &args).await;
+        if accepted {
+            let registered = registered.unwrap();
+            assert_eq!(registered.signer.0.0, signer);
+            assert!(registered.kms_sealed);
+        } else {
+            let error = format!("{:#}", registered.unwrap_err());
+            assert!(error.contains("registers no KMS-sealed key"), "{error}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn simulated_documents_register_only_under_the_simulation_root_by_a_registrar() {
     let anvil = anvil(None);
     let Simulated {
@@ -271,7 +310,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
         (vec![document], "AWS Nitro root"),
         (
             vec![document, "--simulation", "--scheme", "nitro-validator"],
-            "registrar registry",
+            "--simulation requires --scheme registrar",
         ),
     ] {
         let mut line = vec!["--registry", &registry];
@@ -309,7 +348,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
 }
 
 #[tokio::test]
-async fn a_simulated_enclaves_seals_follow_measurement_pause_and_revocation_policy() {
+async fn seal_verification_respects_measurement_pause_and_revocation() {
     let anvil = anvil(None);
     let Simulated {
         deployment,
@@ -516,6 +555,7 @@ async fn sp1s_zkvm_tee_verifier_takes_only_sp1s_enclaves_in_a_registry_of_its_ow
     assert_ne!(deployment.registry, risc0.deployment.registry);
     let verifier = deployment.zkvm_tee_verifier;
     let printed = deployment.to_string();
+    assert!(printed.starts_with("ZkvmTeeTrustedRegistrarRegistry "));
     assert!(printed.contains("Sp1ZkvmTeeVerifier") && printed.contains("MockSp1Verifier"));
 
     // The enclave's seal of a statement verifies with the mock's proof of it, and neither alone
@@ -820,7 +860,7 @@ async fn risc0s_zkvm_tee_verifier_takes_only_risc_zeros_groth16_verifier_and_its
 }
 
 #[tokio::test]
-async fn a_key_registers_verified_by_nitro_validator() {
+async fn nitro_validator_registration_caches_the_certificate_chain() {
     let anvil = anvil_at_generation();
     let args = [
         "--zkvm",
@@ -944,7 +984,57 @@ async fn no_certificate_is_paid_for_a_key_the_registry_refuses() {
 }
 
 #[tokio::test]
-async fn a_key_registers_by_a_registrar() {
+async fn nitro_validator_checks_kms_sealed_key_policy_before_caching() {
+    let document = std::fs::read(KMS_SEALED_GENERATION).unwrap();
+    let key = KeyDocument::verify(&document, Root::Aws).unwrap();
+    assert!(key.kms_sealed);
+    // Ten seconds after the document was issued, while its leaf is valid.
+    let anvil = anvil(Some(key.issued_at_ms / 1000 + 10));
+    let mut scheme = vec![
+        "--zkvm",
+        "risc0",
+        "--deploy-mock-zk-verifier",
+        "--scheme",
+        "nitro-validator",
+    ];
+    let accepting = deploy(&anvil, &scheme).await;
+    scheme.push("--no-kms-sealed-keys");
+    let refusing = deploy(&anvil, &scheme).await;
+    let provider = ProviderBuilder::new().connect_http(anvil.endpoint_url());
+    let chain = Chain::of(&document).unwrap();
+    for (deployment, accepted) in [(&refusing, false), (&accepting, true)] {
+        let registry = deployment.registry.to_string();
+        let args = ["--registry", &registry, "--document", KMS_SEALED_GENERATION];
+        allow(&anvil, &args).await.unwrap();
+        let args = [
+            "--registry",
+            &registry,
+            "--scheme",
+            "nitro-validator",
+            KMS_SEALED_GENERATION,
+        ];
+        let registered = register(&anvil, 1, &args).await;
+        let contract = ZkvmTeeNitroValidatorRegistry::new(deployment.registry, &provider);
+        let cert_manager =
+            CertManager::new(contract.CERT_MANAGER().call().await.unwrap(), &provider);
+        let leaf = cache_key(&chain.leaf).unwrap();
+        let cached = cert_manager.loadVerified(leaf).call().await.unwrap();
+        if accepted {
+            let registered = registered.unwrap();
+            assert_eq!(registered.signer, key.signer);
+            assert!(registered.kms_sealed);
+            assert_eq!(cached.pubKey.len(), 96);
+        } else {
+            // Refused before any certificate is paid for.
+            let error = format!("{:#}", registered.unwrap_err());
+            assert!(error.contains("registers no KMS-sealed key"), "{error}");
+            assert!(cached.pubKey.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn registration_requires_registrar_role() {
     let anvil = anvil_at_generation();
     let deployment = deploy(&anvil, &["--zkvm", "risc0", "--deploy-mock-zk-verifier"]).await;
     let registry = deployment.registry.to_string();

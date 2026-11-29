@@ -384,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn the_core_decides_as_the_checks_on_the_releases_field() {
+    fn core_checks_match_field_reference() {
         let program = program();
         let mut accepted = 0;
         for (name, observation, children) in executions() {
@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn a_steps_words_are_elements() {
+    fn deferred_step_returns_canonical_field_words() {
         let [_, _, c] = children();
         // So they enter the next step unchanged, and pack as a key does.
         assert!(c.vk_words.iter().all(|word| *word < KOALABEAR_PRIME));

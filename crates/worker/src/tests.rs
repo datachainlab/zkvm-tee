@@ -142,7 +142,7 @@ fn unwinding_reaps_the_worker_and_joins_started_threads() {
 }
 
 #[test]
-fn a_timeout_reaps_the_worker_and_joins_both_threads() {
+fn timeout_reaps_worker_and_joins_io_threads() {
     let (process, pid) = sleeping_child();
     let mut threads = FailingThreads::new(0, false);
     let answer: Answer = exchange(process, job(), Duration::from_millis(20), &mut threads);
@@ -168,7 +168,7 @@ fn anything_but_a_worker_outcome_is_an_error() {
 }
 
 #[test]
-fn the_confinement_reaches_the_worker_through_its_arguments() {
+fn worker_arguments_round_trip_confinement_limits() {
     for confinement in [
         Confinement {
             cpu_seconds: 300,

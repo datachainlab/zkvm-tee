@@ -11,5 +11,5 @@ pub mod risc0_zkvm_tee_verifier;
 pub mod risc_zero_mock_verifier;
 pub mod sp1_zkvm_tee_verifier;
 pub mod zkvm_tee_nitro_validator_registry;
-pub mod zkvm_tee_registrar_registry;
 pub mod zkvm_tee_registry;
+pub mod zkvm_tee_trusted_registrar_registry;

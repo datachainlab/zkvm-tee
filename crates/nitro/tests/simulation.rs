@@ -41,6 +41,7 @@ fn policy(platform: &SimulatedNsm) -> Policy {
     Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: 1_000,
+        accept_kms_sealed_keys: false,
     }
 }
 
@@ -123,7 +124,7 @@ fn documents_are_encoded_as_the_nsm_encodes_them() {
 }
 
 #[test]
-fn the_leaf_lasts_three_hours_and_is_replaced_at_the_next_document() {
+fn simulated_leaf_is_renewed_after_three_hours() {
     let platform = platform("a");
     let not_after = |platform: &SimulatedNsm| {
         document::verify_under(&evidence(platform, 5).document, Root::Simulation)
@@ -205,6 +206,7 @@ fn admits_only_matching_live_documents() {
         ReportData::claim(&Digest::ZERO, PeerTimes::NONE),
         ReportData::kms_request(),
         with_kind(ReportData::CLAIM_DOCUMENT),
+        with_kind(ReportData::KMS_REQUEST),
         with_kind(0),
     ] {
         assert_eq!(
@@ -235,6 +237,48 @@ fn admits_only_matching_live_documents() {
     assert!(matches!(
         policy.admit(&Verifiers::default(), &document, NOW),
         Err(AdmissionError::Evidence(EvidenceError::UnknownKind(_)))
+    ));
+}
+
+#[test]
+fn kms_sealed_key_admission_requires_policy_opt_in() {
+    let platform = platform("a");
+    let verifiers = verifiers();
+    let policy = policy(&platform);
+    let signer = [5; 20];
+    let sealed = platform
+        .attest(&ReportData::kms_sealed_key_document(signer), &[])
+        .unwrap();
+    assert_eq!(
+        policy.admit(&verifiers, &sealed, NOW),
+        Err(AdmissionError::KmsSealedKey)
+    );
+    let sealing = Policy {
+        accept_kms_sealed_keys: true,
+        ..policy.clone()
+    };
+    let admitted = sealing.admit(&verifiers, &sealed, NOW).unwrap();
+    assert_eq!((admitted.address, admitted.kms_sealed), (signer, true));
+    // A key that stays in its enclave is admitted either way, and as such.
+    let unsealed = evidence(&platform, 5);
+    for either in [&policy, &sealing] {
+        assert!(!either.admit(&verifiers, &unsealed, NOW).unwrap().kms_sealed);
+    }
+    // The signer is checked before the sealing, and the time after it.
+    let no_signer = platform
+        .attest(&ReportData::kms_sealed_key_document([0; 20]), &[])
+        .unwrap();
+    assert_eq!(
+        policy.admit(&verifiers, &no_signer, NOW),
+        Err(AdmissionError::NoSigner)
+    );
+    assert_eq!(
+        policy.admit(&verifiers, &sealed, NOW - 1),
+        Err(AdmissionError::KmsSealedKey)
+    );
+    assert!(matches!(
+        sealing.admit(&verifiers, &sealed, NOW - 1),
+        Err(AdmissionError::Future { .. })
     ));
 }
 
@@ -294,7 +338,7 @@ fn receipts_are_as_fresh_as_their_oldest_peer_evidence() {
 }
 
 #[test]
-fn a_cached_signer_requires_its_measurement_in_the_current_receipt_policy() {
+fn cached_signer_requires_current_measurement_approval() {
     let platform = platform("a");
     let mut policy = policy(&platform);
     let signer = policy
@@ -401,7 +445,7 @@ fn registry(platform: &SimulatedNsm) -> Registry {
 }
 
 #[test]
-fn a_registry_refuses_a_key_lifetime_of_zero() {
+fn registry_rejects_zero_key_lifetime() {
     let platform = platform("a");
     let zero = Policy {
         max_age_ms: 0,
@@ -417,7 +461,7 @@ fn a_registry_refuses_a_key_lifetime_of_zero() {
 }
 
 #[test]
-fn a_key_registers_once_and_keeps_its_expiry() {
+fn registration_fixes_key_expiry_and_rejects_duplicates() {
     let platform = platform("a");
     let mut registry = registry(&platform);
     let key = SigningKey::from_bytes(&[5; 32].into()).unwrap();
@@ -462,7 +506,7 @@ fn a_key_registers_once_and_keeps_its_expiry() {
 }
 
 #[test]
-fn a_revoked_key_is_inactive_and_never_registers() {
+fn revocation_disables_signers_and_blocks_registration() {
     let platform = platform("a");
     let mut registry = registry(&platform);
     let [registered, other, unregistered] =

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.34;
 
-/// @dev Nitro attestation documents for tests: the form of an NSM document, any payload, and a
-/// signature of zeros. The registry does not check signatures; registrars do, offchain.
+/// @dev Builds test documents in the NSM format with a chosen payload and a zero signature.
 library NitroDocumentBuilder {
     struct Payload {
         uint64 timestampMs;

@@ -6,8 +6,7 @@
 //!   `make test-guests`, and Foundry's `anvil`.
 //! - [`nitro`]: Nitro enclaves of each zkVM's EIF on a Nitro instance, `make nitro-e2e`, which
 //!   also checks what the simulation cannot: the AWS Nitro root, KMS sealing through the
-//!   command line's own relay, and vsock. It needs the EIFs, a KMS key bound to each, the test
-//!   Guests and `anvil`.
+//!   command line's own relay, and vsock. It needs the EIFs, the test Guests and `anvil`.
 //!
 //! Both are ignored by a plain `cargo test`.
 #![cfg(all(feature = "ethereum", feature = "serve"))]

@@ -46,6 +46,7 @@ fn policy(platform: &SimulatedNsm) -> Policy {
     Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,
+        accept_kms_sealed_keys: false,
     }
 }
 
@@ -72,7 +73,7 @@ fn listen(enclave: TestEnclave) -> SocketAddr {
 }
 
 #[test]
-fn an_enclave_waits_for_init_before_its_key() {
+fn key_generation_requires_matching_init_protocol() {
     let platform = platform();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -137,7 +138,7 @@ fn an_enclave_waits_for_init_before_its_key() {
 }
 
 #[test]
-fn the_generation_document_starts_the_key_lifetime() {
+fn key_lifetime_starts_at_document_issuance() {
     let platform = Arc::new(SimulatedNsm::new(
         SimulatedNsm::pcrs("runtime test"),
         Clock::manual(1_000_000),
@@ -205,7 +206,7 @@ fn requests_beyond_capacity_are_refused_as_busy() {
 }
 
 #[test]
-fn a_panic_fails_only_its_request() {
+fn engine_panic_fails_only_the_current_request() {
     let platform = platform();
     // An engine that panics, as executor bugs reachable from a Guest do.
     let (enclave, _) = Enclave::boot(
@@ -242,7 +243,7 @@ fn a_panic_fails_only_its_request() {
 }
 
 #[test]
-fn a_receipt_over_tcp_verifies_against_the_admitted_signer() {
+fn tcp_receipt_verifies_for_admitted_signer_and_expected_claim() {
     let platform = platform();
     let (enclave, document) = boot(&platform, Config::default());
     let policy = policy(&platform);

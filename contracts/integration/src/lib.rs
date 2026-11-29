@@ -25,6 +25,10 @@ pub const PROBE: &[u8] = include_bytes!("../../../crates/nitro/tests/data/pcr-pr
 /// `crates/nitro/tests/enclave_documents.rs`.
 pub const GENERATION: &[u8] =
     include_bytes!("../../../crates/nitro/tests/data/nitro-generation.cbor");
+/// The generation document of a signing key sealed with KMS.
+/// See `crates/nitro/tests/enclave_documents.rs`.
+pub const KMS_SEALED_GENERATION: &[u8] =
+    include_bytes!("../../../crates/nitro/tests/data/nitro-sealed-generation.cbor");
 
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {

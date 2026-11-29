@@ -17,7 +17,7 @@ use crate::{
         zkvm_tee_nitro_validator_registry::ZkvmTeeNitroValidatorRegistry::{
             self, ZkvmTeeNitroValidatorRegistryInstance,
         },
-        zkvm_tee_registrar_registry::ZkvmTeeRegistrarRegistry,
+        zkvm_tee_trusted_registrar_registry::ZkvmTeeTrustedRegistrarRegistry,
     },
     ethereum::{Sent, send},
 };
@@ -30,7 +30,7 @@ use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use ciborium::Value;
 use sha2::{Digest as _, Sha384};
 use std::{fmt, time::Duration};
-use zkvm_tee_attest::{expiry, key_document_signer};
+use zkvm_tee_attest::{expiry, key_document};
 use zkvm_tee_nitro::document::Root;
 use zkvm_tee_types::MeasurementDigest;
 
@@ -40,6 +40,8 @@ use zkvm_tee_types::MeasurementDigest;
 pub struct KeyDocument {
     /// The signer's address, which the document's report data names.
     pub signer: Address,
+    /// The generation document says the enclave sealed the signing key with a KMS data key.
+    pub kms_sealed: bool,
     /// The enclave's measurement, by which a registry allows it.
     pub measurement: MeasurementDigest,
     /// The NSM's issue time (Unix milliseconds).
@@ -56,9 +58,10 @@ impl KeyDocument {
     pub fn verify(document: &[u8], root: Root) -> Result<Self> {
         let evidence =
             zkvm_tee_nitro::evidence_under(document, root).map_err(|error| anyhow!("{error}"))?;
-        let signer = key_document_signer(&evidence.report_data)?;
+        let key = key_document(&evidence.report_data)?;
         Ok(Self {
-            signer: Address::from(signer),
+            signer: Address::from(key.signer),
+            kms_sealed: key.kms_sealed,
             measurement: evidence.measurement.digest(),
             issued_at_ms: evidence.issued_at_ms,
             not_after_ms: evidence.not_after_ms.context("no certificates")?,
@@ -116,6 +119,8 @@ impl Chain {
     }
 }
 
+const NO_KMS_SEALED_KEYS: &str = "the registry registers no KMS-sealed key";
+
 /// A transaction of a registration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -141,13 +146,15 @@ impl fmt::Display for Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registered {
     pub signer: Address,
+    /// The key is sealed with AWS KMS, as its document says.
+    pub kms_sealed: bool,
     /// The key's expiry in the registry (Unix milliseconds).
     pub expires_at_ms: u64,
     pub transactions: Vec<(Step, Sent)>,
 }
 
-/// Register `document`, verified offchain under `root`, in the `ZkvmTeeRegistrarRegistry` at
-/// `registry`. The sender needs `REGISTRAR_ROLE`.
+/// Verify `document` offchain under `root` and submit it to the `ZkvmTeeTrustedRegistrarRegistry`
+/// at `registry`. The sender needs `REGISTRAR_ROLE`.
 /// # Errors
 /// The document does not verify offchain, or the registry refuses it.
 pub async fn register_by_registrar<P: Provider>(
@@ -159,7 +166,11 @@ pub async fn register_by_registrar<P: Provider>(
 ) -> Result<Registered> {
     let key = KeyDocument::verify(document, root)?;
     after_issue(key.issued_at_ms).await?;
-    let registry = ZkvmTeeRegistrarRegistry::new(registry, provider);
+    let registry = ZkvmTeeTrustedRegistrarRegistry::new(registry, provider);
+    ensure!(
+        !key.kms_sealed || registry.ACCEPTS_KMS_SEALED_KEYS().call().await?,
+        NO_KMS_SEALED_KEYS
+    );
     let sent = send(
         Step::Register,
         registry.register(Bytes::copy_from_slice(document), Bytes::new()),
@@ -169,6 +180,7 @@ pub async fn register_by_registrar<P: Provider>(
     let expires_at_ms = registry.signers(key.signer).call().await?.expiresAtMs;
     Ok(Registered {
         signer: key.signer,
+        kms_sealed: key.kms_sealed,
         expires_at_ms,
         transactions: vec![(Step::Register, sent)],
     })
@@ -258,6 +270,7 @@ pub async fn register_with_nitro_validator<P: Provider>(
     let expires_at_ms = registry.signers(key.signer).call().await?.expiresAtMs;
     Ok(Registered {
         signer: key.signer,
+        kms_sealed: key.kms_sealed,
         expires_at_ms,
         transactions,
     })
@@ -280,6 +293,10 @@ async fn check_registry<P: Provider>(
             .await?,
         "the registry does not allow the measurement {}",
         key.measurement
+    );
+    ensure!(
+        !key.kms_sealed || registry.ACCEPTS_KMS_SEALED_KEYS().call().await?,
+        NO_KMS_SEALED_KEYS
     );
     let max_age_ms = registry.maxAgeMs().call().await?;
     let expires_at_ms = expiry(max_age_ms, key.issued_at_ms);

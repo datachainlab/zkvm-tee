@@ -1,10 +1,13 @@
 //! The enclave's KMS client. The enclave builds each request and the host signs it (`SigV4`); the
 //! enclave checks the signed headers, then sends the request over its own TLS connection to the
 //! KMS endpoint, through the parent's TCP proxy. The host sees each request, which it signs, but
-//! can neither change it nor read or change the answer: it could otherwise replace
-//! `CiphertextForRecipient` with a data key it knows, since the RSA key it is encrypted to is in
-//! the public document.
-use crate::{CONTENT_TYPE, KeyArn, Operation, amazon_roots, cms, policy::KeyMetadata};
+//! can neither change it nor change the answer: it could otherwise have the enclave create a key
+//! with another policy, take another key for the new one, or replace `CiphertextForRecipient`
+//! with a data key it knows, since the RSA key it is encrypted to is in the public document.
+use crate::{
+    CONTENT_TYPE, KeyArn, Location, Operation, amazon_roots, cms,
+    policy::{KEY_TAG, KeyMetadata, check_metadata, data_key_context},
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use k256::elliptic_curve::zeroize::Zeroizing;
 use rsa::{PrivateKey, PublicKey, pkcs8::EncodePublicKey};
@@ -93,6 +96,26 @@ impl fmt::Display for KmsError {
 
 impl std::error::Error for KmsError {}
 
+impl KmsError {
+    /// Whether KMS refused as it may refuse a key that it has just created: a new key takes a
+    /// moment to reach all of KMS, and its tags longer to count for the caller's permissions.
+    #[must_use]
+    pub fn of_a_new_key(&self) -> bool {
+        let Self::Api { message, .. } = self else {
+            return false;
+        };
+        // The error's type, which may follow a namespace.
+        let kind = message.split(' ').next().unwrap_or_default();
+        let kind = kind.rsplit('#').next().unwrap_or_default();
+        [
+            "NotFoundException",
+            "KMSInvalidStateException",
+            "AccessDeniedException",
+        ]
+        .contains(&kind)
+    }
+}
+
 impl From<io::Error> for KmsError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -151,9 +174,9 @@ impl Recipient {
     }
 }
 
-/// A KMS key, and the way to reach KMS.
+/// KMS in one account and region, and the way to reach it.
 pub struct Kms<S, C> {
-    arn: KeyArn,
+    location: Location,
     signer: S,
     connect: C,
     roots: Arc<RootCertStore>,
@@ -171,14 +194,8 @@ impl TimeProvider for At {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Described {
+struct Created {
     key_metadata: KeyMetadata,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct KeyPolicy {
-    policy: String,
 }
 
 #[derive(Deserialize)]
@@ -196,9 +213,9 @@ struct Decrypted {
 
 impl<S: Signer, C: Connect> Kms<S, C> {
     #[must_use]
-    pub fn new(arn: KeyArn, signer: S, connect: C) -> Self {
+    pub fn new(location: Location, signer: S, connect: C) -> Self {
         Self {
-            arn,
+            location,
             signer,
             connect,
             roots: Arc::new(RootCertStore {
@@ -221,42 +238,63 @@ impl<S: Signer, C: Connect> Kms<S, C> {
     }
 
     #[must_use]
-    pub const fn arn(&self) -> &KeyArn {
-        &self.arn
+    pub const fn location(&self) -> &Location {
+        &self.location
     }
 
-    /// Each call takes the trusted time (`now_ms`) at which KMS's certificates are judged.
+    /// A new KMS key with `policy` as its key policy from its creation on, so that the key never
+    /// has another: a symmetric key of this account and region whose material KMS generates.
+    /// The policy denies its own change, which KMS takes only with the lockout bypass. Each call
+    /// takes the trusted time (`now_ms`) at which KMS's certificates are judged.
     /// # Errors
-    /// See [`KmsError`].
-    pub fn describe_key(&mut self, now_ms: u64) -> Result<KeyMetadata, KmsError> {
-        let request = json!({"KeyId": self.arn.as_str()});
-        Ok(self
-            .call::<Described>(Operation::DescribeKey, &request, now_ms)?
-            .key_metadata)
+    /// See [`KmsError`]; [`KmsError::Response`] if the key is not the one asked for.
+    pub fn create_key(
+        &mut self,
+        policy: &Value,
+        description: &str,
+        now_ms: u64,
+    ) -> Result<KeyArn, KmsError> {
+        let request = json!({
+            "Policy": policy.to_string(),
+            "BypassPolicyLockoutSafetyCheck": true,
+            "KeySpec": "SYMMETRIC_DEFAULT",
+            "KeyUsage": "ENCRYPT_DECRYPT",
+            "Origin": "AWS_KMS",
+            "MultiRegion": false,
+            "Description": description,
+            "Tags": [{"TagKey": KEY_TAG.0, "TagValue": KEY_TAG.1}],
+        });
+        let created: Created = self.call(Operation::CreateKey, &request, now_ms)?;
+        let metadata = created.key_metadata;
+        let name = metadata
+            .arn
+            .as_deref()
+            .ok_or_else(|| KmsError::Response("the new key has no ARN".into()))?;
+        // The key exists, and only this answer names it: so does every refusal of it, for
+        // whoever deletes it.
+        let refused = |why: &dyn fmt::Display| KmsError::Response(format!("{why}: {name:?}"));
+        check_metadata(&metadata).map_err(|error| refused(&error))?;
+        let arn = KeyArn::parse(name).map_err(|error| refused(&error))?;
+        if arn.location() != &self.location {
+            return Err(refused(&"the new key is of another account or region"));
+        }
+        Ok(arn)
     }
 
-    /// The key policy, as KMS stores it.
-    /// # Errors
-    /// See [`KmsError`].
-    pub fn key_policy(&mut self, now_ms: u64) -> Result<String, KmsError> {
-        let request = json!({"KeyId": self.arn.as_str(), "PolicyName": "default"});
-        Ok(self
-            .call::<KeyPolicy>(Operation::GetKeyPolicy, &request, now_ms)?
-            .policy)
-    }
-
-    /// A new 256-bit data key: KMS's `CiphertextBlob` of it, and the key, which KMS encrypts to
-    /// `recipient`.
+    /// A new 256-bit data key of `key`, under the sealing encryption context: KMS's
+    /// `CiphertextBlob` of it, and the data key, which KMS encrypts to `recipient`.
     /// # Errors
     /// See [`KmsError`].
     pub fn generate_data_key(
         &mut self,
+        key: &KeyArn,
         recipient: &Recipient,
         now_ms: u64,
     ) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>), KmsError> {
         let request = json!({
-            "KeyId": self.arn.as_str(),
+            "KeyId": key.as_str(),
             "KeySpec": "AES_256",
+            "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
         let generated: Generated = self.call(Operation::GenerateDataKey, &request, now_ms)?;
@@ -269,18 +307,22 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         ))
     }
 
-    /// The data key of a `CiphertextBlob`, which KMS encrypts to `recipient`.
+    /// The data key of a `CiphertextBlob` of `key`, which KMS encrypts to `recipient`. KMS
+    /// unwraps it only if it was made under the sealing encryption context: a ciphertext made
+    /// under another context, on a key that the host names, does not open.
     /// # Errors
     /// See [`KmsError`].
     pub fn decrypt(
         &mut self,
+        key: &KeyArn,
         data_key: &[u8],
         recipient: &Recipient,
         now_ms: u64,
     ) -> Result<Zeroizing<[u8; 32]>, KmsError> {
         let request = json!({
-            "KeyId": self.arn.as_str(),
+            "KeyId": key.as_str(),
             "CiphertextBlob": STANDARD.encode(data_key),
+            "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
         let decrypted: Decrypted = self.call(Operation::Decrypt, &request, now_ms)?;
@@ -295,12 +337,13 @@ impl<S: Signer, C: Connect> Kms<S, C> {
     ) -> Result<T, KmsError> {
         let body =
             serde_json::to_vec(request).map_err(|error| KmsError::Response(error.to_string()))?;
+        let endpoint = self.location.endpoint();
         let headers = self
             .signer
-            .sign(operation, self.arn.region(), &body)
+            .sign(operation, self.location.region(), &body)
             .map_err(KmsError::Signing)?;
-        let headers = checked_headers(&headers, operation, &self.arn.endpoint())?;
-        let server = ServerName::try_from(self.arn.endpoint())
+        let headers = checked_headers(&headers, operation, &endpoint)?;
+        let server = ServerName::try_from(endpoint)
             .map_err(|error| KmsError::Response(error.to_string()))?;
         let connection = ClientConnection::new(self.tls(now_ms)?, server)?;
         let mut stream = StreamOwned::new(connection, self.connect.connect()?);
@@ -456,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn the_signed_headers_must_name_this_request() {
+    fn signed_headers_must_match_operation_and_endpoint() {
         let checked = checked_headers(&signed(), Operation::Decrypt, ENDPOINT).unwrap();
         assert_eq!(checked[1], ("host".to_owned(), ENDPOINT.to_owned()));
         assert!(checked_headers(&signed(), Operation::GenerateDataKey, ENDPOINT).is_err());
@@ -479,6 +522,28 @@ mod tests {
         let mut text = signed();
         text[0].1 = "text/plain".into();
         assert!(checked_headers(&text, Operation::Decrypt, ENDPOINT).is_err());
+    }
+
+    #[test]
+    fn new_key_errors_are_identified_by_type() {
+        let refused = |body: &str| KmsError::Api {
+            status: 400,
+            message: api_message(body.as_bytes()),
+        };
+        for kind in [
+            "NotFoundException",
+            "KMSInvalidStateException",
+            "AccessDeniedException",
+            "com.amazonaws.kms#NotFoundException",
+        ] {
+            let body = format!(r#"{{"__type": "{kind}", "message": "Key is not found."}}"#);
+            assert!(refused(&body).of_a_new_key(), "{kind}");
+        }
+        // Another refusal, though its message names one of those.
+        let other = r#"{"__type": "ValidationException", "message": "no NotFoundException"}"#;
+        assert!(!refused(other).of_a_new_key());
+        assert!(!refused("").of_a_new_key());
+        assert!(!KmsError::Response("NotFoundException".into()).of_a_new_key());
     }
 
     #[test]
@@ -505,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn an_error_message_is_cut_at_a_character_boundary() {
+    fn error_message_truncation_preserves_utf8() {
         // The type, a space and 490 letters are 511 bytes, so a cut at 512 bytes would split
         // the two-byte character that follows.
         let message = format!("{}é{}", "a".repeat(490), "b".repeat(100));

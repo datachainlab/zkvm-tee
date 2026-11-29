@@ -1,8 +1,9 @@
 //! The zkvm-tee enclave runtime, generic over the platform and the zkVM's engine.
 //!
 //! [`Enclave::boot`] checks the process environment and the RNG, obtains the signing key and
-//! takes its generation document, a key document that names the key's address, or, for a
-//! restored key, checks the generation document stored with it. [`Enclave::attest`] validates
+//! takes its generation document, a key document that names the key's address (a sealed key's
+//! document if the key was sealed for the host), or, for a restored key, checks the generation
+//! document stored with it. [`Enclave::attest`] validates
 //! a request, admits its peers' claims by their claim documents, resolves the DAG with the
 //! zkVM's [`Engine`] and signs only the root's claim that the engine gives (for RISC Zero,
 //! `ReceiptClaim::ok(image_id, journal)`), with the times of the peer documents it relies on. On
@@ -53,6 +54,9 @@ pub enum BootError {
     Key(zkvm_tee_attest::KeyError),
     /// The generation document stored with a restored key is not admitted here.
     Generation(AdmissionError),
+    /// The generation document stored with a restored key is admitted, and is of a key that was
+    /// never sealed.
+    Unsealed,
     /// The generation document stored with a restored key is admitted, and is of another key.
     OtherKey,
 }
@@ -64,6 +68,9 @@ impl fmt::Display for BootError {
             Self::Platform(error) => write!(f, "{error}"),
             Self::Key(error) => write!(f, "{error}"),
             Self::Generation(error) => write!(f, "the restored key's generation document: {error}"),
+            Self::Unsealed => {
+                f.write_str("the restored key's generation document is not a sealed key's")
+            }
             Self::OtherKey => {
                 f.write_str("the restored key's generation document is of another key")
             }
@@ -167,6 +174,7 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
         let own = Policy {
             measurements: [measurement.digest()].into(),
             max_age_ms: NO_EXPIRY,
+            accept_kms_sealed_keys: true,
         };
         let (key, evidence) = match keys.signing_key(&platform).map_err(BootError::Key)? {
             ProvidedKey::Generated(key) => {
@@ -174,11 +182,21 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
                 let evidence = platform.attest(&ReportData::key_document(signer), &[])?;
                 (key, evidence)
             }
+            ProvidedKey::Sealed(key) => {
+                let signer = address(key.verifying_key());
+                let evidence =
+                    platform.attest(&ReportData::kms_sealed_key_document(signer), &[])?;
+                (key, evidence)
+            }
             ProvidedKey::Restored { key, document } => {
                 let now_ms = platform.trusted_time()?;
                 let generated = own
                     .admit(&verifiers, &document, now_ms)
                     .map_err(BootError::Generation)?;
+                // Only a sealed key has a sealed file: its document says so.
+                if !generated.kms_sealed {
+                    return Err(BootError::Unsealed);
+                }
                 if generated.address != address(key.verifying_key()) {
                     return Err(BootError::OtherKey);
                 }

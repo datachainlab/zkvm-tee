@@ -77,7 +77,7 @@ fn check_error(result: Result<Resolved, ExecError>) -> CheckError {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records"]
-fn a_leaf_claims_its_public_values() {
+fn leaf_claim_commits_to_public_values() {
     let resolved = resolve(&leaf(guests(), "leaf", b"hello")).unwrap();
     assert_eq!(resolved.public_values, leaf_values(b"hello"));
     assert_eq!(
@@ -143,7 +143,7 @@ fn bypasses_are_rejected() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records"]
-fn the_instruction_limit_stops_a_loop() {
+fn instruction_limit_stops_looping_guest() {
     let mut execution = Execution::new(
         "loop",
         Arc::clone(&guests().bypass),
@@ -222,7 +222,7 @@ fn composition_backs_every_verified_child_in_order() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records"]
-fn a_child_verified_twice_is_named_twice() {
+fn repeated_verification_requires_repeated_child_reference() {
     let verified: [&[u8]; 2] = [b"child A", b"child A"];
     // Two executions of the same leaf, and one execution named twice.
     resolve(&compose(
@@ -268,7 +268,7 @@ fn compositions_nest() {
 
 #[test]
 #[ignore = "requires the SP1 test Guest build records"]
-fn the_request_budget_carries_constrained_cycles_between_nodes() {
+fn request_budget_accumulates_constrained_cycles_across_nodes() {
     struct Recording(Arc<Mutex<Vec<u64>>>);
 
     impl Backend for Recording {

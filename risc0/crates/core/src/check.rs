@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_assumption_must_be_matched_by_itself() {
+    fn declared_assumptions_require_exact_matches() {
         let alias = Recorded {
             declared: assumption(KECCAK_ROOT, Digest::ZERO),
             matched: Some(assumption(KECCAK_ROOT, KECCAK_CONTROL)),
@@ -349,7 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pruned_session_claim_is_refused_where_the_checks_reach_it() {
+    fn session_claim_checks_report_first_pruned_or_unresolved_field() {
         for field in ["output", "assumptions"] {
             let observed = Observed {
                 session: Err(field),
@@ -379,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rest_of_the_claim_must_be_ok() {
+    fn unconditional_claim_must_match_recomputed_ok_claim() {
         // A session claim with another field, or another journal, than the `ok` claim's.
         let other = Digest::from_bytes([10; 32]);
         let mut observed = honest();
@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recorded_output_is_of_its_journals_digest() {
+    fn recorded_output_uses_journal_digest() {
         let output = RecordedOutput::new(b"journal".to_vec(), |journal| {
             assert_eq!(journal, journal_digest(b"journal"));
             OUTPUT

@@ -1,12 +1,12 @@
 # Running zkvm-tee on AWS Nitro Enclaves
 
-This guide covers the parent instance, enclave initialization, Guest execution and its limits,
-the host server, optional KMS sealing, the replacement of signing keys, and diagnosis.
-[Building the EIF](../nitro/README.md) documents the reproducible image and its current
-measurements. [How zkvm-tee works](HOW_IT_WORKS.md) explains the execution receipts produced by
-the enclave. Read the [security model](SECURITY.md) before choosing which measurements or signing
-keys to trust. To try the commands without an instance, use
-[local simulation](DEVELOPMENT.md#local-simulation), whose documents prove nothing.
+To run a new enclave, [prepare the host](#prepare-the-host) and
+[choose how to initialize its signer](#start-and-admit-an-enclave).
+To move or replicate a service that already has a KMS-sealed key,
+[restore the existing signer](#first-boot-and-restoration).
+To keep serving through a registration deadline,
+[rotate the signer before expiry](#replace-a-signing-key).
+For a trial without an instance, use [local simulation](DEVELOPMENT.md#local-simulation).
 
 ## Prepare the host
 
@@ -51,53 +51,174 @@ to the parent. Review the expected PCRs independently of the machine that will h
 Computing a measurement from an untrusted build's metadata does not establish that it is an
 allowed image.
 
-`DIGEST`, `REGION`, `ACCOUNT`, `KMS_KEY_ARN`, and `ENCLAVE_ID` below are placeholders for your
-deployment. Commands that create or delete a KMS key change AWS resources.
-
 ## Start and admit an enclave
 
-On the parent:
+On the parent, compare `zkvm-tee nitro measurement describe-eif.json` with the expected
+[published measurement](../nitro/README.md#current-measurements), called `DIGEST` below.
+Start the enclave in normal mode:
 
 ```sh
-zkvm-tee nitro measurement describe-eif.json
 nitro-cli run-enclave --eif-path zkvm-tee-nitro-enclave.eif \
   --cpu-count 2 --memory 4096 --enclave-cid 16
-for i in $(seq 120); do
-  zkvm-tee nitro status vsock:16:5005 2>&1 | grep -q 'waits for Init' && break
-  sleep 1
-done
+```
+
+Keep the enclave ID from `run-enclave` for teardown. The CLI connects to
+the chosen CID on port 5005. Wait until `zkvm-tee nitro status vsock:16:5005` reports
+`the enclave waits for Init` (a nonzero exit status).
+
+To keep the same signer across boots, use [KMS sealing and restoration](#seal-a-signing-key-with-kms).
+For a key that lasts only for this enclave's lifetime, initialize it with this command:
+
+```sh
 zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --document generation.cbor
 ```
 
-`measurement` prints the image's measurement digest, `DIGEST` below: compare it with the
-[published measurement](../nitro/README.md#current-measurements). An enclave's address is the CID
-given to `run-enclave` and port 5005, which the image fixes. The enclave may not listen yet when
-`run-enclave` returns, and these commands do not retry, so the loop waits until it answers.
-
-Keep the enclave ID returned by `run-enclave` for teardown. The enclave waits for `init` before
-generating its signing key. Without KMS, each new enclave boot generates a new key; a key that
-must outlive its enclave has to be [sealed](#seal-a-signing-key-with-kms) from the first `init`.
-
-`--document` saves the generation document, the enclave's identity: the measurement it runs and
-its signing key. Keep it: the enclave returns it to `init` only, and does not serve it again.
-[Registration](../contracts/README.md#registration) takes it, and `identity` reads it on any
-machine, without the enclave:
+`init` saves the Nitro generation document for
+[registration](../contracts/README.md#allow-an-enclave-image-and-register-its-key). The document
+records the public address of the enclave's receipt-signing key when the key is created.
+`init` verifies the document under the AWS Nitro root, checks the expected measurement and prints
+that address as `signer`. You can inspect the saved document on any machine.
 
 ```sh
 zkvm-tee nitro identity generation.cbor --measurement DIGEST
-zkvm-tee nitro identity --sealed signing-key.sealed     # the document a sealed key holds
-zkvm-tee nitro status vsock:16:5005
 ```
 
-`init` and `identity` verify the document under the AWS Nitro root and print the measurement and
-key it attests. `--measurement` also admits the key: the document must name that measurement
-digest. How long the key counts is an onchain registry's `maxAgeMs` policy
-([replace a signing key](#replace-a-signing-key)). `status` checks the enclave's protocol and
-reports its load ([check an enclave](#check-an-enclave)); before `init` it fails with the enclave's
-answer that it waits for `Init`.
+The CLI's `kms_sealed` field reports whether the enclave sealed the signing key at generation.
 
-Do not use `--debug-mode` for an enclave whose receipts a production application trusts.
-Debug mode produces zero PCR0–2 and does not identify the release image.
+## Seal a signing key with KMS
+
+Enable KMS sealing to reuse a signer across instances with the same PCR0–2. The enclave creates
+one KMS key per new signing key. Restoration requires the [completed sealed file](#what-to-persist)
+and access to the original KMS key. Once booted, the enclave signs receipts locally.
+Choose unsealed keys if your registry was deployed with `--no-kms-sealed-keys`.
+To inspect the key policy for an image, run `zkvm-tee nitro sealing policy ACCOUNT describe-eif.json`.
+[Enclave identity and key policy](SECURITY.md#enclave-identity-and-keys).
+
+### Permissions
+
+Choose where to sign the enclave's KMS requests. For local signing, the CLI uses AWS credentials
+from its environment, otherwise the parent's EC2 instance role through IMDSv2. Environment
+credentials require the AWS CLI and access to the regional STS endpoint. For remote signing,
+run the signer below on the machine that holds the credentials.
+
+- **Create and restore keys.** Apply all three statements below. The third prevents the role
+  from tagging an existing key that does not already carry the sealing tag.
+- **Restore an existing signer.** Grant only `kms:Decrypt` on its KMS key, with the resource-tag
+  and encryption-context conditions from the second statement.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["kms:CreateKey", "kms:TagResource"],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zkvm-tee": "sealing",
+          "aws:RequestedRegion": "REGION"
+        },
+        "ForAllValues:StringEquals": {"aws:TagKeys": "zkvm-tee"}
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:REGION:ACCOUNT:key/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/zkvm-tee": "sealing",
+          "kms:EncryptionContext:zkvm-tee": "sealing"
+        }
+      }
+    },
+    {
+      "Effect": "Deny",
+      "Action": "kms:TagResource",
+      "Resource": "*",
+      "Condition": {"StringNotEquals": {"aws:ResourceTag/zkvm-tee": "sealing"}}
+    }
+  ]
+}
+```
+
+Replace `REGION` and `ACCOUNT`. If using an EC2 instance role, allow EC2 to assume it and
+attach it through an instance profile.
+
+Reserve the `zkvm-tee=sealing` tag for sealing keys, including case variants of the tag name.
+Reserve the same encryption-context pair for sealing on every KMS key the credentials can use.
+IAM does not constrain the policy of a newly created key, so give creation permission only to
+machines authorized to create keys.
+
+On a remote signing machine, run
+`zkvm-tee nitro sealing signer LISTEN --region REGION --measurement DIGEST`. Allow only the
+measurements authorized to use those credentials. The signer listens on loopback without
+client authentication. With creation permissions, anyone who can reach it can have KMS keys
+created for those images. On the parent, reach the signer through a secure tunnel such as SSH
+and pass its local address as `--signer ADDRESS` to `init` or `serve`.
+The parent also restricts the requests it forwards to its own `--measurement`.
+
+### First boot and restoration
+
+`init --kms` and `serve --kms` relay the enclave's TLS connection through parent vsock port
+8000 to the regional KMS endpoint on port 443 during boot. Use `--proxy-port` for another
+parent port, or `--external-proxy` if a `vsock-proxy` already serves that port.
+
+**Create a signer.** Choose an unused `--sealed` path in a directory that supports file locks,
+hard links and directory sync. Reserve `FILE.lock` and `FILE.pending` for the CLI.
+Creation stops before requesting a KMS key if the destination exists or another creator holds
+the lock. Forward the CLI's stderr
+to off-instance logs from the first boot so you can [trace a KMS key](#recover-an-interrupted-first-boot)
+if you lose the working disk. Run this command on the parent once the
+[enclave is waiting for initialization](#start-and-admit-an-enclave).
+
+```sh
+zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
+  --create-sealed-key --sealed signing-key.sealed --document generation.cbor
+```
+
+[Back up the sealed file and record its signer](#what-to-persist) before registration or service.
+
+**Replace an instance or add a replica.** Fetch the recorded version of the sealed file onto
+each new parent. Start an enclave with the same PCR0–2 and use the original KMS account and
+region with permission to decrypt that key.
+
+```sh
+zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms REGION \
+  --sealed signing-key.sealed --document generation.cbor
+```
+
+A missing sealed file stops the restore. If your deployment pins a signer, compare the address
+printed by `init` or [`nitro identity`](#start-and-admit-an-enclave) with the configured address
+before routing traffic.
+All replicas share the signer's existing registration and expiry in each registry.
+Keep a restored instance on standby or add it to routing. When replacing a serving instance,
+route new requests to the replacement, drain the old instance, then stop its enclave.
+
+## What to persist
+
+- **For each KMS-sealed signer, back up only the completed `--sealed FILE`.** The working
+  directory can be on ephemeral storage. Before registering the signer or serving traffic,
+  copy the file to versioned storage outside the instance. Read that version back and compare
+  it with the original (for example, `cmp signing-key.sealed retrieved.sealed`).
+  The file contains the encrypted signing key, wrapped data key, KMS key ARN and original
+  generation document. Keep the corresponding KMS key usable for as long as you need to restore
+  the signer. A successful restore writes the original document to `--document`.
+- **Without KMS**, save the original `--document` file (for example, `generation.cbor`) outside
+  the instance for [registration](../contracts/README.md#registration) and identity checks.
+  The enclave returns this document only at initialization. Its signing key lives only in that
+  enclave. If you use a registry, each new signer needs its own registration.
+
+Keep the following in the service's **deployment configuration**:
+
+- The approved measurement and matching EIF and CLI, or the source revision from which to
+  rebuild them. Compare a rebuilt EIF's PCR0–2 with the approved values.
+- For a sealed key, the backup location and version, expected signer from initialization,
+  and original KMS account and region.
+- For each target chain, the chain ID and registry and verifier addresses.
+- For the [host server](#host-server), its startup options, `programs.json` and Guest ELFs.
+  Provision any `--token-file` from the service's secret store.
 
 ## Execute a Guest
 
@@ -162,6 +283,74 @@ files. A verifier judges the peer's evidence by the registry's current `maxAgeMs
 finite key lifetime a peer claim does not stay usable indefinitely
 ([expiry, revocation and updates](SECURITY.md#8-expiry-revocation-and-updates)).
 
+## Host server
+
+`zkvm-tee nitro serve` fronts one enclave. A service that reuses a signer can use the same
+command after either the server process or its enclave restarts:
+
+```sh
+zkvm-tee nitro serve vsock:16:5005 --zkvm risc0 --measurement DIGEST \
+  --programs programs.json --document generation.cbor --listen 127.0.0.1:8080 \
+  --kms REGION --sealed signing-key.sealed
+```
+
+With a waiting enclave, this restores the [backed-up signer](#first-boot-and-restoration) and
+writes its generation document. With a running enclave, the server reads the sealed file and
+checks any existing `--document` against it. For an unsealed deployment, omit `--kms` and
+`--sealed`. The server then initializes a waiting enclave with a fresh key or reads the saved
+`--document` of a running enclave. In each case it verifies the document against `--measurement`
+and checks every receipt against that signer's address.
+
+The programs file names the programs the server runs, with the limits it gives each execution:
+the worker's data limit and the execution limit. `max_cycles` bounds RISC Zero user cycles;
+for SP1 it bounds executed instructions, including unconstrained execution. SP1's reported
+`cycles` exclude unconstrained execution, and its request-wide cycle budget uses that reported
+count. The image's [execution limits](#execution-limits) apply to every execution, and a
+`max_cycles` above them has no effect. Paths are relative to the file. This configuration
+accepts only named programs:
+
+```json
+{
+  "programs": [
+    {"name": "leaf", "elf": "guests/leaf.elf"},
+    {"name": "probe", "elf": "guests/probe.elf", "max_data_bytes": 268435456}
+  ]
+}
+```
+
+To also accept a client-supplied ELF, add an `untrusted` field alongside `programs`, for example
+`"untrusted": {"max_data_bytes": 268435456, "max_cycles": 50000000}`. Both limits are required.
+Clients cannot raise them. Size enclave memory for [the number of concurrent workers](#worker-memory)
+allowed by `--max-concurrent` (default 1).
+
+By default the server binds to loopback and requires a loopback `Host` on its API routes.
+To serve other hosts, configure `--listen` and `--token-file` (one bearer token per line)
+and terminate TLS in front of the server. Each `/v1` request then needs
+`Authorization: Bearer TOKEN`. Use `--cors-allow-origin` for browser clients and `RUST_LOG`
+for the log level (default `info`). Keep the enclave's unauthenticated vsock port private.
+
+### HTTP API
+
+- `GET /health` is a token-free routing probe. It returns `200` if the last enclave check
+  succeeded within the past 15 seconds. On `503`, route traffic away until the instance recovers.
+- `GET /v1/identity` returns the saved generation document in base64, its measurement, signer,
+  issue time and `kms_sealed` flag.
+- `GET /v1/status` returns the [enclave's counters](#check-an-enclave) and the host's
+  `in_flight` and `max_concurrent` counts.
+
+Send execution requests to `POST /v1/attest` with `Content-Type: application/json`. For example,
+`{"program":"echo","stdin":["aGk="]}` sends one input buffer containing `hi` to a configured
+program named `echo`. Encode each `stdin` buffer and each optional `peers` entry in base64.
+With `untrusted` enabled, `program` can also be an object with a base64 `elf` field. RISC Zero
+accepts `args` (an array of strings) and `env` (an array of `["NAME","VALUE"]` pairs).
+The encoded request must fit `--max-body-bytes` (64 MiB by default).
+
+The receipt uses the same fields as [`nitro attest --json`](#execute-a-guest). `journal` and
+`public_values` are hex without a prefix, and `seal` and `signer` start with `0x`.
+Set `claim_document` to `true` to receive the base64 fields `claim_document` and `peer_claim`.
+If `/v1/attest` returns `503`, the host or enclave is at capacity. Retry after the interval
+in `Retry-After`.
+
 ## Execution limits
 
 The image fixes these limits, and no request can raise them. An execution past one fails without
@@ -185,7 +374,7 @@ on all executions of a request concern callers of the library that compose
 A request and its answer are each at most 128 MiB. An enclave executes as many requests at once
 as it has vCPUs, answers any other that it is busy, and keeps at most 64 connections open.
 
-## Worker memory
+### Worker memory
 
 Each execution runs in a new worker, and an enclave runs as many at once as it has vCPUs. The
 coordinator and the workers share the enclave's RAM. The enclave does not divide it among
@@ -213,211 +402,73 @@ work on a request stays within the enclave's fixed [request limits](#execution-l
 Size `--memory`, and the number of requests you send to one enclave at once, for the executions
 that may run together, besides the coordinator; with data limits, allow for their sum and for
 each worker's memory outside its limit. A request that fails for lack of memory returns no
-receipt: send it again, alone if needed. If the coordinator stops, start the enclave again; with
-KMS sealing it restores the same signing key, which stays registered.
-
-## Host server
-
-`zkvm-tee nitro serve` is the host in front of one enclave. It boots the enclave
-if it waits for `init` (with `--kms` and `--sealed` as `init` takes them), keeps its generation
-document in `--document`, and serves it only if the document verifies and names `--measurement`.
-If the enclave runs already, it reads the document kept from its boot, or the one in `--sealed`.
-
-```sh
-zkvm-tee nitro serve vsock:16:5005 --zkvm risc0 --measurement DIGEST \
-  --programs programs.json --document generation.cbor --listen 127.0.0.1:8080
-```
-
-The programs file names the programs the server runs, with the limits it gives each execution:
-the worker's data limit and the execution limit. `max_cycles` bounds RISC Zero user cycles;
-for SP1 it bounds executed instructions, including unconstrained execution. SP1's reported
-`cycles` exclude unconstrained execution, and its request-wide cycle budget uses that reported
-count. The image's [execution limits](#execution-limits) apply to every execution, and a
-`max_cycles` above them has no effect. Paths are relative to the file. An `untrusted` entry lets a
-request carry its own ELF, under the limits it sets, both required; without it the server runs
-only its named programs. A client cannot raise a limit.
-
-```json
-{
-  "programs": [
-    {"name": "leaf", "elf": "guests/leaf.elf"},
-    {"name": "probe", "elf": "guests/probe.elf", "max_data_bytes": 268435456}
-  ],
-  "untrusted": {"max_data_bytes": 268435456, "max_cycles": 50000000}
-}
-```
-
-The API is JSON:
-
-- `GET /health`: `200` if the enclave answered the server's last check, within the last 15
-  seconds; `503` if not. The server checks every five seconds, so the route takes no token and its
-  requests never reach the enclave.
-- `GET /v1/identity`: the generation document, in base64, and the measurement, signer and issue
-  time it attests, for registration and for clients.
-- `GET /v1/status`: the enclave's status, and the server's executions and their limit.
-- `POST /v1/attest` with `{"program": "leaf", "stdin": [...], "peers": [...],
-  "claim_document": true}`, or `{"program": {"elf": ...}, ...}` under `untrusted`, where the ELF,
-  each standard input and each peer file are base64; RISC Zero also takes `args`, an array of
-  strings, and `env`, an array of `["NAME", "VALUE"]` pairs. The answer has the fields of
-  `nitro attest --json`, in hex: `journal` and `public_values` without a prefix, `seal` and
-  `signer` after `0x`. The claim document and peer claim, when asked for, are base64.
-  `ethereum verify` takes `journal` or `public_values` as they are, and `seal` followed by the
-  zkVM proof.
-
-The server checks that every receipt is signed by the identity's key. A request that fails has
-one of these answers:
-
-| Status | Body | Meaning |
-| --- | --- | --- |
-| 400 | `{"error": ...}` | A program the server does not run, a field that is not base64, or an execution that the enclave's zkVM does not take |
-| 400 | Plain text | The body is not valid JSON |
-| 401 | `{"error": ...}` | No known token |
-| 403 | `{"error": ...}` | Without `--token-file`, a `Host` that names no loopback address |
-| 413 | Plain text | The body is over `--max-body-bytes` (64 MiB), in which base64 takes a third more than the bytes it carries |
-| 415 | Plain text | The `Content-Type` is not `application/json` |
-| 422 | `{"error": ...}` | The enclave refuses the request, or its execution fails |
-| 422 | Plain text | A field is unknown or has the wrong type |
-| 500 | `{"error": ...}` | The server failed |
-| 502 | `{"error": ...}` | The enclave cannot be reached, reports a protocol, platform or internal failure, or answers with another key |
-| 503 | `{"error": ...}` | `--max-concurrent` executions (1) run already, or the enclave is busy; the answer has `Retry-After` |
-
-Size the enclave for `--max-concurrent` executions ([Worker memory](#worker-memory)).
-
-With `--token-file`, every `/v1` request needs `Authorization: Bearer TOKEN`, one of the file's
-lines; without it the server listens on a loopback address only, and takes only requests whose
-`Host` names a loopback address, so that a page in a browser on the machine cannot reach it
-through DNS rebinding. `--cors-allow-origin` lets browsers of an origin call it. The server speaks plain HTTP: put TLS in front of it. `Init` and
-KMS never reach the API, and the enclave's port should not be exposed: the enclave has no client
-authentication. `RUST_LOG` sets the log level (default `info`).
-
-## Seal a signing key with KMS
-
-Sealing lets a new enclave of the same image restore the signing key and its original generation
-document. It does not refresh that document, extend a registry expiry, or undo revocation.
-
-### Permissions and key policy
-
-The parent signs the enclave's KMS requests using AWS credentials from its environment or,
-if absent, its EC2 instance role through IMDSv2. Prefer an instance role so no credentials need
-to be copied to the host. Its IAM policy must allow the following operations on the sealing key:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Action": ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GenerateDataKey", "kms:Decrypt"],
-    "Resource": "arn:aws:kms:REGION:ACCOUNT:key/*",
-    "Condition": {"StringEquals": {"aws:ResourceTag/zkvm-tee": "sealing"}}
-  }]
-}
-```
-
-Replace `REGION` and `ACCOUNT`, or restrict `Resource` to a specific key ARN. Attach the role
-through an EC2 instance profile. The role's trust policy must permit EC2 to assume it.
-
-A parent without credentials can leave the signing to another machine. There,
-`zkvm-tee nitro sealing signer LISTEN KMS_KEY_ARN` signs the enclave's requests for the four
-operations above on that key with the machine's AWS credentials, each exactly as an enclave
-makes it, and refuses every other request; on the parent, `init` takes its address as
-`--signer ADDRESS`. Its port has no authentication or encryption, so it listens only on a
-loopback address: reach it through a tunnel such as SSH.
-
-The KMS key policy is generated by zkvm-tee and checked inside the enclave. It binds the key to
-PCR0–2 and the key's own AWS account, and denies policy changes. Each different set of PCR0–2
-therefore needs its own KMS key. The enclave checks the exact policy and key metadata; a generic
-KMS key with an arbitrary policy is not sufficient.
-
-From a machine with AWS CLI credentials authorized to create and tag KMS keys and read their
-policies, inspect the policy and then create the key:
-
-```sh
-zkvm-tee nitro sealing policy ACCOUNT describe-eif.json
-zkvm-tee nitro sealing create-kms-key describe-eif.json --region REGION --output key-arn.txt
-```
-
-The creation command uses the AWS CLI, obtains the caller's account from STS, creates the key
-with the required policy and `zkvm-tee=sealing` tag, and checks the stored result. Use the CLI from
-the same source revision as the EIF so that both expect the same policy.
-
-### First boot and restoration
-
-The enclave establishes TLS to KMS through a vsock port of the parent, 8000 unless
-`--proxy-port` names another. While `init --kms` boots the enclave, it listens on that port for
-the enclave's connections and relays them to the KMS endpoint of the key's region, port 443, as
-AWS's `vsock-proxy` would; no separate proxy needs to run. It accepts connections only from the
-enclave's CID. If a `vsock-proxy` already serves the port, pass `--external-proxy`: without it,
-`init` cannot listen on the port and fails.
-
-The relay and request signer do not receive plaintext data keys: the enclave terminates TLS
-with KMS. For `GenerateDataKey` and `Decrypt`, KMS checks the recipient attestation and returns
-the data key encrypted to the enclave's recipient key, as described in
-[AWS KMS attestation](https://docs.aws.amazon.com/enclaves/latest/user/kms.html).
-
-Start a new, uninitialized enclave, then run this command on the parent:
-
-```sh
-zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --kms KMS_KEY_ARN \
-  --sealed signing-key.sealed --document generation.cbor
-```
-
-If `signing-key.sealed` does not exist, the enclave generates and seals a key and the command
-writes the file. For restoration, start another enclave with the same PCR0–2 and pass the
-existing file and the same KMS key ARN. It restores the same signer and generation document. The
-parent may be a different instance if it has the required account permissions.
-
-Back up the sealed file. It contains the wrapped data key, encrypted signing key, and original
-generation document; losing it prevents restoration. Restoring a sealed key does not migrate it
-to another measurement.
+receipt. Send it again, alone if needed. If the coordinator stops, start a new enclave and
+[restore the expected signer](#first-boot-and-restoration) if its key was sealed.
 
 ## Replace a signing key
 
-A registered key expires at the time the registry fixed when it registered: its document's issue
-time plus `maxAgeMs`, which `ethereum deploy` sets to 30 days unless told otherwise
-([expiry and policy changes](../contracts/README.md#expiry-and-policy-changes)). Nothing extends
-that time: a key registers once, and restoring it keeps its original document. A receipt is
-accepted only while its signer is active, so replace a key early enough for the receipts it
-signed last to be verified. `zkvm-tee ethereum signer --registry ADDRESS SIGNER` reads a key's
-expiry, and nothing replaces a key by itself: watch that time.
-
-A registry deployed with `--no-key-expiry` keeps its keys until they are revoked, their measurement
-is disallowed or the registry is paused. Replace a key the same way when you retire it.
-
-To replace a key, start a new enclave of the same EIF beside the old one, wait for it as in
-[start and admit an enclave](#start-and-admit-an-enclave), and give it a new sealed file under the
-same KMS key:
+Each registry fixes a signer's expiry at registration from its generation document's issue
+time and the registry's `maxAgeMs` (30 days by default at deployment). A key registered under
+the no-expiry setting shows `never`. Restoring a key on another instance keeps its original
+expiry. Run this check on every chain that must accept receipts from the service.
 
 ```sh
-nitro-cli run-enclave --eif-path zkvm-tee-nitro-enclave.eif \
-  --cpu-count 2 --memory 4096 --enclave-cid 17
-zkvm-tee nitro init vsock:17:5005 --measurement DIGEST --kms KMS_KEY_ARN \
-  --sealed signing-key-2.sealed --document generation-2.cbor
+zkvm-tee ethereum signer --rpc-url "$RPC_URL" --chain-id "$CHAIN_ID" \
+  --registry "$REGISTRY" "$SIGNER"
 ```
 
-[Register](../contracts/README.md#allow-an-enclave-image-and-register-its-key) the new document,
-move clients to the new enclave, and [terminate](#teardown-and-key-retirement) the old one. Two
-enclaves at once need room for both in the allocator; with room for one, terminate the old enclave
-first and accept the interruption.
+Work back from the earliest finite expiry. Stop sending new requests to the old signer in
+time for outstanding jobs, proof generation and onchain verification to finish before expiry.
+Start the rotation early enough to bring up the new pool and confirm its registration on every
+target chain before that cutoff, allowing time for retries.
+[Expiry and policy changes](../contracts/README.md#expiry-and-policy-changes).
 
-The old key stays active until it expires, and in a registry without key expiry for good; an
-enclave with the same PCR0–2 can restore it from its sealed file. Once the receipts it signed
-need no longer be accepted, revoke it with `zkvm-tee ethereum revoke --registry ADDRESS SIGNER`
-([registry policy](../contracts/README.md#registry-policy)).
+1. **Keep the old signer serving.** Reserve capacity for a new enclave on another parent or
+   alongside the old one with a different CID. If only one enclave can run, provision temporary
+   capacity or plan an interruption. [Start the new enclave](#start-and-admit-an-enclave) and
+   wait for it to be ready for initialization.
+2. **Create a new signer.** For a KMS-sealed deployment, use a fresh filename for this key.
+   This example initializes the new enclave at CID 17.
 
-Moving to an image with a different set of PCR0–2 takes the same steps with the new EIF and, for
-a sealed key, a KMS key of its own, after the registry's policy role allows its measurement.
-If the new image's key documents take a format that the registry's contracts do not read, deploy
-a registry and verifiers that read it, as below for another circuit, and move to them. Disallow
-the old measurement once its keys are out of use. If the image's
-[zkVM release](../README.md#supported-zkvm-releases) changes the Guest's identity (image ID or
-program verifying key), make the application expect the new one. If the release's proofs need
-another Groth16 verifier, the image needs a zkvm-tee verifier with that `INNER`, and, if the
-circuit changed, a registry of its own
-([registry policy](../contracts/README.md#registry-policy)): deploy them, allow the new
-measurement and register the new key in the new verifier's registry, and move the application to
-the new verifier. `ethereum deploy` always creates a registry: to keep the current one, deploy the
-zkvm-tee verifier alone, passing that registry and the new `INNER` to its constructor, and check
-`INNER` as [its deployment](../contracts/README.md#deploy-a-registry-and-its-verifier) describes.
+   ```sh
+   zkvm-tee nitro init vsock:17:5005 --measurement DIGEST --kms REGION \
+     --create-sealed-key --sealed signing-key-2.sealed --document generation-2.cbor
+   ```
+
+   [Back up and verify](#what-to-persist) the completed file under a new version.
+   [Restore that version](#first-boot-and-restoration) on each new replica. For an unsealed
+   deployment, [initialize each enclave](#start-and-admit-an-enclave) with its own signer
+   and register each one.
+3. **Register the new signer.** Submit its generation document to each target registry.
+   With `nitro-validator`, registration must land while the certificate chain is valid.
+   After the required confirmations, use `ethereum signer` to check the new signer's
+   measurement, active status and expiry in each registry.
+   [Registration](../contracts/README.md#allow-an-enclave-image-and-register-its-key).
+4. **Switch and drain.** Send new requests to the new pool. For clients that pin a signer,
+   switch the endpoint and expected signer together and keep the old pin for outstanding
+   requests to the old pool. If the new pool cannot take traffic, route requests back to the
+   old pool while its key is active and before its planned cutoff. Let in-flight requests
+   finish before stopping the old enclaves. Keep the old signer admitted while its outstanding receipts are
+   verified onchain before expiry. To retire a still-active signer permanently,
+   [revoke it](../contracts/README.md#expiry-and-policy-changes) after those receipts have
+   been consumed. Retire its KMS key only when you no longer need to restore the signer.
+
+### When the image changes
+
+Different PCR0–2 require a new signer. Before starting the rotation above, choose the registry
+and verifier for the new image:
+
+- If the circuit changes or the registry cannot read the new key document format, deploy a
+  compatible registry and verifier. Use a separate registry for each zkVM and circuit.
+- If only the Groth16 verifier needs replacing, deploy the zkvm-tee verifier alone with the
+  existing registry and new `INNER`. The CLI's `ethereum deploy` creates a new registry.
+  [Verifier deployment](../contracts/README.md#deploy-a-registry-and-its-verifier).
+- If the [zkVM release](../README.md#supported-zkvm-releases) changes the Guest's image ID or
+  program verifying key, update the identity the application expects at cutover.
+
+Have the policy role allow the new measurement in the chosen registry, then follow the rotation
+steps. Switch the application to the new verifier if its address changed. Once the old keys are
+out of use, disallow the old measurement.
 
 ## Check an enclave
 
@@ -433,21 +484,49 @@ whose counts start at its boot:
 | `failed` | Attest requests that took an execution slot and ended without a receipt: not those counted as `busy`, nor protocol errors or failed connections |
 | `busy` | Requests refused because `capacity` requests were executing |
 
+The CLI reports a restore after it observes a signed KMS `Decrypt` request and receives the stored
+generation document. To check that a particular replica can sign, send a fresh challenge to that
+enclave's vsock with [`nitro attest --signer SIGNER`](#execute-a-guest) and verify the challenge
+or its digest in the expected Guest's signed output. A shared endpoint can reach another replica
+with the same signer.
+
 An enclave's output goes to its console, which only a debug enclave shows. To read it, start the
 image with `--debug-mode` and run `nitro-cli console --enclave-id ENCLAVE_ID`. Use that for
 diagnosis alone: a debug enclave has zero PCRs, so `--measurement DIGEST` refuses its document and
-the image's KMS key does not serve it.
+KMS opens none of the image's sealed keys for it.
 
-| Message | Cause | What to do |
-| --- | --- | --- |
-| `the enclave waits for Init` | The enclave runs and has no key yet | Run `init` or `nitro serve` |
-| `measurement … is not allowed`, from `init --measurement` | The document names another measurement. The enclave has its key already, and `init` saved the document (and the sealed key) before it checked; the enclave refuses a second `init` | If `--measurement` was wrong, check the saved document with `nitro identity generation.cbor --measurement DIGEST`. If the image was, terminate the enclave and start the right EIF |
-| A connection error | The enclave does not listen yet or has stopped, or the address is wrong | Check `nitro-cli describe-enclaves`, and start the enclave again if it stopped |
-| `every execution slot is busy` | `capacity` requests are executing | Send the request again later |
-| `the worker ran past its 300 s deadline` | The execution reached its [time limit](#execution-limits) | Shorten the execution |
-| `the worker ended without an outcome` | The worker stopped, usually for lack of memory | Raise the data limit or `--memory` ([worker memory](#worker-memory)) |
-| `cannot listen on the parent's vsock port` | Another process holds the port for KMS | Pass `--external-proxy` if it is a `vsock-proxy`, or choose another `--proxy-port` |
-| `no AWS credentials in the environment or from the instance role` | The parent has no credentials | Attach the role ([permissions and key policy](#permissions-and-key-policy)) |
+### If initialization fails
+
+- **Unsealed boot with a measurement mismatch.** Check the generation document saved by this
+  `init` with [`nitro identity`](#start-and-admit-an-enclave) using the approved measurement.
+  If the enclave is running the wrong image, terminate it by ID and start the approved EIF.
+- **Interrupted first boot with KMS.** Stop automatic retries and wait for any active writer.
+  Preserve the boot record and any sealed or pending file. Follow
+  [first-boot recovery](#recover-an-interrupted-first-boot) before retrying creation or
+  scheduling a KMS key for deletion.
+- **Failed restore.** Keep the original sealed file and its KMS key. If the enclave booted but
+  its identity could not be verified, terminate it by ID. [Retry the restore](#first-boot-and-restoration)
+  on the approved image with the recorded version of the sealed file.
+
+### Recover an interrupted first boot
+
+Before releasing the signature for `CreateKey`, the CLI saves the signing account, region, boot
+start time and signer in `FILE.lock`. When the enclave first names a KMS key in a data-key
+request, the CLI adds its ARN. A process exit releases the OS lock. A nonempty record or a
+leftover `FILE.pending` stops a fresh creation at that path while the directory survives.
+An empty `FILE.lock` is normal after success.
+
+1. Stop first-boot attempts for this path, including automatic restarts. Preserve the record
+   and any copies of `FILE` and `FILE.pending`. A pending file may be incomplete. Check each
+   candidate with `zkvm-tee nitro identity --sealed CANDIDATE --measurement DIGEST` and compare
+   its signer to the recorded signer. Restore a matching copy on the same image and
+   [confirm it can sign](#check-an-enclave). Back up the verified sealed file and keep its KMS key.
+2. If no complete copy survives, the KMS key alone cannot restore the signer. Terminate the
+   interrupted enclave by ID if it still runs.
+   [Reconcile its KMS request](#identify-a-key-left-by-an-interrupted-boot).
+3. To retry creation after step 2 in the surviving directory, stop all writers, archive the
+   record, move any leftover pending file aside and truncate the lock file in place.
+   Leave the lock file at its original path.
 
 ## Teardown and key retirement
 
@@ -459,14 +538,32 @@ nitro-cli terminate-enclave --enclave-id ENCLAVE_ID
 
 If you ran a `vsock-proxy` of your own (`--external-proxy`), stop it when it is no longer needed.
 
-To retire a KMS key, a separately authorized operator can schedule deletion:
+Retire a KMS key only when you no longer need to restore its signer on any instance.
+Use `zkvm-tee nitro identity --sealed FILE` to read the KMS key the file names. A separately
+authorized operator schedules deletion using the signer address from the deployment records.
 
 ```sh
-zkvm-tee nitro sealing delete-kms-key KMS_KEY_ARN --days 7
+zkvm-tee nitro sealing delete-kms-key KMS_KEY_ARN --signer SIGNER --days 7
 ```
 
-This needs `kms:ScheduleKeyDeletion`. Under zkvm-tee's fixed key policy, deletion cannot be
-cancelled; scheduling it prevents future sealing and restoration. It does not revoke signing
-keys already active in enclaves or invalidate their receipts by itself. Use the registry's
-revocation, measurement policy, or pause controls for receipt acceptance, as described in the
-[contract guide](../contracts/README.md).
+`delete-kms-key` checks that the description held by KMS names the expected signer before
+scheduling deletion. It needs `kms:DescribeKey` and `kms:ScheduleKeyDeletion`.
+
+Under the enclave's fixed key policy, scheduling deletion immediately prevents future
+restoration and cannot be cancelled. Alert on successful `ScheduleKeyDeletion` events for
+keys still needed by a deployment. Running enclaves can still sign, so their health checks
+will not detect the loss of restoration. Use [registry controls](../contracts/README.md#expiry-and-policy-changes)
+to stop receipt acceptance. [KMS events in CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html).
+
+### Identify a key left by an interrupted boot
+
+1. Wait for all other boots that create sealed keys to finish so their files can be checked.
+2. Read the signer and boot start time from `FILE.lock` or retained stderr. If no ARN was
+   recorded, use `aws kms list-keys` and `aws kms describe-key` in the original account and
+   region to find keys with that signer's description created at or after the start time.
+   Listing requires `kms:ListKeys`. A signed creation request can still be pending at the
+   first lookup. The ARN appears in the boot log only if the enclave subsequently named the key.
+3. Check every sealed file, backup and pending file for that KMS key. Schedule deletion only
+   for a uniquely identified, unused key. Add `--created-since SECONDS` to the command above
+   with the recorded boot start time. If AWS is unavailable or the key's identity or use is
+   uncertain, retain the record for investigation.

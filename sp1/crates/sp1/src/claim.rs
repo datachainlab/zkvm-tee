@@ -168,7 +168,7 @@ mod tests {
 
     #[cfg(feature = "claim")]
     #[test]
-    fn the_claim_is_the_tagged_hash_of_key_and_digest() {
+    fn claim_digest_binds_domain_vkey_and_public_values_digest() {
         let statement = Statement {
             program_vkey: vkey(LEAF_VKEY),
             public_values_digest: public_values_digest(b"public values"),

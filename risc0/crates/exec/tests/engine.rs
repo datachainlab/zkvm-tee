@@ -35,7 +35,7 @@ fn execution_error(result: Result<Resolved, ExecError>) -> (usize, String) {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_user_elf_is_wrapped_in_the_same_kernel() {
+fn wrapping_user_elf_preserves_image_id() {
     let guests = Guests::load();
     let user_elf = ProgramBinary::decode(&guests.leaf.program)
         .unwrap()
@@ -81,7 +81,7 @@ fn nested_composition_resolves_every_node_to_its_ok_claim() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_substituted_child_fails_closed() {
+fn substituted_child_leaves_assumption_unresolved() {
     let guests = Guests::load();
     let requirements = vec![
         (guests.leaf.image_id, leaf_target(&[1; 32], b"a")),
@@ -181,7 +181,7 @@ fn output_digest(journal: &[u8], assumptions: &[Digest]) -> Digest {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn an_output_built_outside_env_is_refused() {
+fn mismatched_guest_output_commitment_is_rejected() {
     let guests = Guests::load();
     let journal = b"pay:mallory".to_vec();
     let ok = ReceiptClaim::ok(to_risc0(guests.bypass.image_id), journal.clone()).digest();
@@ -326,7 +326,7 @@ fn cycle_limits_stop_a_guest_that_never_halts() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn the_segment_limit_bounds_paging_that_the_session_limit_misses() {
+fn segment_limit_bounds_paging_cycles() {
     let guests = Guests::load();
     // 4096 fresh pages: a few user cycles each, but every page-in costs paging cycles.
     let memory = probe(&guests, "memory", &Probe::Memory(4_096));
@@ -348,7 +348,7 @@ fn the_segment_limit_bounds_paging_that_the_session_limit_misses() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_large_journal_is_the_claim_journal() {
+fn claim_digest_covers_entire_large_journal() {
     let guests = Guests::load();
     let resolved = resolve(&probe(&guests, "journal", &Probe::Journal(1 << 20))).unwrap();
     assert_eq!(resolved.journal, journal_pattern(1 << 20));
@@ -362,7 +362,7 @@ fn a_large_journal_is_the_claim_journal() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn the_request_cycle_budget_spans_nodes() {
+fn request_cycle_budget_accumulates_across_nodes() {
     let guests = Guests::load();
     // The first node of `nested`, alone.
     let first = resolve(&leaf(&guests, "leaf-a", 1, b"pay:alice"))
@@ -383,7 +383,7 @@ fn the_request_cycle_budget_spans_nodes() {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_node_ends_within_its_user_cycle_limit() {
+fn node_must_finish_within_user_cycle_limit() {
     let guests = Guests::load();
     let execution = leaf(&guests, "leaf-a", 1, b"pay:alice");
     let used = resolve(&execution).unwrap().nodes[0].stats.user_cycles;
@@ -443,7 +443,7 @@ fn keccak_root(guests: &Guests, data: &[u8]) -> Assumption {
 
 #[test]
 #[ignore = "requires the test Guest build records"]
-fn a_keccak_root_alias_is_refused() {
+fn keccak_control_root_alias_is_rejected() {
     let guests = Guests::load();
     let data = b"alias".to_vec();
     let root = keccak_root(&guests, &data);

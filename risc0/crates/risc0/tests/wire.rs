@@ -13,8 +13,8 @@ use zkvm_tee_types::{
 
 const REQUEST_STATUS: &str = "0005";
 const REQUEST_INIT: &str = concat!(
-    "0105012861726e3a6177733a6b6d733a75732d656173742d313a3132333435363738393031323a6b65792f6bc03e0104",
-    "dadadada065e5e5e5e5e5e0005e0e0e0e0e0"
+    "0105010c3132333435363738393031320975732d656173742d31c03e012861726e3a6177733a6b6d733a75732d656173",
+    "742d313a3132333435363738393031323a6b65792f6b04dadadada065e5e5e5e5e5e0005e0e0e0e0e0"
 );
 const REQUEST_ATTEST: &str = concat!(
     "020203010203820104040404040404040404040404040404040404040404040404040404040404040404040404040404",
@@ -35,7 +35,10 @@ const RESPONSE_ATTESTED: &str = concat!(
 );
 const RESPONSE_STATUS: &str = "00050102ac020405";
 const RESPONSE_SIGN: &str = "0307446563727970740975732d656173742d31027b7d";
-const RESPONSE_BOOTED: &str = "040005e0e0e0e0e0010101010200050303030303";
+const RESPONSE_BOOTED: &str = concat!(
+    "040005e0e0e0e0e0012861726e3a6177733a6b6d733a75732d656173742d313a3132333435363738393031323a6b6579",
+    "2f6b0101010200050303030303"
+);
 const PEER_CLAIM: &str = concat!(
     "0005d0d0d0d0d09fccb4a103bb84a58205d7bc95e306f3f485c4088fadf6a40aabe5e6850cc79dd7e60de3d5c7c70ffa",
     "8dd1e39934"
@@ -95,9 +98,11 @@ fn requests_keep_their_encoding() {
         &Request::Init {
             protocol: 5,
             sealing: Some(Sealing {
-                key_arn: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
+                account: "123456789012".into(),
+                region: "us-east-1".into(),
                 proxy_port: 8000,
                 sealed: Some(SealedKey {
+                    key_arn: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
                     data_key: vec![0xda; 4],
                     key: vec![0x5e; 6],
                     document: evidence(0xe0),
@@ -190,6 +195,7 @@ fn responses_keep_their_encoding() {
         &Response::Booted(Box::new(Booted {
             document: evidence(0xe0),
             sealed: Some(SealedKey {
+                key_arn: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
                 data_key: vec![1],
                 key: vec![2],
                 document: evidence(3),

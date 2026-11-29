@@ -5,9 +5,10 @@
 //!
 //! [`Registry`]: evidence admission, registration, measurement policy, and key revocation. Each
 //! key registers once, with a fixed expiry; peer evidence uses the current key lifetime. A key's
-//! measurement must remain allowed. Revocation is permanent. Like `ZkvmTeeNitroValidatorRegistry`,
-//! it can also require the certificates to be valid when the key registers
-//! ([`Registry::checking_certificates_at_registration`]).
+//! measurement must remain allowed. Revocation is permanent. The registry fixes
+//! [`Policy::accept_kms_sealed_keys`] at deployment. Like
+//! `ZkvmTeeNitroValidatorRegistry`, it can also require the certificates to be valid when the
+//! key registers ([`Registry::checking_certificates_at_registration`]).
 //!
 //! Contract role authorization and pause state are outside this model.
 use std::{

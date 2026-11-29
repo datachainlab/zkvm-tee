@@ -1,6 +1,7 @@
-//! Sealed keys at boot, on the simulated platform: a restored key boots with the generation
-//! document stored with it, and only with one of its own; the host signs a sealing provider's
-//! KMS requests on the `Init` connection. KMS itself is exercised on EC2 (`zkvm-tee-kms`).
+//! Sealed keys at boot, on the simulated platform: a sealed key's generation document is of a
+//! kind of its own; a restored key boots with the generation document stored with it, and only
+//! with one of its own, a sealed key's; the host signs a sealing provider's KMS requests on the
+//! `Init` connection. KMS itself is exercised on EC2 (`zkvm-tee-kms`).
 mod toy;
 
 use k256::ecdsa::SigningKey;
@@ -11,7 +12,8 @@ use std::{
 };
 use toy::{Toy, ToyEngine};
 use zkvm_tee_attest::{
-    AdmissionError, Ephemeral, KeyError, KeyProvider, Platform, ProvidedKey, Verifiers,
+    AdmissionError, Ephemeral, KeyError, KeyProvider, NO_EXPIRY, Platform, Policy, ProvidedKey,
+    Verifiers,
 };
 use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{BootError, Config, Enclave, PendingInit, await_init};
@@ -21,7 +23,7 @@ use zkvm_tee_nitro::{
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{Booted, KmsRequest, Sealing};
-use zkvm_tee_types::Evidence;
+use zkvm_tee_types::{Evidence, address};
 
 type TestEnclave = Enclave<Arc<SimulatedNsm>, ToyEngine>;
 
@@ -53,6 +55,10 @@ impl Given {
         Self(Some(ProvidedKey::Generated(key)))
     }
 
+    fn sealed(key: SigningKey) -> Self {
+        Self(Some(ProvidedKey::Sealed(key)))
+    }
+
     fn restored(key: SigningKey, document: Evidence) -> Self {
         Self(Some(ProvidedKey::Restored { key, document }))
     }
@@ -68,10 +74,44 @@ fn key(byte: u8) -> SigningKey {
     SigningKey::from_slice(&[byte; 32]).unwrap()
 }
 
+/// The policy of `platform`'s own image, admitting sealed keys or not.
+fn own(platform: &Arc<SimulatedNsm>, accept_kms_sealed_keys: bool) -> Policy {
+    Policy {
+        measurements: [platform.measurement().unwrap().digest()].into(),
+        max_age_ms: NO_EXPIRY,
+        accept_kms_sealed_keys,
+    }
+}
+
 #[test]
-fn a_restored_key_boots_with_its_own_generation_document_only() {
+fn generation_document_marks_kms_sealed_keys() {
+    let platform = platform("sealing test");
+    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let admit = |policy: &Policy, document: &Evidence| {
+        policy.admit(&verifiers, document, 1_800_000_000_000)
+    };
+    let (_, kept) = boot(&platform, &mut Given::generated(key(1))).unwrap();
+    let (_, sealed) = boot(&platform, &mut Given::sealed(key(1))).unwrap();
+    assert_ne!(kept, sealed);
+    let signer = address(key(1).verifying_key());
+    // A key that stays in its enclave is admitted either way.
+    for policy in [own(&platform, false), own(&platform, true)] {
+        let admitted = admit(&policy, &kept).unwrap();
+        assert_eq!((admitted.address, admitted.kms_sealed), (signer, false));
+    }
+    // A sealed key only where sealed keys count.
+    let admitted = admit(&own(&platform, true), &sealed).unwrap();
+    assert_eq!((admitted.address, admitted.kms_sealed), (signer, true));
+    assert_eq!(
+        admit(&own(&platform, false), &sealed),
+        Err(AdmissionError::KmsSealedKey)
+    );
+}
+
+#[test]
+fn restored_key_requires_its_original_generation_document() {
     let first = platform("sealing test");
-    let (generated, document) = boot(&first, &mut Given::generated(key(1))).unwrap();
+    let (generated, document) = boot(&first, &mut Given::sealed(key(1))).unwrap();
 
     // A later enclave of the same image keeps the original document, not a fresh timestamp.
     let later = platform("sealing test");
@@ -94,6 +134,15 @@ fn a_restored_key_boots_with_its_own_generation_document_only() {
         refused(&platform("another image"), key(1)),
         BootError::Generation(AdmissionError::Measurement(_))
     ));
+    // The document of a key that was never sealed: no sealed file is of such a key.
+    let (_, kept) = boot(&first, &mut Given::generated(key(1))).unwrap();
+    let unsealed = boot(
+        &platform("sealing test"),
+        &mut Given::restored(key(1), kept),
+    )
+    .err()
+    .expect("booted");
+    assert!(matches!(unsealed, BootError::Unsealed), "{unsealed}");
 }
 
 /// Generates a key after the host signs a request, as `zkvm_tee_kms::KmsKeys` does.
@@ -104,19 +153,20 @@ impl KeyProvider for Signing<'_> {
         let headers = self
             .0
             .sign(KmsRequest {
-                operation: "DescribeKey".into(),
+                operation: "CreateKey".into(),
                 region: "us-east-1".into(),
                 body: b"{}".to_vec(),
             })
             .map_err(KeyError)?;
         assert_eq!(headers, [("authorization".to_owned(), "signed".to_owned())]);
-        Ephemeral::generate(platform).map(ProvidedKey::Generated)
+        Ephemeral::generate(platform).map(ProvidedKey::Sealed)
     }
 }
 
 fn sealing() -> Sealing {
     Sealing {
-        key_arn: "arn:aws:kms:us-east-1:123456789012:key/1234abcd".into(),
+        account: "123456789012".into(),
+        region: "us-east-1".into(),
         proxy_port: 8000,
         sealed: None,
     }
@@ -144,13 +194,13 @@ fn signing_enclave() -> std::net::SocketAddr {
 }
 
 #[test]
-fn the_host_signs_kms_requests_on_the_init_connection() {
+fn host_signs_kms_requests_on_init_connection() {
     let mut client = Client::<Stream<TcpStream>, Toy>::connect(signing_enclave()).unwrap();
     client
         .init_sealed(Some(sealing()), &mut |request| {
             assert_eq!(
                 (request.operation.as_str(), request.region.as_str()),
-                ("DescribeKey", "us-east-1")
+                ("CreateKey", "us-east-1")
             );
             Ok(vec![("authorization".to_owned(), "signed".to_owned())])
         })

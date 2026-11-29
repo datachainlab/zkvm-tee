@@ -24,7 +24,7 @@ TEST_FEATURES := zkvm-tee-worker/runtime zkvm-tee-kms/enclave zkvm-tee-nitro/nsm
 RISC0_TEST_FEATURES := zkvm-tee-risc0-exec/worker
 # Every SP1 feature but the difftest's `groth16`, which needs Go and libclang (see clippy-groth16).
 SP1_TEST_FEATURES := zkvm-tee-sp1/attest zkvm-tee-sp1-exec/engine zkvm-tee-sp1-exec/worker
-BINDINGS := ZkvmTeeRegistry ZkvmTeeRegistrarRegistry ZkvmTeeNitroValidatorRegistry \
+BINDINGS := ZkvmTeeRegistry ZkvmTeeTrustedRegistrarRegistry ZkvmTeeNitroValidatorRegistry \
 	Risc0ZkvmTeeVerifier RiscZeroMockVerifier Sp1ZkvmTeeVerifier MockSp1Verifier CertManager \
 	NitroValidator P384Verifier
 CLIPPY = $(CARGO) clippy --locked $(CARGO_FLAGS) $(1) --all-targets -- -D warnings
@@ -122,10 +122,11 @@ simulated-e2e:
 
 # The same on a Nitro instance, and what needs one (cli/tests/e2e/nitro.rs): each zkVM's EIF in
 # enclaves that nitro-cli runs one at a time, the AWS Nitro root, KMS sealing through the command
-# line's relay. Set ZKVM_TEE_NITRO_RISC0_EIF, ZKVM_TEE_NITRO_SP1_EIF, ZKVM_TEE_NITRO_RISC0_KMS_ARN
-# and ZKVM_TEE_NITRO_SP1_KMS_ARN (a KMS key for each EIF), and the test Guests'
-# ZKVM_TEE_RISC0_TEST_GUESTS and ZKVM_TEE_SP1_TEST_GUESTS unless they are in target/; it needs
-# Foundry's anvil.
+# line's relay. Set ZKVM_TEE_NITRO_RISC0_EIF, ZKVM_TEE_NITRO_SP1_EIF and
+# ZKVM_TEE_NITRO_KMS_REGION (the region where the enclaves create their KMS keys, whose deletion
+# the tests schedule with the AWS CLI unless ZKVM_TEE_NITRO_KEEP_KMS_KEYS is set), and the test
+# Guests' ZKVM_TEE_RISC0_TEST_GUESTS and ZKVM_TEE_SP1_TEST_GUESTS unless they are in target/; it
+# needs Foundry's anvil.
 nitro-e2e:
 	$(CARGO) test --manifest-path cli/Cargo.toml --locked $(CARGO_FLAGS) --test e2e \
 		-- --include-ignored --test-threads 1 nitro::

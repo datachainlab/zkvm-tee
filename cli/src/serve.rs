@@ -9,13 +9,15 @@
 //! `docs/NITRO.md`, "Host server", describes its routes, their answers and their errors.
 use crate::{
     Zkvm,
-    nitro::{Client, Job, Sp1Client, measurement_digest, read, report_risc0, report_sp1},
+    nitro::{
+        Client, Job, Sp1Client, image_policy, measurement_digest, read, report_risc0, report_sp1,
+    },
     now_ms,
     output::Output,
-    sealing::KmsOpts,
+    sealing::{Began, KmsOpts, read_for_restore},
     verifiers,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -42,9 +44,8 @@ use std::{
 use tokio::sync::Semaphore;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing::{info, warn};
-use zkvm_tee_attest::{NO_EXPIRY, Policy};
 use zkvm_tee_host::ClientError;
-use zkvm_tee_protocol::{ErrorCode, SealedKey, StatusInfo};
+use zkvm_tee_protocol::{ErrorCode, StatusInfo};
 use zkvm_tee_types::{Address, Evidence, MeasurementDigest, PlatformKind};
 
 /// How often the server checks that the enclave answers, for `GET /health`.
@@ -173,22 +174,27 @@ impl Serve {
     /// already, the document kept from its boot.
     fn boot_or_load(&self) -> Result<Evidence> {
         self.sealing.check_document(&self.document)?;
+        // Before the enclave says anything, its status included.
+        let began = Began::now()?;
         let mut client = Client::open(&self.address)?;
         match client.status() {
-            Ok(_) => self.kept(),
+            Ok(_) => self.kept(now_ms()?),
             Err(ClientError::Enclave(report)) if report.message.contains("waits for Init") => {
                 let mut out = Output::new(false);
-                let document = match &self.sealing.kms {
-                    Some(arn) => self.sealing.init(
+                let document = if self.sealing.kms.is_some() {
+                    self.sealing.init(
                         &self.address,
                         &mut client,
-                        arn,
-                        &self.document,
+                        false,
+                        self.measurement,
+                        began,
                         &mut out,
-                    )?,
-                    None => client.init()?,
+                    )?
+                } else {
+                    client.init()?
                 };
-                crate::files::write_replacing(&self.document, &document.document)?;
+                crate::files::write_replacing(&self.document, &document.document)?
+                    .warn("the generation document", &self.document);
                 info!(
                     "booted the enclave; its generation document is in {}",
                     self.document.display()
@@ -200,40 +206,43 @@ impl Serve {
     }
 
     /// The generation document of a running enclave: `--document`, or the one in `--sealed`.
-    fn kept(&self) -> Result<Evidence> {
-        if self.document.exists() {
-            return Ok(Evidence {
-                kind: PlatformKind::Nitro,
-                document: read(&self.document)?,
-            });
-        }
-        let Some(sealed) = self.sealing.sealed.as_deref().filter(|file| file.exists()) else {
-            bail!(
+    fn kept(&self, now_ms: u64) -> Result<Evidence> {
+        let kept = self.document.try_exists()?;
+        let Some(file) = self.sealing.sealed.as_deref() else {
+            ensure!(
+                kept,
                 "the enclave runs, and {} does not exist: give the generation document of its \
                  Init, or restart the enclave",
                 self.document.display()
             );
+            return Ok(Evidence {
+                kind: PlatformKind::Nitro,
+                document: read(&self.document)?,
+            });
         };
-        let document = postcard::from_bytes::<SealedKey>(&read(sealed)?)
-            .with_context(|| format!("{} is not a sealed key", sealed.display()))?
-            .document;
-        crate::files::write_replacing(&self.document, &document.document)?;
+        let document = read_for_restore(file, self.measurement, now_ms)?.document;
+        if kept {
+            ensure!(
+                read(&self.document)? == document.document,
+                "--document differs from the generation document in --sealed"
+            );
+        } else {
+            crate::files::write_replacing(&self.document, &document.document)?
+                .warn("the generation document", &self.document);
+        }
         Ok(document)
     }
 
     /// The identity the document attests, if it names `--measurement`. Its age is the
     /// registry's to judge.
     fn admit(&self, document: Evidence) -> Result<Identity> {
-        let policy = Policy {
-            measurements: [self.measurement].into(),
-            max_age_ms: NO_EXPIRY,
-        };
-        let signer = policy
+        let signer = image_policy(self.measurement)
             .admit(&verifiers(self.simulation), &document, now_ms()?)
             .context("the enclave's generation document is not admitted")?;
         Ok(Identity {
             measurement: signer.measurement.to_string(),
             signer: signer.address,
+            kms_sealed: signer.kms_sealed,
             issued_at_ms: signer.issued_at_ms,
             document,
         })
@@ -244,6 +253,8 @@ impl Serve {
 struct Identity {
     measurement: String,
     signer: Address,
+    /// The enclave sealed the key with AWS KMS, as the document says.
+    kms_sealed: bool,
     issued_at_ms: u64,
     document: Evidence,
 }
@@ -617,6 +628,7 @@ async fn identity(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({
         "measurement": identity.measurement,
         "signer": identity.signer_hex(),
+        "kms_sealed": identity.kms_sealed,
         "issued_at_ms": identity.issued_at_ms,
         "document": STANDARD.encode(&identity.document.document),
     }))
@@ -764,6 +776,44 @@ mod tests {
     /// How long a step of a test may take before it counts as stuck.
     const STUCK: Duration = Duration::from_secs(10);
 
+    #[test]
+    fn kms_serve_requires_sealed_file_even_with_saved_document() {
+        use clap::Parser as _;
+        let (sealed, signer) = crate::sealing::tests::restore_fixture();
+        let line = format!(
+            "zkvm-tee nitro serve 127.0.0.1:0 --zkvm risc0 --measurement {} --programs P \
+             --document D --kms us-east-1 --sealed F",
+            signer.measurement,
+        );
+        let cli = crate::Cli::try_parse_from(line.split_whitespace()).unwrap();
+        let crate::Command::Nitro(crate::nitro::NitroCommand::Serve(mut serve)) = cli.command
+        else {
+            unreachable!()
+        };
+        let dir = std::env::temp_dir().join(format!("zkvm-tee-serve-kms-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sealed.bin");
+        serve.sealing.sealed = Some(file.clone());
+        serve.document = dir.join("document.cbor");
+        let _ = fs::remove_file(&serve.document);
+        fs::write(&file, postcard::to_allocvec(&sealed).unwrap()).unwrap();
+        let now = signer.issued_at_ms;
+        assert_eq!(serve.kept(now).unwrap(), sealed.document);
+        assert_eq!(fs::read(&serve.document).unwrap(), sealed.document.document);
+        assert_eq!(serve.kept(now).unwrap(), sealed.document);
+        fs::write(&serve.document, b"another document").unwrap();
+        assert!(serve.kept(now).is_err());
+        fs::write(&serve.document, &sealed.document.document).unwrap();
+        fs::remove_file(&file).unwrap();
+        assert!(serve.kept(now).is_err());
+        fs::remove_file(&serve.document).unwrap();
+        fs::write(&file, postcard::to_allocvec(&sealed).unwrap()).unwrap();
+        serve.measurement = [0; 32].into();
+        assert!(serve.kept(now).is_err());
+        assert!(!serve.document.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Records each job, and answers it, after `gate` if there is one.
     #[derive(Default)]
     struct Fake {
@@ -833,6 +883,7 @@ mod tests {
             identity: Identity {
                 measurement: "ab".repeat(32),
                 signer: [7; 20],
+                kms_sealed: false,
                 issued_at_ms: 1,
                 document: Evidence {
                     kind: PlatformKind::Nitro,
@@ -881,7 +932,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_named_program_runs_under_its_limits() {
+    async fn named_program_uses_configured_execution_limits() {
         let backend = Arc::new(Fake::default());
         let app = app(backend.clone(), false, &[]);
         let body = json!({"program": "leaf", "stdin": [STANDARD.encode(b"in")]});
@@ -1010,7 +1061,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_beyond_the_executions_is_busy_at_once() {
+    async fn full_server_rejects_requests_without_waiting() {
         let (open, gate) = mpsc::channel();
         let backend = Arc::new(Fake {
             gate: Some(Mutex::new(gate)),
@@ -1084,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn a_programs_file_reads_its_elves_and_limits() {
+    fn programs_file_loads_elfs_and_execution_limits() {
         let dir = std::env::temp_dir().join(format!("zkvm-tee-serve-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("leaf.elf"), b"leaf elf").unwrap();
