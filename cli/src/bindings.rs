@@ -17,7 +17,7 @@ pub mod risc_zero_mock_verifier;
 pub mod sp1_zkvm_tee_verifier;
 #[path = "contracts/zkvm_tee_nitro_validator_registry.rs"]
 pub mod zkvm_tee_nitro_validator_registry;
-#[path = "contracts/zkvm_tee_registrar_registry.rs"]
-pub mod zkvm_tee_registrar_registry;
 #[path = "contracts/zkvm_tee_registry.rs"]
 pub mod zkvm_tee_registry;
+#[path = "contracts/zkvm_tee_trusted_registrar_registry.rs"]
+pub mod zkvm_tee_trusted_registrar_registry;

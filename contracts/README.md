@@ -102,7 +102,7 @@ changed on that registry:
 
 | Registry | `--scheme` | Who can register | Authentication and trust |
 | --- | --- | --- | --- |
-| [ZkvmTeeRegistrarRegistry](src/ZkvmTeeRegistrarRegistry.sol) | `registrar` (default) | A caller with `REGISTRAR_ROLE` | The registrar verifies the document and certificate chain under the AWS Nitro root at the document's issue time. The contract trusts that verification. |
+| [ZkvmTeeTrustedRegistrarRegistry](src/ZkvmTeeTrustedRegistrarRegistry.sol) | `registrar` (default) | A caller with `REGISTRAR_ROLE` | The registry trusts each registrar to verify the document's signature and certificate chain offchain under the AWS Nitro root at the document's issue time. |
 | [ZkvmTeeNitroValidatorRegistry](src/ZkvmTeeNitroValidatorRegistry.sol) | `nitro-validator` | Anyone | `NitroValidator` and `CertManager` verify the document onchain. The validator contracts and certificate manager's administration are trusted. Certificates must still be valid when registering. |
 
 [ZkvmTeeRegistry](src/ZkvmTeeRegistry.sol) is their abstract base. Both expose
@@ -138,7 +138,7 @@ enclaves are for development only.
 | --- | --- |
 | `DEFAULT_ADMIN_ROLE` | Grant and revoke roles |
 | `POLICY_ROLE` | Allow/disallow measurements, set `maxAgeMs`, and unpause |
-| `REGISTRAR_ROLE` | Register keys in the registrar registry |
+| `REGISTRAR_ROLE` | Submit authenticated documents to `ZkvmTeeTrustedRegistrarRegistry` |
 | `REVOKER_ROLE` | Permanently revoke signing keys, including unregistered keys |
 | `PAUSER_ROLE` | Pause registration and receipt acceptance |
 
@@ -295,12 +295,11 @@ it. Register that document using the registry's scheme:
 zkvm-tee ethereum register --rpc-url "$RPC_URL" --registry "$REGISTRY" generation.cbor
 ```
 
-The default registrar scheme requires `REGISTRAR_ROLE`. The CLI verifies the document under
-the AWS Nitro root at its issue time and submits it with an empty proof. A registrar that calls
-[`ZkvmTeeRegistrarRegistry.register`](src/ZkvmTeeRegistrarRegistry.sol) directly must verify the
-document's signature and certificate chain under that root at that time itself, and pass an
-empty proof: to authenticate the document, the contract checks only `REGISTRAR_ROLE` and the
-empty proof, and trusts the registrar.
+With the default `registrar` scheme, the CLI verifies the document's signature and certificate
+chain under the AWS Nitro root at the document's issue time. A registrar that calls
+[`ZkvmTeeTrustedRegistrarRegistry.register`](src/ZkvmTeeTrustedRegistrarRegistry.sol) directly
+must perform the same checks offchain. The contract requires the caller to hold `REGISTRAR_ROLE`
+and submit an empty proof.
 
 For a Nitro-validator registry, any sender may use:
 
@@ -344,8 +343,9 @@ application's checks or guarantee acceptance in a later transaction.
 ### Development deployments
 
 Simulation and mock options are available in the CLI and take effect only when requested.
-Use `register --simulation` only with a registrar registry for development: the simulation
-root's private key is public. Nitro-validator registration accepts the AWS Nitro root only.
+Use `register --simulation` only with the `registrar` scheme on a development registry. The
+simulation root's private key is public. Nitro-validator registration accepts only the AWS Nitro
+root.
 `allow-measurement --debug` permits zero PCRs, which admit any debug enclave and expose its
 memory to the host. `--deploy-mock-zk-verifier`, instead of `--zk-verifier`, creates a mock
 ZK verifier whose proofs anyone can construct. These options provide no production assurance.
@@ -364,7 +364,7 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,694 |
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 238,208 with 13 bytes of public values, 238,244 with 36; SP1's verifier alone takes 220,007 and 220,022 of them |
 | `ZkvmTeeRegistry.isActive` | 9,554 on either registry |
-| `ZkvmTeeRegistrarRegistry.register`, a generation document (4.5 KB) | 242,060 as a transaction, 155,326 for the call |
+| `ZkvmTeeTrustedRegistrarRegistry.register`, a generation document (4.5 KB) | 242,060 as a transaction, 155,326 for the call |
 | `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,252,450 as a transaction, 12,634,166 for the call, plus certificate-cache transactions |
 
 These are input-dependent estimates, not transaction limits or guarantees. Check the target

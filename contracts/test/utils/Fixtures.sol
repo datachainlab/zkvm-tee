@@ -85,8 +85,8 @@ library Fixtures {
 
     /// @dev A payload to change and build again: the signer, issue time and PCR0–2 of the key
     /// document `evidence` was read from, and `payload`'s other fields, certificates among them.
-    /// Its signature of zeros suits a registrar registry, which trusts its registrar for the
-    /// document's signature; a nitro-validator registry checks the signature too.
+    /// A zero signature suffices for admission tests because the registry delegates signature
+    /// verification to the trusted registrar.
     function payloadOf(NitroDocument.Evidence memory evidence)
         internal
         pure

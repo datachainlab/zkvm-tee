@@ -14,8 +14,8 @@
 //!
 //! A simulated enclave makes Nitro documents under a simulation root whose key is public, so they
 //! prove nothing: anyone can make one, with any PCRs. Only `--simulation` verifies documents
-//! under that root instead of the AWS Nitro root, for development: a registrar registry trusts
-//! its registrar to verify every document under the AWS Nitro root. Likewise, only
+//! under that root for development. In production, `--scheme registrar` trusts the registrar to
+//! verify every document under the AWS Nitro root. Likewise, only
 //! `--deploy-mock-zk-verifier` deploys a mock ZK verifier.
 #[allow(clippy::all, clippy::pedantic)]
 #[cfg(feature = "ethereum")]

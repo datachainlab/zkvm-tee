@@ -9,8 +9,8 @@
 //! - RISC Zero's zkvm-tee verifier takes only RISC Zero's Groth16 verifier 3.1.0 as its ZK
 //!   verifier, and then the difftest's real Groth16 proof;
 //! - zkvm-tee's own generation document registers in a `ZkvmTeeNitroValidatorRegistry` over
-//!   base/nitro-validator's contracts (scheme C), and in a `ZkvmTeeRegistrarRegistry` (scheme D);
-//!   in scheme C, no certificate is cached for a key that the registry would refuse.
+//!   base/nitro-validator's contracts (scheme C), and in a `ZkvmTeeTrustedRegistrarRegistry`
+//!   (scheme D). In scheme C, no certificate is cached for a key that the registry would refuse.
 use alloy::{
     network::TransactionBuilder as _,
     node_bindings::{Anvil, AnvilInstance},
@@ -148,8 +148,7 @@ fn file(name: &str, contents: &[u8]) -> PathBuf {
     path
 }
 
-/// A simulated enclave's key, registered by its simulated generation document in a new registrar
-/// registry, with the verifiers of a deployment.
+/// A simulated enclave's key registered under the `registrar` scheme, with its verifiers.
 struct Simulated {
     deployment: Deployment,
     key: SigningKey,
@@ -311,7 +310,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
         (vec![document], "AWS Nitro root"),
         (
             vec![document, "--simulation", "--scheme", "nitro-validator"],
-            "registrar registry",
+            "--simulation requires --scheme registrar",
         ),
     ] {
         let mut line = vec!["--registry", &registry];
@@ -556,6 +555,7 @@ async fn sp1s_zkvm_tee_verifier_takes_only_sp1s_enclaves_in_a_registry_of_its_ow
     assert_ne!(deployment.registry, risc0.deployment.registry);
     let verifier = deployment.zkvm_tee_verifier;
     let printed = deployment.to_string();
+    assert!(printed.starts_with("ZkvmTeeTrustedRegistrarRegistry "));
     assert!(printed.contains("Sp1ZkvmTeeVerifier") && printed.contains("MockSp1Verifier"));
 
     // The enclave's seal of a statement verifies with the mock's proof of it, and neither alone

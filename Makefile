@@ -24,7 +24,7 @@ TEST_FEATURES := zkvm-tee-worker/runtime zkvm-tee-kms/enclave zkvm-tee-nitro/nsm
 RISC0_TEST_FEATURES := zkvm-tee-risc0-exec/worker
 # Every SP1 feature but the difftest's `groth16`, which needs Go and libclang (see clippy-groth16).
 SP1_TEST_FEATURES := zkvm-tee-sp1/attest zkvm-tee-sp1-exec/engine zkvm-tee-sp1-exec/worker
-BINDINGS := ZkvmTeeRegistry ZkvmTeeRegistrarRegistry ZkvmTeeNitroValidatorRegistry \
+BINDINGS := ZkvmTeeRegistry ZkvmTeeTrustedRegistrarRegistry ZkvmTeeNitroValidatorRegistry \
 	Risc0ZkvmTeeVerifier RiscZeroMockVerifier Sp1ZkvmTeeVerifier MockSp1Verifier CertManager \
 	NitroValidator P384Verifier
 CLIPPY = $(CARGO) clippy --locked $(CARGO_FLAGS) $(1) --all-targets -- -D warnings

@@ -4,7 +4,7 @@ pragma solidity ^0.8.34;
 import {Test, Vm, StdStorage, stdStorage} from "forge-std/Test.sol";
 import {IAccessControl} from "openzeppelin-contracts/contracts/access/IAccessControl.sol";
 import {ZkvmTeeRegistry} from "../src/ZkvmTeeRegistry.sol";
-import {ZkvmTeeRegistrarRegistry} from "../src/ZkvmTeeRegistrarRegistry.sol";
+import {ZkvmTeeTrustedRegistrarRegistry} from "../src/ZkvmTeeTrustedRegistrarRegistry.sol";
 import {NitroDocument} from "../src/libraries/NitroDocument.sol";
 import {Fixtures, NitroDocumentHarness} from "./utils/Fixtures.sol";
 import {NitroDocumentBuilder as Builder} from "./utils/NitroDocumentBuilder.sol";
@@ -16,7 +16,7 @@ contract ZkvmTeeRegistryTest is Test {
     /// @dev The time of a receipt that relies on no peer.
     uint64 private constant NO_PEERS = type(uint64).max;
 
-    ZkvmTeeRegistrarRegistry private registry;
+    ZkvmTeeTrustedRegistrarRegistry private registry;
     NitroDocumentHarness private harness;
     /// @dev The generation document, and another document of its key, as no zkvm-tee enclave takes now:
     /// its payload issued a little later.
@@ -27,7 +27,7 @@ contract ZkvmTeeRegistryTest is Test {
     StdStorage private storageAccess;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
+        registry = new ZkvmTeeTrustedRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         registry.grantRole(registry.REVOKER_ROLE(), address(this));
@@ -60,7 +60,7 @@ contract ZkvmTeeRegistryTest is Test {
 
     function test_ARegistrarsProofIsEmpty() public {
         for (uint256 length = 1; length <= 32; length += 31) {
-            vm.expectRevert(ZkvmTeeRegistrarRegistry.InvalidProof.selector);
+            vm.expectRevert(ZkvmTeeTrustedRegistrarRegistry.InvalidProof.selector);
             registry.register(generation, new bytes(length));
         }
         assertEq(registry.register(generation, ""), Fixtures.SIGNER);
@@ -124,7 +124,7 @@ contract ZkvmTeeRegistryTest is Test {
 
     function test_ALifetimeOfZeroIsRefused() public {
         vm.expectRevert(ZkvmTeeRegistry.InvalidMaxAge.selector);
-        new ZkvmTeeRegistrarRegistry(address(this), 0, false);
+        new ZkvmTeeTrustedRegistrarRegistry(address(this), 0, false);
         vm.expectRevert(ZkvmTeeRegistry.InvalidMaxAge.selector);
         registry.setMaxAge(0);
         assertEq(registry.maxAgeMs(), HOUR_MS);
@@ -349,7 +349,7 @@ contract ZkvmTeeRegistryTest is Test {
         vm.expectRevert(ZkvmTeeRegistry.KmsSealedKeyNotAccepted.selector);
         registry.register(Builder.document(fields), "");
 
-        ZkvmTeeRegistrarRegistry accepting = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, true);
+        ZkvmTeeTrustedRegistrarRegistry accepting = new ZkvmTeeTrustedRegistrarRegistry(address(this), HOUR_MS, true);
         accepting.grantRole(accepting.POLICY_ROLE(), address(this));
         accepting.grantRole(accepting.REGISTRAR_ROLE(), address(this));
         assertTrue(accepting.ACCEPTS_KMS_SEALED_KEYS());
@@ -377,7 +377,7 @@ contract ZkvmTeeRegistryTest is Test {
         vm.expectRevert(ZkvmTeeRegistry.KmsSealedKeyNotAccepted.selector);
         registry.register(kmsSealedGeneration, "");
 
-        ZkvmTeeRegistrarRegistry accepting = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, true);
+        ZkvmTeeTrustedRegistrarRegistry accepting = new ZkvmTeeTrustedRegistrarRegistry(address(this), HOUR_MS, true);
         accepting.grantRole(accepting.POLICY_ROLE(), address(this));
         accepting.grantRole(accepting.REGISTRAR_ROLE(), address(this));
         accepting.allowMeasurement(evidence.pcr0, evidence.pcr1, evidence.pcr2);

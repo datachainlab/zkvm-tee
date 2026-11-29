@@ -36,7 +36,7 @@ use zkvm_tee_types::{
 };
 
 sol! {
-    // `ZkvmTeeRegistrarRegistry`: the abstract registry's interface, and the registrar role.
+    // `ZkvmTeeTrustedRegistrarRegistry`: the abstract registry's interface, and the registrar role.
     contract ZkvmTeeRegistry {
         constructor(address admin, uint64 maxAgeMs_, bool acceptsKmsSealedKeys_);
         function ACCEPTS_KMS_SEALED_KEYS() external view returns (bool);
@@ -155,7 +155,10 @@ impl Deployment {
         let registry = chain.deploy(
             now,
             admin,
-            &artifact("ZkvmTeeRegistrarRegistry.sol", "ZkvmTeeRegistrarRegistry"),
+            &artifact(
+                "ZkvmTeeTrustedRegistrarRegistry.sol",
+                "ZkvmTeeTrustedRegistrarRegistry",
+            ),
             &ZkvmTeeRegistry::constructorCall::new((
                 Address::from(admin),
                 max_age_ms,

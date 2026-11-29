@@ -356,7 +356,7 @@ library NitroDocument {
     enum Reason { TooLarge, NotNsmEnvelope, SignatureLength, BytesAfterDocument, PayloadNotMap, BytesAfterPayload, DigestNotSha384, NoModuleId, NoTimestamp, NoPcrs, NoCertificate, NoCabundle, EmptyModuleId, TimestampNotPositive, EmptyCertificate, PcrsNotMap, PcrIndex, PcrTwice, PcrLength, CabundleNotArray, CabundleTooLong, EmptyCabundleCertificate, EmptyCabundle, ByteStringLength, NoUserData, MissingPcr, FieldTwice, TruncatedItem, ReservedArgument, TruncatedArgument, NotByteString, NotTextString, TruncatedString, TruncatedContainer, TooDeep }
 }
 
-interface ZkvmTeeRegistrarRegistry {
+interface ZkvmTeeTrustedRegistrarRegistry {
     error AccessControlBadConfirmation();
     error AccessControlUnauthorizedAccount(address account, bytes32 neededRole);
     error AlreadyRegistered(address signer);
@@ -1231,7 +1231,7 @@ interface ZkvmTeeRegistrarRegistry {
     clippy::style,
     clippy::empty_structs_with_brackets
 )]
-pub mod ZkvmTeeRegistrarRegistry {
+pub mod ZkvmTeeTrustedRegistrarRegistry {
     use super::*;
     use alloy::sol_types as alloy_sol_types;
     /// The creation / init bytecode of the contract.
@@ -7547,9 +7547,9 @@ pub mod ZkvmTeeRegistrarRegistry {
             }
         }
     };
-    ///Container for all the [`ZkvmTeeRegistrarRegistry`](self) function calls.
+    ///Container for all the [`ZkvmTeeTrustedRegistrarRegistry`](self) function calls.
     #[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
-    pub enum ZkvmTeeRegistrarRegistryCalls {
+    pub enum ZkvmTeeTrustedRegistrarRegistryCalls {
         #[allow(missing_docs)]
         ACCEPTS_KMS_SEALED_KEYS(ACCEPTS_KMS_SEALED_KEYSCall),
         #[allow(missing_docs)]
@@ -7601,7 +7601,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         #[allow(missing_docs)]
         unpause(unpauseCall),
     }
-    impl ZkvmTeeRegistrarRegistryCalls {
+    impl ZkvmTeeTrustedRegistrarRegistryCalls {
         /// All the selectors of this enum.
         ///
         /// Note that the selectors might not be in the same order as the variants.
@@ -7711,8 +7711,8 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl alloy_sol_types::SolInterface for ZkvmTeeRegistrarRegistryCalls {
-        const NAME: &'static str = "ZkvmTeeRegistrarRegistryCalls";
+    impl alloy_sol_types::SolInterface for ZkvmTeeTrustedRegistrarRegistryCalls {
+        const NAME: &'static str = "ZkvmTeeTrustedRegistrarRegistryCalls";
         const MIN_DATA_LENGTH: usize = 0usize;
         const COUNT: usize = 25usize;
         #[inline]
@@ -7788,19 +7788,20 @@ pub mod ZkvmTeeRegistrarRegistry {
             static DECODE_SHIMS: &[fn(
                 &[u8],
                 alloy_sol_types::abi::AbiDecoderConfig,
-            )
-                -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>] = &[
+            ) -> alloy_sol_types::Result<
+                ZkvmTeeTrustedRegistrarRegistryCalls,
+            >] = &[
                 {
                     fn supportsInterface(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <supportsInterfaceCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::supportsInterface)
+                            .map(ZkvmTeeTrustedRegistrarRegistryCalls::supportsInterface)
                     }
                     supportsInterface
                 },
@@ -7808,12 +7809,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn revoke(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <revokeCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::revoke)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::revoke)
                     }
                     revoke
                 },
@@ -7821,12 +7822,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn isActive(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <isActiveCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::isActive)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::isActive)
                     }
                     isActive
                 },
@@ -7834,12 +7835,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn POLICY_ROLE(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <POLICY_ROLECall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::POLICY_ROLE)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::POLICY_ROLE)
                     }
                     POLICY_ROLE
                 },
@@ -7847,12 +7848,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn getRoleAdmin(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <getRoleAdminCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::getRoleAdmin)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::getRoleAdmin)
                     }
                     getRoleAdmin
                 },
@@ -7860,12 +7861,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn grantRole(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <grantRoleCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::grantRole)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::grantRole)
                     }
                     grantRole
                 },
@@ -7873,12 +7874,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn renounceRole(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <renounceRoleCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::renounceRole)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::renounceRole)
                     }
                     renounceRole
                 },
@@ -7886,12 +7887,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn unpause(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <unpauseCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::unpause)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::unpause)
                     }
                     unpause
                 },
@@ -7899,13 +7900,13 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn allowMeasurement(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <allowMeasurementCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::allowMeasurement)
+                            .map(ZkvmTeeTrustedRegistrarRegistryCalls::allowMeasurement)
                     }
                     allowMeasurement
                 },
@@ -7913,12 +7914,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn paused(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <pausedCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::paused)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::paused)
                     }
                     paused
                 },
@@ -7926,12 +7927,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn signers(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <signersCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::signers)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::signers)
                     }
                     signers
                 },
@@ -7939,12 +7940,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn REVOKER_ROLE(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <REVOKER_ROLECall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::REVOKER_ROLE)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::REVOKER_ROLE)
                     }
                     REVOKER_ROLE
                 },
@@ -7952,12 +7953,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn pause(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <pauseCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::pause)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::pause)
                     }
                     pause
                 },
@@ -7965,12 +7966,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn hasRole(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <hasRoleCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::hasRole)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::hasRole)
                     }
                     hasRole
                 },
@@ -7978,13 +7979,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn DEFAULT_ADMIN_ROLE(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <DEFAULT_ADMIN_ROLECall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::DEFAULT_ADMIN_ROLE)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryCalls::DEFAULT_ADMIN_ROLE,
+                            )
                     }
                     DEFAULT_ADMIN_ROLE
                 },
@@ -7992,12 +7995,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn register(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <registerCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::register)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::register)
                     }
                     register
                 },
@@ -8005,12 +8008,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn setMaxAge(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <setMaxAgeCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::setMaxAge)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::setMaxAge)
                     }
                     setMaxAge
                 },
@@ -8018,12 +8021,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn revokeRole(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <revokeRoleCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::revokeRole)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::revokeRole)
                     }
                     revokeRole
                 },
@@ -8031,12 +8034,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn maxAgeMs(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <maxAgeMsCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::maxAgeMs)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::maxAgeMs)
                     }
                     maxAgeMs
                 },
@@ -8044,13 +8047,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn disallowMeasurement(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <disallowMeasurementCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::disallowMeasurement)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryCalls::disallowMeasurement,
+                            )
                     }
                     disallowMeasurement
                 },
@@ -8058,12 +8063,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn PAUSER_ROLE(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <PAUSER_ROLECall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryCalls::PAUSER_ROLE)
+                        .map(ZkvmTeeTrustedRegistrarRegistryCalls::PAUSER_ROLE)
                     }
                     PAUSER_ROLE
                 },
@@ -8071,13 +8076,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn ACCEPTS_KMS_SEALED_KEYS(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::ACCEPTS_KMS_SEALED_KEYS)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryCalls::ACCEPTS_KMS_SEALED_KEYS,
+                            )
                     }
                     ACCEPTS_KMS_SEALED_KEYS
                 },
@@ -8085,13 +8092,13 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn REGISTRAR_ROLE(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <REGISTRAR_ROLECall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::REGISTRAR_ROLE)
+                            .map(ZkvmTeeTrustedRegistrarRegistryCalls::REGISTRAR_ROLE)
                     }
                     REGISTRAR_ROLE
                 },
@@ -8099,13 +8106,13 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn nitroMeasurement(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <nitroMeasurementCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::nitroMeasurement)
+                            .map(ZkvmTeeTrustedRegistrarRegistryCalls::nitroMeasurement)
                     }
                     nitroMeasurement
                 },
@@ -8113,13 +8120,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn isMeasurementAllowed(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryCalls>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryCalls>
                     {
                         <isMeasurementAllowedCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryCalls::isMeasurementAllowed)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryCalls::isMeasurementAllowed,
+                            )
                     }
                     isMeasurementAllowed
                 },
@@ -8313,9 +8322,9 @@ pub mod ZkvmTeeRegistrarRegistry {
             }
         }
     }
-    ///Container for all the [`ZkvmTeeRegistrarRegistry`](self) custom errors.
+    ///Container for all the [`ZkvmTeeTrustedRegistrarRegistry`](self) custom errors.
     #[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
-    pub enum ZkvmTeeRegistrarRegistryErrors {
+    pub enum ZkvmTeeTrustedRegistrarRegistryErrors {
         #[allow(missing_docs)]
         AccessControlBadConfirmation(AccessControlBadConfirmation),
         #[allow(missing_docs)]
@@ -8351,7 +8360,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         #[allow(missing_docs)]
         SafeCastOverflowedUintDowncast(SafeCastOverflowedUintDowncast),
     }
-    impl ZkvmTeeRegistrarRegistryErrors {
+    impl ZkvmTeeTrustedRegistrarRegistryErrors {
         /// All the selectors of this enum.
         ///
         /// Note that the selectors might not be in the same order as the variants.
@@ -8437,8 +8446,8 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl alloy_sol_types::SolInterface for ZkvmTeeRegistrarRegistryErrors {
-        const NAME: &'static str = "ZkvmTeeRegistrarRegistryErrors";
+    impl alloy_sol_types::SolInterface for ZkvmTeeTrustedRegistrarRegistryErrors {
+        const NAME: &'static str = "ZkvmTeeTrustedRegistrarRegistryErrors";
         const MIN_DATA_LENGTH: usize = 0usize;
         const COUNT: usize = 17usize;
         #[inline]
@@ -8507,18 +8516,18 @@ pub mod ZkvmTeeRegistrarRegistry {
                 &[u8],
                 alloy_sol_types::abi::AbiDecoderConfig,
             ) -> alloy_sol_types::Result<
-                ZkvmTeeRegistrarRegistryErrors,
+                ZkvmTeeTrustedRegistrarRegistryErrors,
             >] = &[
                 {
                     fn InvalidProof(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <InvalidProof as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::InvalidProof)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::InvalidProof)
                     }
                     InvalidProof
                 },
@@ -8526,12 +8535,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn InvalidPcr(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <InvalidPcr as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::InvalidPcr)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::InvalidPcr)
                     }
                     InvalidPcr
                 },
@@ -8539,12 +8548,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn BindingMismatch(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <BindingMismatch as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::BindingMismatch)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::BindingMismatch)
                     }
                     BindingMismatch
                 },
@@ -8552,13 +8561,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn AlreadyRegistered(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <AlreadyRegistered as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryErrors::AlreadyRegistered)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryErrors::AlreadyRegistered,
+                            )
                     }
                     AlreadyRegistered
                 },
@@ -8566,12 +8577,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn NoSigner(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <NoSigner as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::NoSigner)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::NoSigner)
                     }
                     NoSigner
                 },
@@ -8579,13 +8590,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn MalformedDocument(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <MalformedDocument as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryErrors::MalformedDocument)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryErrors::MalformedDocument,
+                            )
                     }
                     MalformedDocument
                 },
@@ -8593,14 +8606,14 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn AccessControlBadConfirmation(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <AccessControlBadConfirmation as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
                             .map(
-                                ZkvmTeeRegistrarRegistryErrors::AccessControlBadConfirmation,
+                                ZkvmTeeTrustedRegistrarRegistryErrors::AccessControlBadConfirmation,
                             )
                     }
                     AccessControlBadConfirmation
@@ -8609,14 +8622,14 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn SafeCastOverflowedUintDowncast(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <SafeCastOverflowedUintDowncast as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
                             .map(
-                                ZkvmTeeRegistrarRegistryErrors::SafeCastOverflowedUintDowncast,
+                                ZkvmTeeTrustedRegistrarRegistryErrors::SafeCastOverflowedUintDowncast,
                             )
                     }
                     SafeCastOverflowedUintDowncast
@@ -8625,12 +8638,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn InvalidMaxAge(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <InvalidMaxAge as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::InvalidMaxAge)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::InvalidMaxAge)
                     }
                     InvalidMaxAge
                 },
@@ -8638,12 +8651,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn ExpectedPause(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <ExpectedPause as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::ExpectedPause)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::ExpectedPause)
                     }
                     ExpectedPause
                 },
@@ -8651,12 +8664,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn Expired(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <Expired as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::Expired)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::Expired)
                     }
                     Expired
                 },
@@ -8664,13 +8677,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn MeasurementNotAllowed(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <MeasurementNotAllowed as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryErrors::MeasurementNotAllowed)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryErrors::MeasurementNotAllowed,
+                            )
                     }
                     MeasurementNotAllowed
                 },
@@ -8678,12 +8693,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn IssuedInFuture(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <IssuedInFuture as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::IssuedInFuture)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::IssuedInFuture)
                     }
                     IssuedInFuture
                 },
@@ -8691,13 +8706,15 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn KmsSealedKeyNotAccepted(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
-                            .map(ZkvmTeeRegistrarRegistryErrors::KmsSealedKeyNotAccepted)
+                            .map(
+                                ZkvmTeeTrustedRegistrarRegistryErrors::KmsSealedKeyNotAccepted,
+                            )
                     }
                     KmsSealedKeyNotAccepted
                 },
@@ -8705,12 +8722,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn Revoked(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <Revoked as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::Revoked)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::Revoked)
                     }
                     Revoked
                 },
@@ -8718,12 +8735,12 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn EnforcedPause(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <EnforcedPause as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                             data, config,
                         )
-                        .map(ZkvmTeeRegistrarRegistryErrors::EnforcedPause)
+                        .map(ZkvmTeeTrustedRegistrarRegistryErrors::EnforcedPause)
                     }
                     EnforcedPause
                 },
@@ -8731,14 +8748,14 @@ pub mod ZkvmTeeRegistrarRegistry {
                     fn AccessControlUnauthorizedAccount(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistrarRegistryErrors>
+                    ) -> alloy_sol_types::Result<ZkvmTeeTrustedRegistrarRegistryErrors>
                     {
                         <AccessControlUnauthorizedAccount as alloy_sol_types::SolError>::abi_decode_raw_with_config(
                                 data,
                                 config,
                             )
                             .map(
-                                ZkvmTeeRegistrarRegistryErrors::AccessControlUnauthorizedAccount,
+                                ZkvmTeeTrustedRegistrarRegistryErrors::AccessControlUnauthorizedAccount,
                             )
                     }
                     AccessControlUnauthorizedAccount
@@ -8904,7 +8921,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl ZkvmTeeRegistrarRegistryErrors {
+    impl ZkvmTeeTrustedRegistrarRegistryErrors {
         /**Creates a [`AccessControlBadConfirmation`] error.
 
         ```solidity
@@ -9089,9 +9106,9 @@ pub mod ZkvmTeeRegistrarRegistry {
             })
         }
     }
-    ///Container for all the [`ZkvmTeeRegistrarRegistry`](self) events.
+    ///Container for all the [`ZkvmTeeTrustedRegistrarRegistry`](self) events.
     #[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
-    pub enum ZkvmTeeRegistrarRegistryEvents {
+    pub enum ZkvmTeeTrustedRegistrarRegistryEvents {
         #[allow(missing_docs)]
         MaxAgeSet(MaxAgeSet),
         #[allow(missing_docs)]
@@ -9113,7 +9130,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         #[allow(missing_docs)]
         Unpaused(Unpaused),
     }
-    impl ZkvmTeeRegistrarRegistryEvents {
+    impl ZkvmTeeTrustedRegistrarRegistryEvents {
         /// All the selectors of this enum.
         ///
         /// Note that the selectors might not be in the same order as the variants.
@@ -9218,8 +9235,8 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl alloy_sol_types::SolEventInterface for ZkvmTeeRegistrarRegistryEvents {
-        const NAME: &'static str = "ZkvmTeeRegistrarRegistryEvents";
+    impl alloy_sol_types::SolEventInterface for ZkvmTeeTrustedRegistrarRegistryEvents {
+        const NAME: &'static str = "ZkvmTeeTrustedRegistrarRegistryEvents";
         const COUNT: usize = 10usize;
         fn decode_raw_log(
             topics: &[alloy_sol_types::Word],
@@ -9348,7 +9365,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl alloy_sol_types::private::IntoLogData for ZkvmTeeRegistrarRegistryEvents {
+    impl alloy_sol_types::private::IntoLogData for ZkvmTeeTrustedRegistrarRegistryEvents {
         fn to_log_data(&self) -> alloy_sol_types::private::LogData {
             match self {
                 Self::MaxAgeSet(inner) => alloy_sol_types::private::IntoLogData::to_log_data(inner),
@@ -9411,7 +9428,7 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     #[automatically_derived]
-    impl ZkvmTeeRegistrarRegistryEvents {
+    impl ZkvmTeeTrustedRegistrarRegistryEvents {
         /**Creates a [`MaxAgeSet`] event.
 
         ```solidity
@@ -9554,9 +9571,9 @@ pub mod ZkvmTeeRegistrarRegistry {
         }
     }
     use alloy::contract as alloy_contract;
-    /**Creates a new wrapper around an on-chain [`ZkvmTeeRegistrarRegistry`](self) contract instance.
+    /**Creates a new wrapper around an on-chain [`ZkvmTeeTrustedRegistrarRegistry`](self) contract instance.
 
-    See the [wrapper's documentation](`ZkvmTeeRegistrarRegistryInstance`) for more details.*/
+    See the [wrapper's documentation](`ZkvmTeeTrustedRegistrarRegistryInstance`) for more details.*/
     #[inline]
     pub const fn new<
         P: alloy_contract::private::Provider<N>,
@@ -9564,8 +9581,8 @@ pub mod ZkvmTeeRegistrarRegistry {
     >(
         address: alloy_sol_types::private::Address,
         __provider: P,
-    ) -> ZkvmTeeRegistrarRegistryInstance<P, N> {
-        ZkvmTeeRegistrarRegistryInstance::<P, N>::new(address, __provider)
+    ) -> ZkvmTeeTrustedRegistrarRegistryInstance<P, N> {
+        ZkvmTeeTrustedRegistrarRegistryInstance::<P, N>::new(address, __provider)
     }
     /**Deploys this contract using the given `provider` and constructor arguments, if any.
 
@@ -9579,9 +9596,9 @@ pub mod ZkvmTeeRegistrarRegistry {
         maxAgeMs_: u64,
         acceptsKmsSealedKeys_: bool,
     ) -> impl ::core::future::Future<
-        Output = alloy_contract::Result<ZkvmTeeRegistrarRegistryInstance<P, N>>,
+        Output = alloy_contract::Result<ZkvmTeeTrustedRegistrarRegistryInstance<P, N>>,
     > {
-        ZkvmTeeRegistrarRegistryInstance::<P, N>::deploy(
+        ZkvmTeeTrustedRegistrarRegistryInstance::<P, N>::deploy(
             __provider,
             admin,
             maxAgeMs_,
@@ -9603,17 +9620,17 @@ pub mod ZkvmTeeRegistrarRegistry {
         maxAgeMs_: u64,
         acceptsKmsSealedKeys_: bool,
     ) -> alloy_contract::RawCallBuilder<P, N> {
-        ZkvmTeeRegistrarRegistryInstance::<P, N>::deploy_builder(
+        ZkvmTeeTrustedRegistrarRegistryInstance::<P, N>::deploy_builder(
             __provider,
             admin,
             maxAgeMs_,
             acceptsKmsSealedKeys_,
         )
     }
-    /**A [`ZkvmTeeRegistrarRegistry`](self) instance.
+    /**A [`ZkvmTeeTrustedRegistrarRegistry`](self) instance.
 
     Contains type-safe methods for interacting with an on-chain instance of the
-    [`ZkvmTeeRegistrarRegistry`](self) contract located at a given `address`, using a given
+    [`ZkvmTeeTrustedRegistrarRegistry`](self) contract located at a given `address`, using a given
     provider `P`.
 
     If the contract bytecode is available (see the [`sol!`](alloy_sol_types::sol!)
@@ -9622,27 +9639,27 @@ pub mod ZkvmTeeRegistrarRegistry {
 
     See the [module-level documentation](self) for all the available methods.*/
     #[derive(Clone)]
-    pub struct ZkvmTeeRegistrarRegistryInstance<P, N = alloy_contract::private::Ethereum> {
+    pub struct ZkvmTeeTrustedRegistrarRegistryInstance<P, N = alloy_contract::private::Ethereum> {
         address: alloy_sol_types::private::Address,
         provider: P,
         _network: ::core::marker::PhantomData<N>,
     }
     #[automatically_derived]
-    impl<P, N> ::core::fmt::Debug for ZkvmTeeRegistrarRegistryInstance<P, N> {
+    impl<P, N> ::core::fmt::Debug for ZkvmTeeTrustedRegistrarRegistryInstance<P, N> {
         #[inline]
         fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-            f.debug_tuple("ZkvmTeeRegistrarRegistryInstance")
+            f.debug_tuple("ZkvmTeeTrustedRegistrarRegistryInstance")
                 .field(&self.address)
                 .finish()
         }
     }
     /// Instantiation and getters/setters.
     impl<P: alloy_contract::private::Provider<N>, N: alloy_contract::private::Network>
-        ZkvmTeeRegistrarRegistryInstance<P, N>
+        ZkvmTeeTrustedRegistrarRegistryInstance<P, N>
     {
-        /**Creates a new wrapper around an on-chain [`ZkvmTeeRegistrarRegistry`](self) contract instance.
+        /**Creates a new wrapper around an on-chain [`ZkvmTeeTrustedRegistrarRegistry`](self) contract instance.
 
-        See the [wrapper's documentation](`ZkvmTeeRegistrarRegistryInstance`) for more details.*/
+        See the [wrapper's documentation](`ZkvmTeeTrustedRegistrarRegistryInstance`) for more details.*/
         #[inline]
         pub const fn new(address: alloy_sol_types::private::Address, __provider: P) -> Self {
             Self {
@@ -9662,7 +9679,7 @@ pub mod ZkvmTeeRegistrarRegistry {
             admin: alloy::sol_types::private::Address,
             maxAgeMs_: u64,
             acceptsKmsSealedKeys_: bool,
-        ) -> alloy_contract::Result<ZkvmTeeRegistrarRegistryInstance<P, N>> {
+        ) -> alloy_contract::Result<ZkvmTeeTrustedRegistrarRegistryInstance<P, N>> {
             let call_builder =
                 Self::deploy_builder(__provider, admin, maxAgeMs_, acceptsKmsSealedKeys_);
             let contract_address = call_builder.deploy().await?;
@@ -9715,11 +9732,11 @@ pub mod ZkvmTeeRegistrarRegistry {
             &self.provider
         }
     }
-    impl<P: ::core::clone::Clone, N> ZkvmTeeRegistrarRegistryInstance<&P, N> {
+    impl<P: ::core::clone::Clone, N> ZkvmTeeTrustedRegistrarRegistryInstance<&P, N> {
         /// Clones the provider and returns a new instance with the cloned provider.
         #[inline]
-        pub fn with_cloned_provider(self) -> ZkvmTeeRegistrarRegistryInstance<P, N> {
-            ZkvmTeeRegistrarRegistryInstance {
+        pub fn with_cloned_provider(self) -> ZkvmTeeTrustedRegistrarRegistryInstance<P, N> {
+            ZkvmTeeTrustedRegistrarRegistryInstance {
                 address: self.address,
                 provider: ::core::clone::Clone::clone(&self.provider),
                 _network: ::core::marker::PhantomData,
@@ -9728,7 +9745,7 @@ pub mod ZkvmTeeRegistrarRegistry {
     }
     /// Function calls.
     impl<P: alloy_contract::private::Provider<N>, N: alloy_contract::private::Network>
-        ZkvmTeeRegistrarRegistryInstance<P, N>
+        ZkvmTeeTrustedRegistrarRegistryInstance<P, N>
     {
         /// Creates a new call builder using this contract instance's provider and address.
         ///
@@ -9908,7 +9925,7 @@ pub mod ZkvmTeeRegistrarRegistry {
     }
     /// Event filters.
     impl<P: alloy_contract::private::Provider<N>, N: alloy_contract::private::Network>
-        ZkvmTeeRegistrarRegistryInstance<P, N>
+        ZkvmTeeTrustedRegistrarRegistryInstance<P, N>
     {
         /// Creates a new event filter using this contract instance's provider and address.
         ///

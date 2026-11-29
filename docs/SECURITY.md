@@ -201,9 +201,11 @@ signer address, issue time, expiry, revocation and prior registration; a registr
 register no sealed key refuses a sealed key's document. It stores the measurement with the key
 and rechecks that measurement's permission whenever a receipt is verified.
 
-The two registries differ in who authenticates the document: a trusted registrar, offchain, or
-the Nitro validator and its certificate manager, onchain
-([registration](../contracts/README.md#registration)).
+`ZkvmTeeTrustedRegistrarRegistry` trusts accounts with `REGISTRAR_ROLE` to verify the document's
+signature and certificate chain under the AWS Nitro root offchain before submitting it.
+`ZkvmTeeNitroValidatorRegistry` accepts submissions from anyone and authenticates the document
+onchain through the Nitro validator and its certificate manager.
+See [Registration](../contracts/README.md#registration).
 
 They also judge the certificates at different times. The Rust Nitro verifier, which the registrar
 and the CLI use, authenticates them at the document's issue time, so a document remains

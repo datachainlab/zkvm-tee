@@ -1,7 +1,7 @@
 //! Deploy and operate the registry and verifier contracts using generated ABI bindings.
 //!
 //! `deploy` gives the sender every role of the new registry: the admin, `POLICY_ROLE`,
-//! `PAUSER_ROLE`, `REVOKER_ROLE` and, in a registrar registry, `REGISTRAR_ROLE`. Hand them to
+//! `PAUSER_ROLE`, `REVOKER_ROLE` and, with `--scheme registrar`, `REGISTRAR_ROLE`. Hand them to
 //! other accounts with `grant-role` and `revoke-role`. Each command prints its result on the
 //! standard output, and logs its transactions to the standard error.
 //!
@@ -27,10 +27,10 @@ use crate::{
         risc0_zkvm_tee_verifier::Risc0ZkvmTeeVerifier::{self, Risc0ZkvmTeeVerifierErrors},
         sp1_zkvm_tee_verifier::Sp1ZkvmTeeVerifier,
         zkvm_tee_nitro_validator_registry::ZkvmTeeNitroValidatorRegistry,
-        zkvm_tee_registrar_registry::ZkvmTeeRegistrarRegistry::{
-            self, ZkvmTeeRegistrarRegistryErrors,
-        },
         zkvm_tee_registry::ZkvmTeeRegistry::{self, ZkvmTeeRegistryInstance},
+        zkvm_tee_trusted_registrar_registry::ZkvmTeeTrustedRegistrarRegistry::{
+            self, ZkvmTeeTrustedRegistrarRegistryErrors,
+        },
     },
     nitro::eif_pcrs,
     output::yes,
@@ -394,7 +394,8 @@ impl RegistryTx {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scheme {
-    /// `ZkvmTeeRegistrarRegistry`: registrars verify documents offchain.
+    /// `ZkvmTeeTrustedRegistrarRegistry` trusts the registrar to verify documents offchain
+    /// under the AWS Nitro root.
     Registrar,
     /// `ZkvmTeeNitroValidatorRegistry`: base/nitro-validator verifies them onchain, under the AWS
     /// Nitro root.
@@ -494,7 +495,7 @@ pub struct Deployment {
 impl fmt::Display for Deployment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let registry = match self.scheme {
-            Scheme::Registrar => "ZkvmTeeRegistrarRegistry",
+            Scheme::Registrar => "ZkvmTeeTrustedRegistrarRegistry",
             Scheme::NitroValidator => "ZkvmTeeNitroValidatorRegistry",
         };
         let (zkvm_tee_verifier, zk_verifier) = match (self.zkvm, self.zk_verifier_mock) {
@@ -503,10 +504,10 @@ impl fmt::Display for Deployment {
             (Zkvm::Sp1, false) => ("Sp1ZkvmTeeVerifier", "SP1VerifierGroth16"),
             (Zkvm::Sp1, true) => ("Sp1ZkvmTeeVerifier", "MockSp1Verifier"),
         };
-        writeln!(f, "{registry:<28}{}", self.registry)?;
+        writeln!(f, "{registry:<31} {}", self.registry)?;
         writeln!(
             f,
-            "{:<28}{}",
+            "{:<31} {}",
             "KMS-sealed keys",
             if self.accept_kms_sealed_keys {
                 "registered"
@@ -514,10 +515,10 @@ impl fmt::Display for Deployment {
                 "not registered"
             }
         )?;
-        writeln!(f, "{zkvm_tee_verifier:<28}{}", self.zkvm_tee_verifier)?;
-        writeln!(f, "{zk_verifier:<28}{}", self.zk_verifier)?;
+        writeln!(f, "{zkvm_tee_verifier:<31} {}", self.zkvm_tee_verifier)?;
+        writeln!(f, "{zk_verifier:<31} {}", self.zk_verifier)?;
         if let Some(validator) = self.nitro_validator {
-            writeln!(f, "{:<28}{validator}", "NitroValidator")?;
+            writeln!(f, "{:<31} {validator}", "NitroValidator")?;
         }
         Ok(())
     }
@@ -598,14 +599,15 @@ impl Deploy {
         let accept_kms_sealed_keys = !self.no_kms_sealed_keys;
         let (registry, nitro_validator) = match self.scheme {
             Scheme::Registrar => {
-                let builder = ZkvmTeeRegistrarRegistry::deploy_builder(
+                let builder = ZkvmTeeTrustedRegistrarRegistry::deploy_builder(
                     provider,
                     sender,
                     max_age_ms,
                     accept_kms_sealed_keys,
                 );
                 (
-                    self.create("ZkvmTeeRegistrarRegistry", builder).await?,
+                    self.create("ZkvmTeeTrustedRegistrarRegistry", builder)
+                        .await?,
                     None,
                 )
             }
@@ -641,7 +643,7 @@ impl Deploy {
             contract.REVOKER_ROLE().call().await?,
         ];
         if self.scheme == Scheme::Registrar {
-            let registrar = ZkvmTeeRegistrarRegistry::new(registry, provider);
+            let registrar = ZkvmTeeTrustedRegistrarRegistry::new(registry, provider);
             roles.push(registrar.REGISTRAR_ROLE().call().await?);
         }
         for role in roles {
@@ -789,8 +791,8 @@ impl Register {
             Scheme::NitroValidator => {
                 ensure!(
                     !self.simulation,
-                    "a Nitro validator registry takes documents under the AWS Nitro root only; \
-                     a simulated enclave registers in a registrar registry"
+                    "--simulation requires --scheme registrar: the Nitro validator verifies \
+                     documents under the AWS Nitro root"
                 );
                 register_with_nitro_validator(&provider, self.tx.registry, &document, confirmations)
                     .await
@@ -874,7 +876,7 @@ pub enum Role {
     Policy,
     Pauser,
     Revoker,
-    /// Registers keys in a registrar registry.
+    /// Verifies documents offchain and registers their keys with `--scheme registrar`.
     Registrar,
 }
 
@@ -896,7 +898,7 @@ impl RoleChange {
             Role::Pauser => registry.PAUSER_ROLE().call().await?,
             Role::Revoker => registry.REVOKER_ROLE().call().await?,
             Role::Registrar => {
-                ZkvmTeeRegistrarRegistry::new(self.tx.registry, registry.provider())
+                ZkvmTeeTrustedRegistrarRegistry::new(self.tx.registry, registry.provider())
                     .REGISTRAR_ROLE()
                     .call()
                     .await?
@@ -1104,7 +1106,7 @@ pub(crate) async fn send<P: Provider, D: CallDecoder>(
         .with_context(|| format!("{what}: wait for the receipt"))?;
     let hash = receipt.transaction_hash;
     ensure!(receipt.status(), "{what}: transaction {hash} reverted");
-    eprintln!("{:<28}{hash} (gas {})", what.to_string(), receipt.gas_used);
+    eprintln!("{:<31} {hash} (gas {})", what.to_string(), receipt.gas_used);
     Ok(Sent {
         hash,
         gas_used: receipt.gas_used,
@@ -1112,17 +1114,19 @@ pub(crate) async fn send<P: Provider, D: CallDecoder>(
     })
 }
 
-/// The reason a call reverted, decoded where the contracts declare it: the registrar registry's
-/// errors include those of every registry, and `Risc0ZkvmTeeVerifier`'s those of SP1's zkvm-tee
-/// verifier, which shares the seal's errors; SP1's Groth16 verifier and the mock SP1 verifier
-/// declare their own, and RISC Zero's mock verifier those of RISC Zero's Groth16 verifier.
+/// The reason a call reverted, decoded where the contracts declare it: the trusted registrar
+/// registry's errors include those of every registry, and `Risc0ZkvmTeeVerifier`'s those of
+/// SP1's zkvm-tee verifier, which shares the seal's errors. SP1's Groth16 verifier and the mock
+/// SP1 verifier declare their own, and RISC Zero's mock verifier those of its Groth16 verifier.
 fn explain(what: impl fmt::Display, error: &alloy::contract::Error) -> anyhow::Error {
     let Some(data) = error.as_revert_data() else {
         return anyhow!("{what}: {error}");
     };
     let reason = Revert::abi_decode(&data)
         .map(|revert| revert.reason)
-        .or_else(|_| ZkvmTeeRegistrarRegistryErrors::abi_decode(&data).map(|e| format!("{e:?}")))
+        .or_else(|_| {
+            ZkvmTeeTrustedRegistrarRegistryErrors::abi_decode(&data).map(|e| format!("{e:?}"))
+        })
         .or_else(|_| CertManagerErrors::abi_decode(&data).map(|e| format!("{e:?}")))
         .or_else(|_| Risc0ZkvmTeeVerifierErrors::abi_decode(&data).map(|e| format!("{e:?}")))
         .or_else(|_| {

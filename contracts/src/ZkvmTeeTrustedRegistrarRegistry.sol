@@ -4,11 +4,10 @@ pragma solidity ^0.8.34;
 import {ZkvmTeeRegistry} from "./ZkvmTeeRegistry.sol";
 
 /// @notice Registers enclave keys authenticated offchain by trusted registrars.
-/// @dev A registrar must verify the Nitro document's COSE signature and certificate chain to
-/// the AWS Nitro root at its issue time, then submit the document with an empty proof. The
-/// contract trusts that authentication; it does not repeat the cryptographic verification onchain.
-contract ZkvmTeeRegistrarRegistry is ZkvmTeeRegistry {
-    /// @dev Registers the keys of documents it verified offchain.
+/// @dev Each holder of REGISTRAR_ROLE must verify the Nitro document's COSE signature and
+/// certificate chain to the AWS Nitro root at its issue time, then submit it with an empty proof.
+contract ZkvmTeeTrustedRegistrarRegistry is ZkvmTeeRegistry {
+    /// @dev Holders can register keys from documents they verified offchain.
     bytes32 public constant REGISTRAR_ROLE = keccak256("zkvm-tee.registry.registrar");
 
     /// @dev The proof is not empty.

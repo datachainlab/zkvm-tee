@@ -13,7 +13,7 @@ import {ControlID} from "risc0-ethereum/contracts/src/groth16/ControlID.sol";
 import {RiscZeroGroth16Verifier} from "risc0-ethereum/contracts/src/groth16/RiscZeroGroth16Verifier.sol";
 import {RiscZeroMockVerifier} from "risc0-ethereum/contracts/src/test/RiscZeroMockVerifier.sol";
 import {Risc0ZkvmTeeVerifier} from "../src/Risc0ZkvmTeeVerifier.sol";
-import {ZkvmTeeRegistrarRegistry} from "../src/ZkvmTeeRegistrarRegistry.sol";
+import {ZkvmTeeTrustedRegistrarRegistry} from "../src/ZkvmTeeTrustedRegistrarRegistry.sol";
 import {Risc0TeeVerifier} from "../src/Risc0TeeVerifier.sol";
 import {ZkvmTeeReceipt} from "../src/libraries/ZkvmTeeReceipt.sol";
 import {Fixtures} from "./utils/Fixtures.sol";
@@ -33,7 +33,7 @@ contract Risc0VerifiersTest is Test {
     bytes32 private constant IMAGE = bytes32(uint256(7));
     bytes32 private constant JOURNAL_DIGEST = bytes32(uint256(8));
 
-    ZkvmTeeRegistrarRegistry private registry;
+    ZkvmTeeTrustedRegistrarRegistry private registry;
     Risc0TeeVerifier private teeVerifier;
     Risc0ZkvmTeeVerifier private zkvmTeeVerifier;
     RiscZeroMockVerifier private mock;
@@ -41,7 +41,7 @@ contract Risc0VerifiersTest is Test {
     bytes32 private claim;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
+        registry = new ZkvmTeeTrustedRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         teeVerifier = new Risc0TeeVerifier(registry);

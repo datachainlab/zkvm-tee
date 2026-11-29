@@ -5,7 +5,7 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 import {Verifier as Groth16Verifier} from "sp1-contracts/src/v6.1.0/Groth16Verifier.sol";
 import {SP1Verifier as SP1VerifierGroth16} from "sp1-contracts/src/v6.1.0/SP1VerifierGroth16.sol";
-import {ZkvmTeeRegistrarRegistry} from "../src/ZkvmTeeRegistrarRegistry.sol";
+import {ZkvmTeeTrustedRegistrarRegistry} from "../src/ZkvmTeeTrustedRegistrarRegistry.sol";
 import {Sp1TeeVerifier} from "../src/Sp1TeeVerifier.sol";
 import {Sp1ZkvmTeeVerifier} from "../src/Sp1ZkvmTeeVerifier.sol";
 import {ZkvmTeeReceipt} from "../src/libraries/ZkvmTeeReceipt.sol";
@@ -36,14 +36,14 @@ contract Sp1VerifiersTest is Test {
     bytes private constant VALUES = "public values";
     bytes private constant OTHER_VALUES = "other public values";
 
-    ZkvmTeeRegistrarRegistry private registry;
+    ZkvmTeeTrustedRegistrarRegistry private registry;
     Sp1TeeVerifier private teeVerifier;
     Sp1ZkvmTeeVerifier private zkvmTeeVerifier;
     MockSp1Verifier private mock;
     Vm.Wallet private enclave;
 
     function setUp() public {
-        registry = new ZkvmTeeRegistrarRegistry(address(this), HOUR_MS, false);
+        registry = new ZkvmTeeTrustedRegistrarRegistry(address(this), HOUR_MS, false);
         registry.grantRole(registry.POLICY_ROLE(), address(this));
         registry.grantRole(registry.REGISTRAR_ROLE(), address(this));
         teeVerifier = new Sp1TeeVerifier(registry);

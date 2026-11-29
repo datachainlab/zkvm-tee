@@ -17,7 +17,7 @@ use crate::{
         zkvm_tee_nitro_validator_registry::ZkvmTeeNitroValidatorRegistry::{
             self, ZkvmTeeNitroValidatorRegistryInstance,
         },
-        zkvm_tee_registrar_registry::ZkvmTeeRegistrarRegistry,
+        zkvm_tee_trusted_registrar_registry::ZkvmTeeTrustedRegistrarRegistry,
     },
     ethereum::{Sent, send},
 };
@@ -153,8 +153,8 @@ pub struct Registered {
     pub transactions: Vec<(Step, Sent)>,
 }
 
-/// Register `document`, verified offchain under `root`, in the `ZkvmTeeRegistrarRegistry` at
-/// `registry`. The sender needs `REGISTRAR_ROLE`.
+/// Verify `document` offchain under `root` and submit it to the `ZkvmTeeTrustedRegistrarRegistry`
+/// at `registry`. The sender needs `REGISTRAR_ROLE`.
 /// # Errors
 /// The document does not verify offchain, or the registry refuses it.
 pub async fn register_by_registrar<P: Provider>(
@@ -166,7 +166,7 @@ pub async fn register_by_registrar<P: Provider>(
 ) -> Result<Registered> {
     let key = KeyDocument::verify(document, root)?;
     after_issue(key.issued_at_ms).await?;
-    let registry = ZkvmTeeRegistrarRegistry::new(registry, provider);
+    let registry = ZkvmTeeTrustedRegistrarRegistry::new(registry, provider);
     ensure!(
         !key.kms_sealed || registry.ACCEPTS_KMS_SEALED_KEYS().call().await?,
         NO_KMS_SEALED_KEYS
