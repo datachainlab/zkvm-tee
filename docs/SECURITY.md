@@ -7,10 +7,10 @@ including its executor and worker. It is not a cryptographic proof of the worker
 An application requires it together with a zkVM proof of the same statement:
 [two-factor verification](#7-what-the-second-factor-adds).
 
-[How zkvm-tee works](HOW_IT_WORKS.md) explains the execution mechanisms of both zkVMs and what
-zkvm-tee uses in place of their proofs, and its [source map](HOW_IT_WORKS.md#source-map) links them
-to the code. This document defines the guarantees, trust assumptions and application
-responsibilities. Current measurements are in the [Nitro build documentation](../nitro/README.md).
+The execution guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
+and [SP1 executions](HOW_IT_WORKS.md#sp1). This document defines the guarantees, trust assumptions
+and application responsibilities. Current measurements are in the
+[Nitro build documentation](../nitro/README.md).
 
 ## 1. The statement being authenticated
 

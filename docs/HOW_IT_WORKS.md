@@ -92,9 +92,10 @@ Guests may still receive private stdin, arguments and environment variables; tho
 not automatically bound as public inputs.
 
 The executor records journal writes, but the Guest separately commits an output digest when it
-halts. That commitment includes the journal digest and declared assumptions. zkvm-tee reconstructs
-it from the execution record and requires equality with what the Guest committed. This prevents
-an otherwise successful Guest from obtaining a signature for output different from its commitment.
+halts. That commitment includes the journal digest and declared assumptions. zkvm-tee's
+[RISC Zero adapter](../risc0/crates/exec/src/adapter.rs) reconstructs the digest from the execution
+record. The [coordinator's checks](../risc0/crates/core/src/check.rs) require it to match the
+Guest's commitment before signing.
 
 Once dependencies are closed, the resulting claim must equal the canonical successful claim:
 
@@ -103,13 +104,17 @@ claim = ReceiptClaim::ok(image_id, Pruned(SHA256(journal))).digest()
 ```
 
 This includes the canonical halted post-state and no remaining assumptions. The TEE receipt signs
-the same claim digest used by RISC Zero's receipt interface.
+the same claim digest used by [RISC Zero's receipt interface][risc0-claim].
+
+[risc0-claim]: https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/claim/receipt.rs
 
 ### Composition
 
 A Guest's `env::verify` call declares an **assumption** about another execution. It does not run
 a ZK verifier inside the Guest. In the proof pipeline, child receipts or recursive proofs must
-resolve those assumptions before the result is accepted as unconditional.
+[resolve those assumptions][risc0-composite] before the result is accepted as unconditional.
+
+[risc0-composite]: https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/receipt/composite.rs
 
 zkvm-tee resolves them with checked direct child executions or authenticated peer claims. It checks
 that each assumption recorded by the Guest is exactly the one the executor matched, and that
@@ -208,11 +213,14 @@ syscalls that SP1's Guest library still offers stop the execution, because SP1 v
 implements them neither in its executor nor in its circuit: the secp256k1, secp256r1 and
 BLS12-381 point decompressions and `U256XU2048_MUL`.
 
-The Guest commits a digest of its public values through commit syscalls. zkvm-tee requires exit code
-0, complete and consistent digest-word commitments, and equality between the committed digest
-and SHA-256 of the recorded public values. Missing, conflicting or out-of-range commitments are
-rejected. Returning public values from the executor without these checks would not establish
-that they are the values committed by the Guest.
+The [Guest runtime][sp1-halt] commits a digest of its public values through syscalls, which the
+[fork's executor][sp1-ecall] records. The [coordinator](../sp1/crates/core/src/check.rs) requires
+exit code 0, complete and consistent digest-word commitments, and equality between the committed
+digest and SHA-256 of the recorded public values. Missing, conflicting or out-of-range
+commitments are rejected.
+
+[sp1-halt]: https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/zkvm/entrypoint/src/syscalls/halt.rs
+[sp1-ecall]: https://github.com/bluele/sp1/blob/8ee2bdc1904c7fd6af2eec1e2ec3c97a38f0640c/crates/core/executor/src/minimal/ecall.rs
 
 The TEE receipt uses a domain-separated digest of the public statement:
 
@@ -227,13 +235,19 @@ cleared, so that the digest fits a field element; the TEE claim binds all 256 bi
 
 ### Deferred proofs
 
-SP1's Guest verification wrapper adds each requested child's verifying-key and public-values
-digests to an ordered hash chain. The Guest commits the resulting **deferred-proofs digest**
-at termination. In the ZK pipeline, the proof system must establish the corresponding child proofs.
+SP1's [Guest verification wrapper][sp1-verify] adds each requested child's verifying-key and
+public-values digests to an ordered hash chain. The Guest commits the resulting
+**deferred-proofs digest** at termination. SP1's recursion circuit [verifies the child
+proofs][sp1-deferred] and [checks the reconstructed digest against the commitment][sp1-complete].
+
+[sp1-verify]: https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/zkvm/entrypoint/src/syscalls/verify.rs
+[sp1-deferred]: https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/recursion/circuit/src/machine/deferred.rs
+[sp1-complete]: https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/recursion/circuit/src/machine/complete.rs
 
 The portable executor used by zkvm-tee does not verify a ZK proof at the `VERIFY_SP1_PROOF` syscall.
-zkvm-tee instead recomputes the deferred-proofs digest from the node's checked children and requires
-it to match the Guest's commitment. Child order and repeated children matter and are preserved.
+zkvm-tee recomputes the deferred-proofs digest from the node's checked children using
+[SP1's hash step](../sp1/crates/exec/src/adapter.rs) and requires it to match the Guest's
+commitment. Child order and repeated children matter and are preserved.
 For a peer child, its supplied program key and public-values digest must also match the claim
 in the authenticated peer document.
 
@@ -294,33 +308,3 @@ This is an attested claim, not a child ZK proof. The final receipt carries the o
 time across the composition. The security model says what the parent checks in a claim document
 ([peer enclaves](SECURITY.md#peer-enclaves)) and how a verifier bounds the age of that evidence
 ([expiry and revocation](SECURITY.md#8-expiry-revocation-and-updates)).
-
-## Source map
-
-| Mechanism | zkvm-tee implementation |
-| --- | --- |
-| RISC Zero program identity | [Program loader](../risc0/crates/exec/src/program.rs) |
-| RISC Zero observations | [Executor](../risc0/crates/exec/src/execute.rs), [adapter](../risc0/crates/exec/src/adapter.rs) |
-| RISC Zero closure | [Checks](../risc0/crates/core/src/check.rs), [engine](../risc0/crates/core/src/engine.rs) |
-| SP1 program identity | [Parsing and core setup](../sp1/crates/exec/src/program.rs), [program](../sp1/crates/core/src/program.rs) |
-| SP1 commitments | [Executor](../sp1/crates/exec/src/execute.rs), [adapter](../sp1/crates/exec/src/adapter.rs) |
-| SP1 child statements | [Checks](../sp1/crates/core/src/check.rs), [engine](../sp1/crates/core/src/engine.rs) |
-| Request validation and limits | [Shared validation](../crates/exec-commons/src/validation.rs), [ELF preflight](../crates/exec-commons/src/elf.rs) |
-| Peer admission and signing | [Enclave runtime](../crates/enclave/src/lib.rs), [evidence policy](../crates/attest/src/policy.rs), [report data](../crates/types/src/report_data.rs) |
-| Worker confinement | [Confinement](../crates/worker/src/confine.rs), [lifecycle](../crates/worker/src/lib.rs), [RISC Zero job](../risc0/crates/exec/src/worker.rs), [SP1 job](../sp1/crates/exec/src/worker.rs) |
-| Enclave startup and transport | [Startup protections](../crates/coordinator/src/startup.rs), [transport](../crates/coordinator/src/nitro.rs) |
-| Key sealing | [Key policy](../crates/kms/src/policy.rs), [provider](../crates/kms/src/provider.rs), [KMS client](../crates/kms/src/client.rs) |
-| Registration and receipt verification | [Registry](../contracts/src/ZkvmTeeRegistry.sol), [receipt library](../contracts/src/libraries/ZkvmTeeReceipt.sol), [RISC Zero verification](../risc0/crates/risc0/src/verify.rs), [SP1 verification](../sp1/crates/sp1/src/verify.rs) |
-
-The underlying RISC Zero mechanisms, which the fork does not change, are defined in its
-[claim](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/claim/receipt.rs),
-[Guest composition API](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/guest/env/verify.rs)
-and [proof-side composition checks](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/receipt/composite.rs).
-
-The underlying SP1 mechanisms, which the fork does not change, are defined in its
-[Guest output commitments](https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/zkvm/entrypoint/src/syscalls/halt.rs),
-[Guest composition wrapper](https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/zkvm/entrypoint/src/syscalls/verify.rs),
-[deferred-proof verification](https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/recursion/circuit/src/machine/deferred.rs)
-and [final commitment closure](https://github.com/succinctlabs/sp1/blob/v6.10.0/crates/recursion/circuit/src/machine/complete.rs).
-The fork's executor records the commitments in its
-[syscall handler](https://github.com/bluele/sp1/blob/8ee2bdc1904c7fd6af2eec1e2ec3c97a38f0640c/crates/core/executor/src/minimal/ecall.rs).
