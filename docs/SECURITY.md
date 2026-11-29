@@ -1,11 +1,11 @@
 # Security model
 
 zkvm-tee authenticates successful execution claims for supported RISC Zero and SP1 programs using
-AWS Nitro Enclaves. A TEE receipt is a signature from an admitted enclave key. Interpreting it
-as evidence of correct execution requires trust in Nitro and the measured implementation,
-including its executor and worker. It is not a cryptographic proof of the worker's execution.
-An application requires it together with a zkVM proof of the same statement:
-[two-factor verification](#7-what-the-second-factor-adds).
+AWS Nitro Enclaves. After checking an execution, the enclave signs the claim and its oldest peer
+evidence time to issue a TEE receipt. The verifier decides whether to accept the signer.
+Relying on the receipt for correct execution requires trust in Nitro and the measured software,
+including its executor and worker. The application requires both the receipt and a zkVM proof
+of the same statement. See [two-factor verification](#7-what-the-second-factor-adds).
 
 The execution guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
 and [SP1 executions](HOW_IT_WORKS.md#sp1). This document defines the guarantees, trust assumptions
@@ -26,15 +26,13 @@ and no remaining assumptions. Zero input digest does not mean that the Guest rec
 arguments or environment variables. SP1 requires exit code 0 and uses the public statement
 checked by its verifier: the program key and hash of public values.
 
-The intended statement is the existence of a valid execution under the supported zkVM semantics.
-It does not identify a private input or one physical execution. Different inputs can produce the
-same public output; applications must commit and check any input binding they require.
+The statement is that a valid execution exists under the supported zkVM's semantics.
 
-| Evidence | What it establishes, under the trust assumptions below |
+| Evidence | What successful verification establishes, under the trust assumptions below |
 | --- | --- |
 | TEE receipt and zkVM proof, both required: **two-factor verification** | Both factors authenticate the same public statement. A false claim is rejected if at least one factor remains sound for that claim, with the correct expected statement and verifier configuration |
 | TEE receipt, the TEE factor | An admitted enclave key authenticated the claim and its oldest peer evidence time. Correct execution depends on the admitted software and TEE |
-| Claim document | Nitro authenticated a binding to the claim and its oldest peer evidence time from an allowed measurement, using the same execution checks without the receipt-signing key |
+| Claim document | Nitro attested that an enclave with an allowed measurement reported the claim and its oldest peer evidence time. Verification is independent of the receipt signature |
 
 Signature verification alone establishes authentication. Neither the signature nor a matching
 claim digest establishes that the executor and proving constraints agree for all possible inputs
@@ -87,23 +85,13 @@ the executions that the release's circuit is known not to prove, and its circuit
 and verifier are the release's. The aim covers machine-mode code as well as user-mode code: zkvm-tee
 does not rely on the kernel to keep a Guest out of machine mode.
 
-For SP1, zkvm-tee aims at this under a premise: the Guest is correct and is built with the
-standard SDK of a [supported SP1 release](../README.md#supported-zkvm-releases), that is, its
-toolchain, its runtime and libraries, and the crates that SP1 patches for that release. The
-enclave executes with a [fork](HOW_IT_WORKS.md#the-sp1-fork) of that release. The fork's executor
-refuses the executions that such a Guest can make with a requester's input and that SP1's
-circuit is known not to prove; its verifying keys are the release's, and its circuits and
-verifier are those that the release proves with.
-
-The premise is needed because the fork's executor still completes some executions that the
-circuit cannot prove. Each known one needs the Guest to issue a syscall that the SDK's runtime
-and libraries do not, to jump to an address that is not a multiple of 4, or to operate on a field
-element built without its library's checks
-([agreement with SP1's proofs](HOW_IT_WORKS.md#agreement-with-sp1s-proofs)). A correct Guest
-built with that SDK does none of these; other releases are outside this analysis. The enclave
-does not check the premise: for a Guest outside it, a TEE receipt does not carry the meaning
-above, and the application that chooses the Guest is responsible for the premise
-([section 9](#9-application-responsibilities-and-limits)).
+For SP1, the goal assumes a correct Guest built with the standard SDK of the enclave's
+[supported SP1 release](../README.md#supported-zkvm-releases), including its toolchain, runtime,
+libraries and patched crates. The fork uses that release's circuits, verifying keys and verifier.
+Its executor refuses executions reachable by such a Guest that the circuit is known to reject.
+Outside this premise the executor can complete executions the circuit cannot prove. The enclave
+does not check the premise. The execution guide describes the
+[known differences](HOW_IT_WORKS.md#agreement-with-sp1s-proofs).
 
 It is a goal, not a proven property. Finite tests support it: zkvm-tee's
 [differential tests](DEVELOPMENT.md#differential-tests) against real proofs, and each fork's
@@ -180,25 +168,28 @@ PCRs with a platform domain tag. A reproducible [EIF build](../nitro/README.md) 
 source and dependencies to the measurement a relying party permits. A matching measurement
 establishes identity, not software correctness or freedom from runtime compromise.
 
-After initialization, the enclave generates a receipt-signing key or restores a sealed key with
+During initialization, the enclave generates a receipt-signing key or restores a sealed key with
 its original generation document. The Nitro key document binds the key's address to the
 measurement: its report data is the document's kind followed by the 20-byte address. The kind is
 `0x01` for a key that never leaves its enclave and `0x02` for a key the enclave sealed
 with a KMS data key at generation (`kms_sealed`). Restoration checks the
 key/document binding, that the document is a sealed key's, and the enclave's own measurement.
 
-[KMS sealing](NITRO.md#seal-a-signing-key-with-kms) is designed to leave the host and the AWS
-account untrusted: the enclave seals a new key only under a KMS key that it creates itself,
-giving it in the creating call a policy that releases a data key only for an enclave attested
-with its own PCR0–2 and denies every change to itself. The KMS key has no earlier policy, grant
-or data key, so that policy lets a principal of the account keep a sealed key from being
-restored, and gives it no way to open one.
+To seal a signing key, the enclave creates a KMS key whose initial policy denies all policy
+changes. KMS releases a data key only to a recipient whose attested PCR0–2 match the enclave's
+and encrypts it to that recipient's public key. The KMS key has no earlier policy,
+grant or data key. Neither the host nor an AWS account principal can extract the signing key.
+An account principal can still prevent restoration.
+
+If the remote signing service has KMS key creation permission, anyone who can reach it can
+have KMS create a key for an image on its allowlist.
+See [KMS permissions and signer access](NITRO.md#permissions).
 
 ### Registration
 
 A registry authenticates a key document and checks its permitted measurement, report-data kind,
-signer address, issue time, expiry, revocation and prior registration; a registry deployed to
-register no sealed key refuses a sealed key's document. It stores the measurement with the key
+signer address, issue time, expiry, revocation and prior registration. The registry fixes
+whether it accepts KMS-sealed keys at deployment. It stores the measurement with the key
 and rechecks that measurement's permission whenever a receipt is verified.
 
 `ZkvmTeeTrustedRegistrarRegistry` trusts accounts with `REGISTRAR_ROLE` to verify the document's
@@ -232,11 +223,11 @@ The enclave returns the signed receipt, and the CLI prints it as the TEE seal, t
 Unix milliseconds, `u64::MAX` without peer dependencies. Signatures are secp256k1 ECDSA with low-S
 and `v` in `{27, 28}`. A verifier requires an active registered key and fresh peer evidence.
 
-RISC Zero's `verify` reconstructs the claim from the expected image ID and journal digest.
-Its `verifyIntegrity` instead authenticates a supplied claim digest; the caller must establish
-that it is the intended statement. SP1's `verifyProof` reconstructs the claim from the expected
-program verifying key and public values. Each verifier also asks its fixed ZK verifier, `INNER`,
-to verify `zk_proof` for the same public statement; SP1's Groth16 verifier binds 253 bits of the
+`Risc0ZkvmTeeVerifier.verify` reconstructs the claim from the expected image ID and journal digest.
+Its `verifyIntegrity` authenticates a supplied claim digest, so the caller must establish that
+it is the intended statement. `Sp1ZkvmTeeVerifier.verifyProof` reconstructs the claim from the
+expected program verifying key and public values. Both contracts also call their fixed ZK verifier,
+`INNER`, with the same public statement and `zk_proof`. SP1's Groth16 verifier binds 253 bits of the
 public-values digest ([program and public values](HOW_IT_WORKS.md#program-and-public-values)).
 The ZK verifier must be the Groth16 verifier configured to verify the proofs of the
 enclaves' [zkVM release](../README.md#supported-zkvm-releases): SP1's `SP1VerifierGroth16`, not an
@@ -252,9 +243,11 @@ permits: a compromised key that signs arbitrary digests can forge receipts for e
 using that registry. Sharing a registry expands each verifier's trusted software even though the
 zkVMs have different claim encodings and honest enclaves sign only their own zkVM's claims.
 
-Offchain verification admits signers or claim documents under the caller's own policy. It checks
-that an admitted signer's measurement is still allowed, but does not query onchain pause,
-revocation or measurement state. Use the deployed verifier when its current verdict is required.
+Offchain verification admits signers or claim documents under the caller's own policy. For a
+cached `Signer`, `verify_receipt` checks the expiry set at admission, the current measurement
+allowlist and the freshness of peer evidence. If `accept_kms_sealed_keys` changes, call
+`Policy::admit` on the original generation document before using that signer again.
+Offchain checks do not query the registry. Use the deployed verifier to apply its current policy.
 The zkVM-specific receipt helpers recompute the claim from the expected program and public output;
 the generic `zkvm-tee-attest` functions take a claim digest supplied by their caller. The
 [contract guide](../contracts/README.md) explains the verifiers and application integration.
@@ -308,14 +301,9 @@ These differ from the TEE execution assumptions. If a prover merely emits an inv
 a correct ZK verifier already rejects it. The second factor's protection concerns failures that
 allow acceptance of a false public statement.
 
-For example, if a proof-side defect permits a proof of output `3` for a program that always
-outputs `2`, a correct TEE execution authenticates only output `2`. The two artifacts are not of
-the same statement, so two-factor verification rejects them. Conversely, a sound ZK factor can
-reject a false claim authenticated through a compromised executor or leaked signing key.
-
-This also applies to dependencies: zkvm-tee requires each child statement to be backed by checked
-execution or an admitted peer document, not a supplied child ZK proof. It need not detect a
-particular recursion bug to refuse authentication of the false statement that bug permits.
+The same protection applies to dependencies. For each child statement, zkvm-tee requires checked
+execution or an admitted peer document even if a faulty recursion verifier would accept a proof
+of a false child statement.
 
 The TEE factor does not inspect the proof bytes. A faulty ZK verifier may accept an invalid proof
 object of a **true** public statement, which two-factor verification can accept with a valid TEE
@@ -349,27 +337,24 @@ The key lifetime parameter is `k = maxAgeMs`:
 expiry = issued_at_ms + k        (saturating)
 ```
 
-`k = type(uint64).max` means no expiry, and a registry refuses `k = 0`, under which every key would
-expire as it registers. `k` can outlive the attestation certificates, allowing continued use of a
-sealed key. Expiry bounds how long a key that leaked without being noticed stays usable: without
-it, such a key counts until it is revoked, its measurement is disallowed or the registry is paused.
-A signer's expiry is fixed at registration; peer evidence uses the current `k` at verification.
-Registration in a Nitro-validator registry requires the document's certificates to be valid at
-the block's time. Registry expiry is exclusive and uses Unix milliseconds:
-`block.timestamp * 1000 < expiry` must hold.
+`k = type(uint64).max` means no expiry. The registry refuses `k = 0`, which would expire keys
+at registration. A registered key can outlive its attestation certificates. A finite lifetime
+bounds how long a leaked key can remain active even if the leak goes undetected.
+The registry fixes the signer's expiry at registration and uses the current `k` to check peer
+evidence. In both cases, `block.timestamp * 1000 < expiry` must hold.
 
-Restoration keeps the original generation document. Restarting or submitting another document
-for a registered key does not renew its issue time or registry expiry.
+An expired signer cannot register again. Restoring a sealed signer keeps its original generation
+document and expiry. Scheduling deletion of its KMS key immediately prevents future restores.
+Replicas already running with the signing key can still sign.
+See [KMS key retirement](NITRO.md#teardown-and-key-retirement).
 
-The registry requires that it is unpaused, the signer's measurement remains allowed, the key is
-unrevoked and unexpired, and its peer evidence satisfies the current expiry rule. Each control,
-the role that holds it and its effect are in
-[registry policy](../contracts/README.md#registry-policy). For this model:
+The registry applies its controls whenever it verifies a receipt, regardless of when or where
+it was signed. See [registry policy](../contracts/README.md#registry-policy) for the roles.
 
-- The controls apply at verification, whenever the receipt was signed. Pausing, or disallowing a
-  measurement, rejects receipts signed before the change; unpausing, or allowing the measurement
-  again, lets them pass again. Only key revocation is permanent, so revoke the keys that must
-  stay stopped before resuming acceptance.
+- The registry accepts receipts only while it is unpaused, the measurement is allowed, the signer
+  is unrevoked and unexpired, and the peer evidence is fresh. Unpausing or reallowing a measurement
+  restores acceptance only if the other conditions still hold. Revoking a signer permanently stops
+  this registry from accepting its receipts from any replica.
 - Certificate revocation in `CertManager` does not automatically deactivate keys already registered
   in the registry. Registry revocation, measurement policy or pause controls must stop those keys.
 - Revoking a receipt-signing key does not revoke NSM peer claim documents. Peer admission does not
@@ -385,11 +370,12 @@ time for its particular Guest execution. They do not establish that application 
 
 ## 9. Application responsibilities and limits
 
-Applications must choose the expected program (RISC Zero image ID or SP1 program verifying key),
-interpret its public output and choose the accepted measurement/policy. Executing a host-selected
-program does not establish that it is appropriate for the application. An SP1 program must also
-meet the premise of [executor and circuit agreement](#executor-and-circuit-agreement), which
-zkvm-tee does not check.
+Applications choose the expected program (RISC Zero image ID or SP1 program verifying key),
+interpret its public output and set the measurement policy. For SP1, the application must choose
+a Guest that meets the [SDK premise](#executor-and-circuit-agreement). The execution guide covers
+[RISC Zero program support](HOW_IT_WORKS.md#risc-zero), including
+[calls that require the fork's prover](HOW_IT_WORKS.md#calls-that-prove-only-with-the-fork),
+and [SP1 program support](HOW_IT_WORKS.md#program-and-public-values).
 
 An execution receipt does not supply:
 
@@ -409,25 +395,8 @@ An execution receipt does not supply:
 - **Availability.** Hosts can deny service. Per-request and per-worker limits provide no overall
   enclave memory bound. The host sizes the enclave and concurrency and may give each worker a
   data limit; see [worker memory](NITRO.md#worker-memory).
-- **Universal executor/circuit equivalence.** zkvm-tee aims at one direction of it, for RISC Zero
-  with any Guest and for SP1 with a correct Guest built with the standard SDK of the enclave's
-  release, and tests do not prove that
-  ([executor and circuit agreement](#executor-and-circuit-agreement)).
 - **A history of ZK proof generation.** A receipt does not establish that any proof was
   generated or verified under particular proof parameters.
-
-RISC Zero accepts Guests packaged with the v1compat kernel of the enclave's release, and canonical
-`ok` claims with zero input digest.
-Other kernels, host-answered `env::send_recv_slice` callbacks and arbitrary external proof domains
-are unsupported. A Guest that makes the Poseidon2 ecall needs the fork to be proven, and so may
-one that makes the bigint2 ecall with a blob of its own
-([calls that prove only with the fork](HOW_IT_WORKS.md#calls-that-prove-only-with-the-fork)). SP1
-accepts successful executions with SHA-256 public values. Its `enable_untrusted_programs`
-executor mode, hooks that a host registers, and the syscalls that the enclave's release does not
-implement ([program and public values](HOW_IT_WORKS.md#program-and-public-values)) are
-unsupported; the first is an SP1 execution mode, not an assumption that host-provided Guests are
-benign. For either zkVM, supported requests need not cover every prover API or program. See
-[execution scope](HOW_IT_WORKS.md).
 
 Simulation has a public attestation signing key, and anyone can forge its documents. Debug Nitro
 enclaves have zero PCRs and do not identify a particular protected implementation. Production
@@ -438,12 +407,13 @@ the simulation root only when `--simulation` requests it.
 ## 10. Verification evidence
 
 The tests cover execution checks, adversarial Guests, Nitro document fixtures, worker confinement
-and Rust/Solidity parity, and the [differential tests](DEVELOPMENT.md#differential-tests) compare
-the TEE-side statements of both zkVMs with real proofs; the
-[development guide](DEVELOPMENT.md#checks) says how to run them. Simulated or in-process
-execution does not test hardware isolation, and successful tests are not a formal soundness
-proof or complete vulnerability audit.
+and Rust/Solidity parity. Differential tests compare TEE-side statements with real proofs.
+The Nitro hardware tests use KMS to check that a sealed signer can be restored on the same
+image and that KMS refuses a different image. Simulations do not exercise hardware isolation.
+Passing these tests neither proves soundness in general nor constitutes a full security audit.
+See the [development guide](DEVELOPMENT.md#checks) for the test commands.
 
 - [RISC Zero execution tests](../risc0/crates/exec/tests/engine.rs) and [differential tests](../risc0/crates/difftest/src/edge.rs).
 - [SP1 execution tests](../sp1/crates/exec/tests/engine.rs) and [differential tests](../sp1/crates/difftest/src/main.rs).
 - [Registry/verifier parity](../contracts/integration/tests/onchain.rs) and [Nitro-validator tests](../contracts/integration/tests/nitro_validator.rs).
+- [Nitro hardware and KMS tests](../cli/tests/e2e/nitro.rs).
