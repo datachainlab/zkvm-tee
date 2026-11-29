@@ -161,7 +161,7 @@ fn sealing(zkvm: Zkvm) {
     let sealed = run.json(&image.init(&enclave, "sealed.bin", "seal.cbor"));
     assert_eq!(sealed["sealed"]["new"]["file"], "sealed.bin", "{sealed}");
     assert_eq!(sealed["sealed"]["kms_key"], run.sealed_under("sealed.bin"));
-    assert_eq!(sealed["sealed_key"], true, "{sealed}");
+    assert_eq!(sealed["kms_sealed"], true, "{sealed}");
     let signer = string(&sealed["signer"]);
     let before = run.attest(&enclave, "leaf", "leaf", &stdin, &["--signer", &signer]);
     drop(enclave);
@@ -198,7 +198,7 @@ fn sealing(zkvm: Zkvm) {
         let restored = run.json(&init);
         assert_eq!(restored["sealed"]["restored"], backup, "{restored}");
         assert_eq!(restored["signer"], signer, "{restored}");
-        assert_eq!(restored["sealed_key"], true, "{restored}");
+        assert_eq!(restored["kms_sealed"], true, "{restored}");
         assert_eq!(run.read(&document), run.read("seal.cbor"));
         assert_eq!(run.read(&backup), original);
         run.signs_anew(&enclave, &signer, &before);

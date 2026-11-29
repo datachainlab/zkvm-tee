@@ -2,7 +2,7 @@
 //! - a simulated enclave's key registers by a registrar, in a registry for development, and its
 //!   seals verify until its measurement is disallowed, the registry pauses, or its key is revoked;
 //!   a simulated document registers only under the simulation root, and only by a registrar;
-//! - a sealed key's document registers unless the registry was deployed with `--no-sealed-keys`;
+//! - KMS-sealed keys register unless the registry was deployed with `--no-kms-sealed-keys`;
 //! - SP1's zkvm-tee verifier, deployed on a registry of its own, takes the seals of SP1's
 //!   simulated enclave and not of RISC Zero's, whose verifier does not take SP1's; it takes only
 //!   SP1's Groth16 verifier as its ZK verifier, and then the difftest's real Groth16 proofs;
@@ -46,8 +46,8 @@ const GENERATION: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/nitro/tests/data/nitro-generation.cbor"
 );
-/// The generation document of a key that its enclave sealed with KMS: a sealed key's document.
-const SEALED_GENERATION: &str = concat!(
+/// The generation document of a signing key sealed with KMS.
+const KMS_SEALED_GENERATION: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/nitro/tests/data/nitro-sealed-generation.cbor"
 );
@@ -212,7 +212,7 @@ async fn register_simulated(
     let args = ["--registry", registry, "--simulation", path];
     let registered = register(anvil, 0, &args).await.unwrap();
     assert_eq!(registered.signer.0.0, address(key.verifying_key()));
-    assert!(!registered.sealed);
+    assert!(!registered.kms_sealed);
     let issued_ms = zkvm_tee_nitro::document::parse(&evidence.document)
         .unwrap()
         .timestamp_ms;
@@ -258,22 +258,22 @@ async fn the_key_lifetime_is_what_deploy_and_set_max_age_name() {
 }
 
 #[tokio::test]
-async fn a_sealed_key_registers_unless_the_registry_was_deployed_without_sealed_keys() {
+async fn a_kms_sealed_key_registers_unless_the_registry_refuses_it() {
     let anvil = anvil(None);
     let platform = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli sealed key"), Clock::System);
     let signer = [7; 20];
     let evidence = platform
-        .attest(&ReportData::sealed_key_document(signer), &[])
+        .attest(&ReportData::kms_sealed_key_document(signer), &[])
         .unwrap();
     let document = file("sealed-key.cbor", &evidence.document);
     let path = document.to_str().unwrap();
     for accepted in [true, false] {
         let mut args = vec!["--zkvm", "risc0", "--deploy-mock-zk-verifier"];
         if !accepted {
-            args.push("--no-sealed-keys");
+            args.push("--no-kms-sealed-keys");
         }
         let deployment = deploy(&anvil, &args).await;
-        assert_eq!(deployment.sealed_keys, accepted);
+        assert_eq!(deployment.accept_kms_sealed_keys, accepted);
         let registry = deployment.registry.to_string();
         let args = ["--registry", &registry, "--document", path, "--simulation"];
         allow(&anvil, &args).await.unwrap();
@@ -282,10 +282,10 @@ async fn a_sealed_key_registers_unless_the_registry_was_deployed_without_sealed_
         if accepted {
             let registered = registered.unwrap();
             assert_eq!(registered.signer.0.0, signer);
-            assert!(registered.sealed);
+            assert!(registered.kms_sealed);
         } else {
             let error = format!("{:#}", registered.unwrap_err());
-            assert!(error.contains("registers no sealed key"), "{error}");
+            assert!(error.contains("registers no KMS-sealed key"), "{error}");
         }
     }
 }
@@ -984,10 +984,10 @@ async fn no_certificate_is_paid_for_a_key_the_registry_refuses() {
 }
 
 #[tokio::test]
-async fn a_sealed_keys_own_document_registers_through_the_validator_where_sealed_keys_do() {
-    let document = std::fs::read(SEALED_GENERATION).unwrap();
+async fn a_kms_sealed_key_registers_through_the_validator_if_accepted() {
+    let document = std::fs::read(KMS_SEALED_GENERATION).unwrap();
     let key = KeyDocument::verify(&document, Root::Aws).unwrap();
-    assert!(key.sealed);
+    assert!(key.kms_sealed);
     // Ten seconds after the document was issued, while its leaf is valid.
     let anvil = anvil(Some(key.issued_at_ms / 1000 + 10));
     let mut scheme = vec![
@@ -998,20 +998,20 @@ async fn a_sealed_keys_own_document_registers_through_the_validator_where_sealed
         "nitro-validator",
     ];
     let accepting = deploy(&anvil, &scheme).await;
-    scheme.push("--no-sealed-keys");
+    scheme.push("--no-kms-sealed-keys");
     let refusing = deploy(&anvil, &scheme).await;
     let provider = ProviderBuilder::new().connect_http(anvil.endpoint_url());
     let chain = Chain::of(&document).unwrap();
     for (deployment, accepted) in [(&refusing, false), (&accepting, true)] {
         let registry = deployment.registry.to_string();
-        let args = ["--registry", &registry, "--document", SEALED_GENERATION];
+        let args = ["--registry", &registry, "--document", KMS_SEALED_GENERATION];
         allow(&anvil, &args).await.unwrap();
         let args = [
             "--registry",
             &registry,
             "--scheme",
             "nitro-validator",
-            SEALED_GENERATION,
+            KMS_SEALED_GENERATION,
         ];
         let registered = register(&anvil, 1, &args).await;
         let contract = ZkvmTeeNitroValidatorRegistry::new(deployment.registry, &provider);
@@ -1022,12 +1022,12 @@ async fn a_sealed_keys_own_document_registers_through_the_validator_where_sealed
         if accepted {
             let registered = registered.unwrap();
             assert_eq!(registered.signer, key.signer);
-            assert!(registered.sealed);
+            assert!(registered.kms_sealed);
             assert_eq!(cached.pubKey.len(), 96);
         } else {
             // Refused before any certificate is paid for.
             let error = format!("{:#}", registered.unwrap_err());
-            assert!(error.contains("registers no sealed key"), "{error}");
+            assert!(error.contains("registers no KMS-sealed key"), "{error}");
             assert!(cached.pubKey.is_empty());
         }
     }

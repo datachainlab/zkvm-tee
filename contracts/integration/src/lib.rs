@@ -25,9 +25,9 @@ pub const PROBE: &[u8] = include_bytes!("../../../crates/nitro/tests/data/pcr-pr
 /// `crates/nitro/tests/enclave_documents.rs`.
 pub const GENERATION: &[u8] =
     include_bytes!("../../../crates/nitro/tests/data/nitro-generation.cbor");
-/// The generation document of a key that its enclave sealed with KMS, a sealed key's document.
+/// The generation document of a signing key sealed with KMS.
 /// See `crates/nitro/tests/enclave_documents.rs`.
-pub const SEALED_GENERATION: &[u8] =
+pub const KMS_SEALED_GENERATION: &[u8] =
     include_bytes!("../../../crates/nitro/tests/data/nitro-sealed-generation.cbor");
 
 #[must_use]

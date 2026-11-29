@@ -158,7 +158,7 @@ fn zk_compare(guests: &Guests) -> Result<()> {
         Policy {
             measurements: [platform.measurement()?.digest()].into(),
             max_age_ms: 24 * 60 * 60 * 1_000,
-            sealed_keys: false,
+            accept_kms_sealed_keys: false,
         },
         Verifiers::default().with(SimulatedNitroVerifier),
     )?;

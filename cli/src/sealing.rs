@@ -626,8 +626,8 @@ fn sealed_signer(
         .admit(verifiers, document, now_ms)
         .context("the generation document of the sealed key")?;
     ensure!(
-        signer.sealed,
-        "the generation document is not a sealed key's"
+        signer.kms_sealed,
+        "the generation document does not identify a KMS-sealed key"
     );
     Ok(signer)
 }
@@ -1462,7 +1462,7 @@ pub(crate) mod tests {
         // A sealed key's document of that signing key, as the platform's clock stands.
         let issue = || {
             platform
-                .attest(&ReportData::sealed_key_document(SIGNER), &[])
+                .attest(&ReportData::kms_sealed_key_document(SIGNER), &[])
                 .unwrap()
         };
         let made = |boot: &Boot, key: &str, held: &Evidence, document: &Evidence, image| {
@@ -1481,7 +1481,7 @@ pub(crate) mod tests {
             .attest(&ReportData::key_document(SIGNER), &[])
             .unwrap();
         let of_another = platform
-            .attest(&ReportData::sealed_key_document([0x22; 20]), &[])
+            .attest(&ReportData::kms_sealed_key_document([0x22; 20]), &[])
             .unwrap();
         // And after this machine's now, inside what the clocks may differ by and outside it.
         platform.advance(60_000);
@@ -1544,7 +1544,7 @@ pub(crate) mod tests {
         let measurement = platform.measurement().unwrap().digest();
         let simulated = verifiers(true);
         let attest = |report_data: &ReportData| platform.attest(report_data, &[]).unwrap();
-        let document = attest(&ReportData::sealed_key_document(SIGNER));
+        let document = attest(&ReportData::kms_sealed_key_document(SIGNER));
         let unsealed = attest(&ReportData::key_document(SIGNER));
         let directory =
             std::env::temp_dir().join(format!("zkvm-tee-sealing-{}-kept", std::process::id()));

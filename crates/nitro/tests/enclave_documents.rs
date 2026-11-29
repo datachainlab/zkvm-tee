@@ -51,7 +51,7 @@ fn policy() -> Policy {
     Policy {
         measurements: [MeasurementDigest::from(bytes32(MEASUREMENT))].into(),
         max_age_ms: DAY_MS,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     }
 }
 
@@ -123,7 +123,7 @@ fn a_sealed_keys_generation_document_says_that_the_key_is_sealed() {
     let address = hex::decode(SEALED_SIGNER).unwrap().try_into().unwrap();
     assert_eq!(
         (verified.user_data, verified.public_key),
-        (Some(ReportData::sealed_key_document(address).0), None)
+        (Some(ReportData::kms_sealed_key_document(address).0), None)
     );
     // A policy admits the key only if sealed keys count for it, and as a sealed key.
     let refusing = Policy {
@@ -132,24 +132,24 @@ fn a_sealed_keys_generation_document_says_that_the_key_is_sealed() {
     };
     assert_eq!(
         refusing.admit(&verifiers, &sealed, issued + 1),
-        Err(AdmissionError::SealedKey)
+        Err(AdmissionError::KmsSealedKey)
     );
     let accepting = Policy {
-        sealed_keys: true,
+        accept_kms_sealed_keys: true,
         ..refusing
     };
     let signer = accepting.admit(&verifiers, &sealed, issued + 1).unwrap();
     assert_eq!(
-        (hex::encode(signer.address).as_str(), signer.sealed),
+        (hex::encode(signer.address).as_str(), signer.kms_sealed),
         (SEALED_SIGNER, true)
     );
     // A key that stays in its enclave is admitted as such, where sealed keys count too.
     let either = Policy {
-        sealed_keys: true,
+        accept_kms_sealed_keys: true,
         ..policy()
     };
     let unsealed = either.admit(&verifiers, &nitro(GENERATION), GENERATED_MS + 1);
-    assert!(!unsealed.unwrap().sealed);
+    assert!(!unsealed.unwrap().kms_sealed);
 }
 
 #[test]

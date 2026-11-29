@@ -35,7 +35,7 @@ fn policy() -> Policy {
     Policy {
         measurements: [MeasurementDigest::from(bytes32(MEASUREMENT))].into(),
         max_age_ms: DAY_MS,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     }
 }
 

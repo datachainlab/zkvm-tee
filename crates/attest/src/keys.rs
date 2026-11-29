@@ -19,8 +19,8 @@ pub enum ProvidedKey {
     /// A new key that stays in the enclave: the enclave takes its generation document, a key
     /// document.
     Generated(SigningKey),
-    /// A new key that the provider also sealed for the host to store: the enclave takes its
-    /// generation document, a sealed key's document.
+    /// A new signing key encrypted by the provider with a KMS data key for the host to store.
+    /// The enclave attests this sealing method in its generation document.
     Sealed(SigningKey),
     /// A key restored from storage, with the generation document taken when it was generated.
     /// The enclave takes no new document: it checks that this one is a sealed key's and names

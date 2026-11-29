@@ -183,8 +183,8 @@ establishes identity, not software correctness or freedom from runtime compromis
 After initialization, the enclave generates a receipt-signing key or restores a sealed key with
 its original generation document. The Nitro key document binds the key's address to the
 measurement: its report data is the document's kind followed by the 20-byte address. The kind is
-`0x01` for a key that never leaves its enclave and `0x02` for a key that its enclave sealed, so
-the document tells a relying party which of the two the key is. Restoration checks the
+`0x01` for a key that never leaves its enclave and `0x02` for a key the enclave sealed
+with a KMS data key at generation (`kms_sealed`). Restoration checks the
 key/document binding, that the document is a sealed key's, and the enclave's own measurement.
 
 [KMS sealing](NITRO.md#seal-a-signing-key-with-kms) is designed to leave the host and the AWS

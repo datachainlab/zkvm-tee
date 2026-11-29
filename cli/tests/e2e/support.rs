@@ -562,7 +562,7 @@ impl Run {
         let booted = self.json(&init);
         let issued = Instant::now();
         assert_eq!(booted["document"]["file"], document, "{booted}");
-        assert_eq!(booted["sealed_key"], false, "{booted}");
+        assert_eq!(booted["kms_sealed"], false, "{booted}");
         assert_eq!(booted["admitted"].is_object(), self.nitro(), "{booted}");
         let (found, signer) = (string(&booted["measurement"]), string(&booted["signer"]));
         if let Some(measurement) = measurement {
@@ -843,7 +843,7 @@ impl Run {
     }
 
     /// A sealed key's `document` registers on a new registry of each scheme, and not on one
-    /// deployed with `--no-sealed-keys`, which allows its measurement too.
+    /// deployed with `--no-kms-sealed-keys`, which allows its measurement too.
     pub fn sealed_key_onchain(&self, document: &str) {
         let mut anvil = Command::new("anvil");
         anvil.args(["--port", "0", "--hardfork", "prague"]);
@@ -855,10 +855,13 @@ impl Run {
                 deploy.extend([self.zkvm.name(), "--scheme", scheme]);
                 deploy.extend(["--deploy-mock-zk-verifier", "--json"]);
                 if !accepted {
-                    deploy.push("--no-sealed-keys");
+                    deploy.push("--no-kms-sealed-keys");
                 }
                 let deployment = self.json(&deploy);
-                assert_eq!(deployment["sealed_keys"], accepted, "{deployment}");
+                assert_eq!(
+                    deployment["accept_kms_sealed_keys"], accepted,
+                    "{deployment}"
+                );
                 let registry = string(&deployment["registry"]);
                 let on_registry = ["--rpc-url", &rpc, "--registry", &registry];
                 let mut allow = vec!["ethereum", "allow-measurement", "--eif"];
@@ -868,9 +871,9 @@ impl Run {
                 let mut register = vec!["ethereum", "register", document, "--scheme", scheme];
                 register.extend(on_registry);
                 if accepted {
-                    assert!(self.ok(&register).contains("sealed  yes"));
+                    assert!(self.ok(&register).contains("kms_sealed  yes"));
                 } else {
-                    self.refused(&register, "registers no sealed key");
+                    self.refused(&register, "registers no KMS-sealed key");
                 }
             }
         }
@@ -948,8 +951,8 @@ impl Run {
         let verified = self.json(&args);
         assert_eq!(verified["signer"], identity["signer"], "{verified}");
         // On Nitro the server has the enclave seal its key, and the document says so.
-        assert_eq!(identity["sealed_key"], self.nitro(), "{identity}");
-        assert_eq!(verified["sealed_key"], self.nitro(), "{verified}");
+        assert_eq!(identity["kms_sealed"], self.nitro(), "{identity}");
+        assert_eq!(verified["kms_sealed"], self.nitro(), "{verified}");
         string(&identity["signer"])
     }
 

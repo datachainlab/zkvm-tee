@@ -46,6 +46,10 @@ impl Output {
     }
 }
 
+pub(crate) const fn yes(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
+}
+
 /// A file a command wrote: its path and size.
 #[derive(Serialize)]
 pub(crate) struct Written<'a> {

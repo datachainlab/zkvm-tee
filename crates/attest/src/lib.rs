@@ -7,7 +7,7 @@
 //! - [`Policy`]: which verified evidence admits a signing key ([`Policy::admit`], a key document
 //!   or a sealed key's, which [`key_document`] reads) or a peer's claim ([`Policy::admit_claim`],
 //!   a claim document): a measurement allow-list (empty means none; a debug enclave only by its
-//!   own measurement), whether sealed keys count, freshness.
+//!   own measurement), acceptance of KMS-sealed keys, freshness.
 //! - [`KeyProvider`]: where the signing key comes from ([`Ephemeral`]: generated per boot; a
 //!   sealing provider also seals a new key, and restores one with its generation document).
 //! - [`verify_receipt`] and [`verify_claim_document`]: offchain checks of a receipt and of a

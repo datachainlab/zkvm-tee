@@ -1,10 +1,9 @@
 //! Report data: what a piece of platform evidence is for, and the values it binds. A key document
 //! names a signing key by its address, by which chains know a signer from `ecrecover`, and nothing
 //! more: what the key signs, and how, is fixed by the enclave image, so the measurement names it.
-//! Whether the key leaves the enclave sealed is the host's choice at boot and not the image's, so
-//! a sealed key's document is of a kind of its own. A claim document binds one claim: enclaves
-//! admit a peer's claim by its document alone, with no key. Only the enclave writes report data,
-//! so its kind keeps the documents apart. Nitro carries the report data in `user_data`; its
+//! The host chooses at boot whether the enclave seals the key with KMS. The key document's kind
+//! records that choice. Peers admit a claim from its document alone. Only the enclave writes
+//! report data, so its kind keeps the documents apart. Nitro carries it in `user_data`. Its
 //! `public_key` field is for a key that the document's reader encrypts to, as KMS does with a KMS
 //! request's RSA key, and not for a signer's address.
 use crate::{Address, Digest, receipt::PeerTimes};
@@ -15,10 +14,10 @@ use alloc::{vec, vec::Vec};
 /// and the kind's values follow, each of a fixed length. The constructors make these:
 ///
 /// ```text
-/// key document        = 0x01 || signer_address20
-/// sealed key document = 0x02 || signer_address20
-/// claim document      = 0x03 || claim_digest32 || oldest_peer_evidence_ms64
-/// KMS request         = 0x04
+/// key document            = 0x01 || signer_address20
+/// KMS-sealed key document = 0x02 || signer_address20
+/// claim document          = 0x03 || claim_digest32 || oldest_peer_evidence_ms64
+/// KMS request             = 0x04
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportData(pub Vec<u8>);
@@ -26,9 +25,9 @@ pub struct ReportData(pub Vec<u8>);
 impl ReportData {
     /// The kind of the report data of a key document: of a key that never leaves its enclave.
     pub const KEY_DOCUMENT: u8 = 1;
-    /// The kind of the report data of a sealed key's document: of a key that its enclave gave
-    /// its host sealed, for a later enclave of the same image to restore.
-    pub const SEALED_KEY_DOCUMENT: u8 = 2;
+    /// The enclave sealed the signing key with a KMS data key so another enclave of the same
+    /// image can restore it from the host's copy.
+    pub const KMS_SEALED_KEY_DOCUMENT: u8 = 2;
     /// The kind of a claim document's report data.
     pub const CLAIM_DOCUMENT: u8 = 3;
     /// The kind of the report data of a KMS request's document.
@@ -40,10 +39,10 @@ impl ReportData {
         Self([&[Self::KEY_DOCUMENT][..], &signer].concat())
     }
 
-    /// The report data of a sealed key's document: its kind, then the signer's 20-byte address.
+    /// The report data of a KMS-sealed key's document: its kind, then the signer's address.
     #[must_use]
-    pub fn sealed_key_document(signer: Address) -> Self {
-        Self([&[Self::SEALED_KEY_DOCUMENT][..], &signer].concat())
+    pub fn kms_sealed_key_document(signer: Address) -> Self {
+        Self([&[Self::KMS_SEALED_KEY_DOCUMENT][..], &signer].concat())
     }
 
     /// The report data of a claim document: its kind, the claim, and the issue time of the oldest
@@ -78,7 +77,7 @@ mod tests {
         assert_eq!(
             (
                 ReportData::KEY_DOCUMENT,
-                ReportData::SEALED_KEY_DOCUMENT,
+                ReportData::KMS_SEALED_KEY_DOCUMENT,
                 ReportData::CLAIM_DOCUMENT,
                 ReportData::KMS_REQUEST
             ),
@@ -89,7 +88,7 @@ mod tests {
             [&[1][..], &[7; 20]].concat()
         );
         assert_eq!(
-            ReportData::sealed_key_document([7; 20]).0,
+            ReportData::kms_sealed_key_document([7; 20]).0,
             [&[2][..], &[7; 20]].concat()
         );
         let peers = PeerTimes {

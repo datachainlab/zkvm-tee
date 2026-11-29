@@ -245,7 +245,7 @@ impl Serve {
         Ok(Identity {
             measurement: signer.measurement.to_string(),
             signer: signer.address,
-            sealed_key: signer.sealed,
+            kms_sealed: signer.kms_sealed,
             issued_at_ms: signer.issued_at_ms,
             document,
         })
@@ -257,7 +257,7 @@ struct Identity {
     measurement: String,
     signer: Address,
     /// The enclave sealed the key with AWS KMS, as the document says.
-    sealed_key: bool,
+    kms_sealed: bool,
     issued_at_ms: u64,
     document: Evidence,
 }
@@ -631,7 +631,7 @@ async fn identity(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({
         "measurement": identity.measurement,
         "signer": identity.signer_hex(),
-        "sealed_key": identity.sealed_key,
+        "kms_sealed": identity.kms_sealed,
         "issued_at_ms": identity.issued_at_ms,
         "document": STANDARD.encode(&identity.document.document),
     }))
@@ -887,7 +887,7 @@ mod tests {
             identity: Identity {
                 measurement: "ab".repeat(32),
                 signer: [7; 20],
-                sealed_key: false,
+                kms_sealed: false,
                 issued_at_ms: 1,
                 document: Evidence {
                     kind: PlatformKind::Nitro,

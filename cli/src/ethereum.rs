@@ -33,6 +33,7 @@ use crate::{
         zkvm_tee_registry::ZkvmTeeRegistry::{self, ZkvmTeeRegistryInstance},
     },
     nitro::eif_pcrs,
+    output::yes,
     register::{Registered, register_by_registrar, register_with_nitro_validator},
     root,
 };
@@ -155,9 +156,9 @@ impl EthereumCommand {
             }
             Self::Register(register) => {
                 let registered = register.run().await?;
-                println!("signer  {}", registered.signer);
-                println!("sealed  {}", yes(registered.sealed));
-                println!("expires {}", expires(registered.expires_at_ms));
+                println!("signer      {}", registered.signer);
+                println!("kms_sealed  {}", yes(registered.kms_sealed));
+                println!("expires     {}", expires(registered.expires_at_ms));
             }
             Self::AllowMeasurement(allow) => {
                 println!("allowed {}", allow.run().await?.digest());
@@ -418,11 +419,10 @@ pub struct Deploy {
     pub scheme: Scheme,
     #[command(flatten)]
     pub key_lifetime: KeyLifetime,
-    /// Register no sealed key: only keys that never leave their enclaves. Without this option
-    /// the registry also registers the keys that enclaves sealed with AWS KMS
-    /// (`nitro init --kms`), which rely on AWS KMS as well. The registry keeps this choice.
+    /// Register only keys that never leave their enclave. By default the registry also accepts
+    /// keys sealed with AWS KMS (`nitro init --kms`). This choice is fixed at deployment.
     #[arg(long)]
-    pub no_sealed_keys: bool,
+    pub no_kms_sealed_keys: bool,
     /// With `--scheme nitro-validator`: an existing `NitroValidator`, instead of a new one with
     /// its `CertManager` and `P384Verifier`.
     #[arg(long, value_name = "ADDRESS")]
@@ -480,7 +480,7 @@ pub struct Deployment {
     pub scheme: Scheme,
     pub registry: Address,
     /// The registry registers the keys that enclaves sealed with AWS KMS.
-    pub sealed_keys: bool,
+    pub accept_kms_sealed_keys: bool,
     /// `Risc0ZkvmTeeVerifier` or `Sp1ZkvmTeeVerifier`, which applications call: it requires both
     /// a TEE receipt and a zkVM proof of the same claim.
     pub zkvm_tee_verifier: Address,
@@ -507,8 +507,8 @@ impl fmt::Display for Deployment {
         writeln!(
             f,
             "{:<28}{}",
-            "sealed keys",
-            if self.sealed_keys {
+            "KMS-sealed keys",
+            if self.accept_kms_sealed_keys {
                 "registered"
             } else {
                 "not registered"
@@ -566,7 +566,7 @@ impl Deploy {
             zkvm: self.zkvm,
             scheme: self.scheme,
             registry,
-            sealed_keys: !self.no_sealed_keys,
+            accept_kms_sealed_keys: !self.no_kms_sealed_keys,
             zkvm_tee_verifier,
             zk_verifier,
             zk_verifier_mock,
@@ -595,14 +595,14 @@ impl Deploy {
     ) -> Result<(Address, Option<Address>)> {
         let sender = provider.default_signer_address();
         let max_age_ms = self.key_lifetime.max_age_ms();
-        let sealed_keys = !self.no_sealed_keys;
+        let accept_kms_sealed_keys = !self.no_kms_sealed_keys;
         let (registry, nitro_validator) = match self.scheme {
             Scheme::Registrar => {
                 let builder = ZkvmTeeRegistrarRegistry::deploy_builder(
                     provider,
                     sender,
                     max_age_ms,
-                    sealed_keys,
+                    accept_kms_sealed_keys,
                 );
                 (
                     self.create("ZkvmTeeRegistrarRegistry", builder).await?,
@@ -624,7 +624,7 @@ impl Deploy {
                     provider,
                     sender,
                     max_age_ms,
-                    sealed_keys,
+                    accept_kms_sealed_keys,
                     validator,
                 );
                 let registry = self
@@ -957,10 +957,6 @@ impl fmt::Display for SignerState {
         writeln!(f, "paused     {}", yes(self.paused))?;
         writeln!(f, "active     {}", yes(self.active))
     }
-}
-
-const fn yes(value: bool) -> &'static str {
-    if value { "yes" } else { "no" }
 }
 
 /// When a key expires, as a registry records it.

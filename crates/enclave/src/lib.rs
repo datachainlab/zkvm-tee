@@ -174,7 +174,7 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
         let own = Policy {
             measurements: [measurement.digest()].into(),
             max_age_ms: NO_EXPIRY,
-            sealed_keys: true,
+            accept_kms_sealed_keys: true,
         };
         let (key, evidence) = match keys.signing_key(&platform).map_err(BootError::Key)? {
             ProvidedKey::Generated(key) => {
@@ -184,7 +184,8 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
             }
             ProvidedKey::Sealed(key) => {
                 let signer = address(key.verifying_key());
-                let evidence = platform.attest(&ReportData::sealed_key_document(signer), &[])?;
+                let evidence =
+                    platform.attest(&ReportData::kms_sealed_key_document(signer), &[])?;
                 (key, evidence)
             }
             ProvidedKey::Restored { key, document } => {
@@ -193,7 +194,7 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
                     .admit(&verifiers, &document, now_ms)
                     .map_err(BootError::Generation)?;
                 // Only a sealed key has a sealed file: its document says so.
-                if !generated.sealed {
+                if !generated.kms_sealed {
                     return Err(BootError::Unsealed);
                 }
                 if generated.address != address(key.verifying_key()) {

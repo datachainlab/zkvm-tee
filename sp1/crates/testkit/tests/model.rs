@@ -29,7 +29,7 @@ fn registered(key: &SigningKey) -> Registry {
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let mut registry =
         Registry::new(policy, Verifiers::default().with(SimulatedNitroVerifier)).unwrap();

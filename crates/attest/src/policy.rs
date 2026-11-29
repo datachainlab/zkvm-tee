@@ -24,10 +24,9 @@ pub struct Policy {
     /// for good with [`NO_EXPIRY`]. The same rule applies to the peer evidence a receipt relies
     /// on ([`Policy::peers_are_fresh`]).
     pub max_age_ms: u64,
-    /// Whether a sealed key's document admits its key. Such a key left its enclave sealed, so it
-    /// also relies on what sealing does: on AWS KMS and on the key policy that its enclave gave
-    /// the KMS key.
-    pub sealed_keys: bool,
+    /// Whether to admit signing keys sealed with AWS KMS. Protecting these keys relies on KMS
+    /// enforcing the key policy set by their generating enclave.
+    pub accept_kms_sealed_keys: bool,
 }
 
 /// A signing key admitted from its generation document.
@@ -38,8 +37,8 @@ pub struct Signer {
     pub measurement: MeasurementDigest,
     /// The secp256k1 address that the document's report data names.
     pub address: Address,
-    /// Whether the generation document is a sealed key's.
-    pub sealed: bool,
+    /// Whether the generation document says the enclave sealed the signing key with a KMS data key.
+    pub kms_sealed: bool,
     pub kind: PlatformKind,
     /// The document's trusted issue time, in Unix milliseconds.
     pub issued_at_ms: u64,
@@ -64,8 +63,8 @@ pub enum AdmissionError {
     NoSigner,
     /// The report data is not a key document's: it is empty, or its kind is another.
     Binding,
-    /// The document is a sealed key's, and the policy admits no sealed key.
-    SealedKey,
+    /// The generation document names a KMS-sealed key and the policy refuses such keys.
+    KmsSealedKey,
     /// The report data is not a claim document's for this claim and this peer time.
     ClaimBinding,
     Future {
@@ -85,7 +84,7 @@ impl fmt::Display for AdmissionError {
             Self::Measurement(digest) => write!(f, "measurement {digest} is not allowed"),
             Self::NoSigner => f.write_str("key document names no signer address"),
             Self::Binding => f.write_str("report data is not a key document's"),
-            Self::SealedKey => f.write_str("sealed keys are not admitted"),
+            Self::KmsSealedKey => f.write_str("KMS-sealed keys are not admitted"),
             Self::ClaimBinding => {
                 f.write_str("report data is not a claim document's for the claim and its peer time")
             }
@@ -108,26 +107,26 @@ impl std::error::Error for AdmissionError {}
 pub struct KeyDocument {
     /// The signer: the 20 bytes after the kind of the report data.
     pub signer: Address,
-    /// Whether the document is a sealed key's, by its kind.
-    pub sealed: bool,
+    /// Whether the document's kind says the enclave sealed the signing key with a KMS data key.
+    pub kms_sealed: bool,
 }
 
-/// What the report data of a key document, or of a sealed key's document, names. The zero
+/// What the report data of a key document, including a KMS-sealed key's document, names. The zero
 /// address names no signer: registries refuse it, as `ecrecover` returns it when recovery fails.
 /// # Errors
 /// [`AdmissionError::Binding`] if the report data is empty or of another kind,
 /// [`AdmissionError::NoSigner`] if what follows the kind is not a 20-byte address other than zero.
 pub fn key_document(report_data: &ReportData) -> Result<KeyDocument, AdmissionError> {
-    let (sealed, signer) = match report_data.0.as_slice() {
+    let (kms_sealed, signer) = match report_data.0.as_slice() {
         [ReportData::KEY_DOCUMENT, signer @ ..] => (false, signer),
-        [ReportData::SEALED_KEY_DOCUMENT, signer @ ..] => (true, signer),
+        [ReportData::KMS_SEALED_KEY_DOCUMENT, signer @ ..] => (true, signer),
         _ => return Err(AdmissionError::Binding),
     };
     let signer = Address::try_from(signer)
         .ok()
         .filter(|address| *address != [0; 20])
         .ok_or(AdmissionError::NoSigner)?;
-    Ok(KeyDocument { signer, sealed })
+    Ok(KeyDocument { signer, kms_sealed })
 }
 
 /// When evidence issued at `issued_at_ms` stops counting under the key lifetime `k`:
@@ -169,14 +168,14 @@ impl Policy {
     ) -> Result<Signer, AdmissionError> {
         let measurement = self.check_measurement(verified)?;
         let key = key_document(&verified.report_data)?;
-        if key.sealed && !self.sealed_keys {
-            return Err(AdmissionError::SealedKey);
+        if key.kms_sealed && !self.accept_kms_sealed_keys {
+            return Err(AdmissionError::KmsSealedKey);
         }
         let expires_at_ms = self.expires_at(verified.issued_at_ms, now_ms)?;
         Ok(Signer {
             measurement,
             address: key.signer,
-            sealed: key.sealed,
+            kms_sealed: key.kms_sealed,
             kind: verified.kind,
             issued_at_ms: verified.issued_at_ms,
             expires_at_ms,
@@ -313,9 +312,8 @@ impl std::error::Error for ReceiptCheckError {}
 /// peer evidence fresh. `expected` is the claim the caller recomputed from what it verifies, never
 /// the receipt's: each zkVM's crate does so (for RISC Zero, `zkvm_tee_risc0::verify_receipt` from
 /// the image ID and journal). A cached signer does not bypass a later change to the measurement
-/// allow-list. Whether sealed keys count is not asked again: it is decided when a key is
-/// admitted, as a registry fixes it at its deployment, so admit the key anew under a policy
-/// that changed it.
+/// allow-list. Admit the key again if [`Policy::accept_kms_sealed_keys`] changes. An onchain
+/// registry fixes this setting at deployment.
 /// # Errors
 /// See [`ReceiptCheckError`].
 pub fn verify_receipt(

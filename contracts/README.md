@@ -109,10 +109,10 @@ changed on that registry:
 `register(bytes document, bytes proof) returns (address signer)`; the proof encoding depends on
 the chosen registry.
 
-A document also says whether its enclave
-[sealed the key with KMS](../docs/NITRO.md#seal-a-signing-key-with-kms). Such a key relies on
-AWS KMS as well ([trust assumptions](../docs/SECURITY.md#6-trust-assumptions-and-the-worker-boundary)),
-and a registry registers it only if `ACCEPTS_SEALED_KEYS`, which its deployment fixes, is true.
+A generation document says whether the enclave encrypted its signing key with a KMS data key.
+A registry accepts such a key only if its immutable `ACCEPTS_KMS_SEALED_KEYS` setting is true.
+See [how KMS sealing works](../docs/NITRO.md#seal-a-signing-key-with-kms) and the
+[trust assumptions](../docs/SECURITY.md#6-trust-assumptions-and-the-worker-boundary).
 
 A signing key registers once. Re-registering it, including with the same document, reverts.
 Restoring a sealed key preserves its original generation document and does not renew its
@@ -239,9 +239,9 @@ zkvm-tee ethereum deploy --rpc-url "$RPC_URL" --zkvm sp1 \
   --zk-verifier "$SP1_ZK_VERIFIER" --json
 ```
 
-JSON output names the registry as `registry`, the zkvm-tee verifier, which applications call, as
-`zkvm_tee_verifier`, and its ZK verifier as `zk_verifier`, and says in `sealed_keys` whether the
-registry registers sealed keys.
+The JSON output lists the registry (`registry`), the verifier applications call
+(`zkvm_tee_verifier`), and its ZK verifier (`zk_verifier`). The `accept_kms_sealed_keys`
+field says whether the registry accepts KMS-sealed signing keys.
 
 Inspect the addresses and implementations of a deployed verifier's `REGISTRY` and `INNER`
 before integrating it ([verifiers](#verifiers)). The CLI checks RISC Zero's
@@ -267,8 +267,8 @@ The sender receives the roles of the registry ([roles](#roles)). Set `--max-age-
 intended evidence lifetime ([expiry and policy changes](#expiry-and-policy-changes)): its
 default is `2592000000` (30 days). `--no-key-expiry`, instead of `--max-age-ms`, deploys a registry
 whose keys never expire, and only revocation, the measurement policy or a pause stops them.
-`--no-sealed-keys` deploys a registry that registers no [sealed key](#registration); nothing
-changes that choice on the registry.
+`--no-kms-sealed-keys` deploys a registry that rejects [KMS-sealed keys](#registration).
+This choice is fixed at deployment.
 
 ### Allow an enclave image and register its key
 
@@ -364,8 +364,8 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,694 |
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 238,208 with 13 bytes of public values, 238,244 with 36; SP1's verifier alone takes 220,007 and 220,022 of them |
 | `ZkvmTeeRegistry.isActive` | 9,554 on either registry |
-| `ZkvmTeeRegistrarRegistry.register`, a generation document (4.5 KB) | 242,082 as a transaction; 155,348 for the call |
-| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,252,472 as a transaction; 12,634,188 for the call; certificate-cache transactions are additional |
+| `ZkvmTeeRegistrarRegistry.register`, a generation document (4.5 KB) | 242,060 as a transaction, 155,326 for the call |
+| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,252,450 as a transaction, 12,634,166 for the call, plus certificate-cache transactions |
 
 These are input-dependent estimates, not transaction limits or guarantees. Check the target
 chain's gas schedule and per-transaction limits, especially for certificate caching and

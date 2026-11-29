@@ -4,7 +4,7 @@
 //! commands are the same for both and do not take it.
 use crate::{
     Zkvm, now_ms,
-    output::{Output, Written},
+    output::{Output, Written, yes},
     sealing::{Began, KmsOpts, SealingCommand},
     verifiers,
 };
@@ -124,8 +124,8 @@ pub struct Check {
 
 impl Check {
     /// Verify a generation document and print the identity it attests: the enclave's
-    /// measurement, its key's address, and whether the key is sealed; with `--measurement`,
-    /// admit the key.
+    /// measurement, its key's address and whether it sealed that key with KMS.
+    /// With `--measurement`, also admit the key.
     fn report(&self, document: &Evidence, out: &mut Output) -> Result<()> {
         let verifiers = verifiers(self.simulation);
         let admitted = if let Some(measurement) = self.measurement {
@@ -133,11 +133,11 @@ impl Check {
         } else {
             None
         };
-        let (measurement, signer, sealed, issued) = if let Some(signer) = &admitted {
+        let (measurement, signer, kms_sealed, issued) = if let Some(signer) = &admitted {
             (
                 signer.measurement,
                 signer.address,
-                signer.sealed,
+                signer.kms_sealed,
                 signer.issued_at_ms,
             )
         } else {
@@ -149,7 +149,7 @@ impl Check {
             (
                 verified.measurement.digest(),
                 key.signer,
-                key.sealed,
+                key.kms_sealed,
                 verified.issued_at_ms,
             )
         };
@@ -159,15 +159,8 @@ impl Check {
         })?;
         let signer = format!("0x{}", hex::encode(signer));
         out.put("signer", &signer, || format!("signer      {signer}"))?;
-        out.put("sealed_key", sealed, || {
-            format!(
-                "key         {}",
-                if sealed {
-                    "sealed with AWS KMS"
-                } else {
-                    "not sealed"
-                }
-            )
+        out.put("kms_sealed", kms_sealed, || {
+            format!("kms_sealed  {}", yes(kms_sealed))
         })?;
         out.put("issued_at_ms", issued, || {
             format!("issued      at {issued} ms")
@@ -523,7 +516,7 @@ pub(crate) fn image_policy(measurement: MeasurementDigest) -> Policy {
     Policy {
         measurements: [measurement].into(),
         max_age_ms: NO_EXPIRY,
-        sealed_keys: true,
+        accept_kms_sealed_keys: true,
     }
 }
 

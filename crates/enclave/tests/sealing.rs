@@ -75,11 +75,11 @@ fn key(byte: u8) -> SigningKey {
 }
 
 /// The policy of `platform`'s own image, admitting sealed keys or not.
-fn own(platform: &Arc<SimulatedNsm>, sealed_keys: bool) -> Policy {
+fn own(platform: &Arc<SimulatedNsm>, accept_kms_sealed_keys: bool) -> Policy {
     Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: NO_EXPIRY,
-        sealed_keys,
+        accept_kms_sealed_keys,
     }
 }
 
@@ -97,14 +97,14 @@ fn a_sealed_keys_generation_document_says_so() {
     // A key that stays in its enclave is admitted either way.
     for policy in [own(&platform, false), own(&platform, true)] {
         let admitted = admit(&policy, &kept).unwrap();
-        assert_eq!((admitted.address, admitted.sealed), (signer, false));
+        assert_eq!((admitted.address, admitted.kms_sealed), (signer, false));
     }
     // A sealed key only where sealed keys count.
     let admitted = admit(&own(&platform, true), &sealed).unwrap();
-    assert_eq!((admitted.address, admitted.sealed), (signer, true));
+    assert_eq!((admitted.address, admitted.kms_sealed), (signer, true));
     assert_eq!(
         admit(&own(&platform, false), &sealed),
-        Err(AdmissionError::SealedKey)
+        Err(AdmissionError::KmsSealedKey)
     );
 }
 

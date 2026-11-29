@@ -367,12 +367,12 @@ interface ZkvmTeeRegistry {
     error InvalidMaxAge();
     error InvalidPcr();
     error IssuedInFuture(uint64 issuedAtMs, uint256 nowMs);
+    error KmsSealedKeyNotAccepted();
     error MalformedDocument(NitroDocument.Reason reason);
     error MeasurementNotAllowed(bytes32 measurement);
     error NoSigner();
     error Revoked(address signer);
     error SafeCastOverflowedUintDowncast(uint8 bits, uint256 value);
-    error SealedKeyNotAccepted();
 
     event MaxAgeSet(uint64 maxAgeMs);
     event MeasurementAllowed(bytes32 indexed measurement, bytes pcr0, bytes pcr1, bytes pcr2);
@@ -385,7 +385,7 @@ interface ZkvmTeeRegistry {
     event SignerRevoked(address indexed signer);
     event Unpaused(address account);
 
-    function ACCEPTS_SEALED_KEYS() external view returns (bool);
+    function ACCEPTS_KMS_SEALED_KEYS() external view returns (bool);
     function DEFAULT_ADMIN_ROLE() external view returns (bytes32);
     function PAUSER_ROLE() external view returns (bytes32);
     function POLICY_ROLE() external view returns (bytes32);
@@ -417,7 +417,7 @@ interface ZkvmTeeRegistry {
 [
   {
     "type": "function",
-    "name": "ACCEPTS_SEALED_KEYS",
+    "name": "ACCEPTS_KMS_SEALED_KEYS",
     "inputs": [],
     "outputs": [
       {
@@ -1122,6 +1122,11 @@ interface ZkvmTeeRegistry {
   },
   {
     "type": "error",
+    "name": "KmsSealedKeyNotAccepted",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "MalformedDocument",
     "inputs": [
       {
@@ -1173,11 +1178,6 @@ interface ZkvmTeeRegistry {
         "internalType": "uint256"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "SealedKeyNotAccepted",
-    "inputs": []
   }
 ]
 ```*/
@@ -1965,6 +1965,75 @@ pub mod ZkvmTeeRegistry {
             }
         }
     };
+    #[derive(serde::Serialize, serde::Deserialize, Default, Debug, PartialEq, Eq, Hash)]
+    /**Custom error with signature `KmsSealedKeyNotAccepted()` and selector `0xadb83a62`.
+    ```solidity
+    error KmsSealedKeyNotAccepted();
+    ```*/
+    #[allow(non_camel_case_types, non_snake_case, clippy::pub_underscore_fields)]
+    #[derive(Clone)]
+    pub struct KmsSealedKeyNotAccepted;
+    #[allow(
+        non_camel_case_types,
+        non_snake_case,
+        clippy::pub_underscore_fields,
+        clippy::style
+    )]
+    const _: () = {
+        use alloy::sol_types as alloy_sol_types;
+        #[doc(hidden)]
+        #[allow(dead_code)]
+        type UnderlyingSolTuple<'a> = ();
+        #[doc(hidden)]
+        type UnderlyingRustTuple<'a> = ();
+        #[cfg(test)]
+        #[allow(dead_code, unreachable_patterns)]
+        fn _type_assertion(_t: alloy_sol_types::private::AssertTypeEq<UnderlyingRustTuple>) {
+            match _t {
+                alloy_sol_types::private::AssertTypeEq::<
+                    <UnderlyingSolTuple as alloy_sol_types::SolType>::RustType,
+                >(_) => {}
+            }
+        }
+        #[automatically_derived]
+        #[doc(hidden)]
+        impl ::core::convert::From<KmsSealedKeyNotAccepted> for UnderlyingRustTuple<'_> {
+            fn from(value: KmsSealedKeyNotAccepted) -> Self {
+                ()
+            }
+        }
+        #[automatically_derived]
+        #[doc(hidden)]
+        impl ::core::convert::From<UnderlyingRustTuple<'_>> for KmsSealedKeyNotAccepted {
+            fn from(tuple: UnderlyingRustTuple<'_>) -> Self {
+                Self
+            }
+        }
+        #[automatically_derived]
+        impl alloy_sol_types::SolError for KmsSealedKeyNotAccepted {
+            type Parameters<'a> = UnderlyingSolTuple<'a>;
+            type Token<'a> = <Self::Parameters<'a> as alloy_sol_types::SolType>::Token<'a>;
+            const SIGNATURE: &'static str = "KmsSealedKeyNotAccepted()";
+            const SELECTOR: [u8; 4] = [173u8, 184u8, 58u8, 98u8];
+            #[inline]
+            fn new<'a>(
+                tuple: <Self::Parameters<'a> as alloy_sol_types::SolType>::RustType,
+            ) -> Self {
+                tuple.into()
+            }
+            #[inline]
+            fn tokenize(&self) -> Self::Token<'_> {
+                ()
+            }
+            #[inline]
+            fn abi_decode_raw_validate(data: &[u8]) -> alloy_sol_types::Result<Self> {
+                Self::abi_decode_raw_with_config(
+                    data,
+                    alloy_sol_types::abi::AbiDecoderConfig::new().validate(true),
+                )
+            }
+        }
+    };
     #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
     /**Custom error with signature `MalformedDocument(uint8)` and selector `0x4ffc493f`.
     ```solidity
@@ -2338,75 +2407,6 @@ pub mod ZkvmTeeRegistry {
                         &self.value,
                     ),
                 )
-            }
-            #[inline]
-            fn abi_decode_raw_validate(data: &[u8]) -> alloy_sol_types::Result<Self> {
-                Self::abi_decode_raw_with_config(
-                    data,
-                    alloy_sol_types::abi::AbiDecoderConfig::new().validate(true),
-                )
-            }
-        }
-    };
-    #[derive(serde::Serialize, serde::Deserialize, Default, Debug, PartialEq, Eq, Hash)]
-    /**Custom error with signature `SealedKeyNotAccepted()` and selector `0xf841adcd`.
-    ```solidity
-    error SealedKeyNotAccepted();
-    ```*/
-    #[allow(non_camel_case_types, non_snake_case, clippy::pub_underscore_fields)]
-    #[derive(Clone)]
-    pub struct SealedKeyNotAccepted;
-    #[allow(
-        non_camel_case_types,
-        non_snake_case,
-        clippy::pub_underscore_fields,
-        clippy::style
-    )]
-    const _: () = {
-        use alloy::sol_types as alloy_sol_types;
-        #[doc(hidden)]
-        #[allow(dead_code)]
-        type UnderlyingSolTuple<'a> = ();
-        #[doc(hidden)]
-        type UnderlyingRustTuple<'a> = ();
-        #[cfg(test)]
-        #[allow(dead_code, unreachable_patterns)]
-        fn _type_assertion(_t: alloy_sol_types::private::AssertTypeEq<UnderlyingRustTuple>) {
-            match _t {
-                alloy_sol_types::private::AssertTypeEq::<
-                    <UnderlyingSolTuple as alloy_sol_types::SolType>::RustType,
-                >(_) => {}
-            }
-        }
-        #[automatically_derived]
-        #[doc(hidden)]
-        impl ::core::convert::From<SealedKeyNotAccepted> for UnderlyingRustTuple<'_> {
-            fn from(value: SealedKeyNotAccepted) -> Self {
-                ()
-            }
-        }
-        #[automatically_derived]
-        #[doc(hidden)]
-        impl ::core::convert::From<UnderlyingRustTuple<'_>> for SealedKeyNotAccepted {
-            fn from(tuple: UnderlyingRustTuple<'_>) -> Self {
-                Self
-            }
-        }
-        #[automatically_derived]
-        impl alloy_sol_types::SolError for SealedKeyNotAccepted {
-            type Parameters<'a> = UnderlyingSolTuple<'a>;
-            type Token<'a> = <Self::Parameters<'a> as alloy_sol_types::SolType>::Token<'a>;
-            const SIGNATURE: &'static str = "SealedKeyNotAccepted()";
-            const SELECTOR: [u8; 4] = [248u8, 65u8, 173u8, 205u8];
-            #[inline]
-            fn new<'a>(
-                tuple: <Self::Parameters<'a> as alloy_sol_types::SolType>::RustType,
-            ) -> Self {
-                tuple.into()
-            }
-            #[inline]
-            fn tokenize(&self) -> Self::Token<'_> {
-                ()
             }
             #[inline]
             fn abi_decode_raw_validate(data: &[u8]) -> alloy_sol_types::Result<Self> {
@@ -3541,18 +3541,18 @@ pub mod ZkvmTeeRegistry {
         }
     };
     #[derive(serde::Serialize, serde::Deserialize, Default, Debug, PartialEq, Eq, Hash)]
-    /**Function with signature `ACCEPTS_SEALED_KEYS()` and selector `0x57f32d4d`.
+    /**Function with signature `ACCEPTS_KMS_SEALED_KEYS()` and selector `0xe87fbc31`.
     ```solidity
-    function ACCEPTS_SEALED_KEYS() external view returns (bool);
+    function ACCEPTS_KMS_SEALED_KEYS() external view returns (bool);
     ```*/
     #[allow(non_camel_case_types, non_snake_case, clippy::pub_underscore_fields)]
     #[derive(Clone)]
-    pub struct ACCEPTS_SEALED_KEYSCall;
+    pub struct ACCEPTS_KMS_SEALED_KEYSCall;
     #[derive(serde::Serialize, serde::Deserialize, Default, Debug, PartialEq, Eq, Hash)]
-    ///Container type for the return parameters of the [`ACCEPTS_SEALED_KEYS()`](ACCEPTS_SEALED_KEYSCall) function.
+    ///Container type for the return parameters of the [`ACCEPTS_KMS_SEALED_KEYS()`](ACCEPTS_KMS_SEALED_KEYSCall) function.
     #[allow(non_camel_case_types, non_snake_case, clippy::pub_underscore_fields)]
     #[derive(Clone)]
-    pub struct ACCEPTS_SEALED_KEYSReturn {
+    pub struct ACCEPTS_KMS_SEALED_KEYSReturn {
         #[allow(missing_docs)]
         pub _0: bool,
     }
@@ -3581,14 +3581,14 @@ pub mod ZkvmTeeRegistry {
             }
             #[automatically_derived]
             #[doc(hidden)]
-            impl ::core::convert::From<ACCEPTS_SEALED_KEYSCall> for UnderlyingRustTuple<'_> {
-                fn from(value: ACCEPTS_SEALED_KEYSCall) -> Self {
+            impl ::core::convert::From<ACCEPTS_KMS_SEALED_KEYSCall> for UnderlyingRustTuple<'_> {
+                fn from(value: ACCEPTS_KMS_SEALED_KEYSCall) -> Self {
                     ()
                 }
             }
             #[automatically_derived]
             #[doc(hidden)]
-            impl ::core::convert::From<UnderlyingRustTuple<'_>> for ACCEPTS_SEALED_KEYSCall {
+            impl ::core::convert::From<UnderlyingRustTuple<'_>> for ACCEPTS_KMS_SEALED_KEYSCall {
                 fn from(tuple: UnderlyingRustTuple<'_>) -> Self {
                     Self
                 }
@@ -3611,28 +3611,28 @@ pub mod ZkvmTeeRegistry {
             }
             #[automatically_derived]
             #[doc(hidden)]
-            impl ::core::convert::From<ACCEPTS_SEALED_KEYSReturn> for UnderlyingRustTuple<'_> {
-                fn from(value: ACCEPTS_SEALED_KEYSReturn) -> Self {
+            impl ::core::convert::From<ACCEPTS_KMS_SEALED_KEYSReturn> for UnderlyingRustTuple<'_> {
+                fn from(value: ACCEPTS_KMS_SEALED_KEYSReturn) -> Self {
                     (value._0,)
                 }
             }
             #[automatically_derived]
             #[doc(hidden)]
-            impl ::core::convert::From<UnderlyingRustTuple<'_>> for ACCEPTS_SEALED_KEYSReturn {
+            impl ::core::convert::From<UnderlyingRustTuple<'_>> for ACCEPTS_KMS_SEALED_KEYSReturn {
                 fn from(tuple: UnderlyingRustTuple<'_>) -> Self {
                     Self { _0: tuple.0 }
                 }
             }
         }
         #[automatically_derived]
-        impl alloy_sol_types::SolCall for ACCEPTS_SEALED_KEYSCall {
+        impl alloy_sol_types::SolCall for ACCEPTS_KMS_SEALED_KEYSCall {
             type Parameters<'a> = ();
             type Token<'a> = <Self::Parameters<'a> as alloy_sol_types::SolType>::Token<'a>;
             type Return = bool;
             type ReturnTuple<'a> = (alloy::sol_types::sol_data::Bool,);
             type ReturnToken<'a> = <Self::ReturnTuple<'a> as alloy_sol_types::SolType>::Token<'a>;
-            const SIGNATURE: &'static str = "ACCEPTS_SEALED_KEYS()";
-            const SELECTOR: [u8; 4] = [87u8, 243u8, 45u8, 77u8];
+            const SIGNATURE: &'static str = "ACCEPTS_KMS_SEALED_KEYS()";
+            const SELECTOR: [u8; 4] = [232u8, 127u8, 188u8, 49u8];
             #[inline]
             fn new<'a>(
                 tuple: <Self::Parameters<'a> as alloy_sol_types::SolType>::RustType,
@@ -3651,7 +3651,7 @@ pub mod ZkvmTeeRegistry {
             fn abi_decode_returns(data: &[u8]) -> alloy_sol_types::Result<Self::Return> {
                 <Self::ReturnTuple<'_> as alloy_sol_types::SolType>::abi_decode_sequence(data).map(
                     |r| {
-                        let r: ACCEPTS_SEALED_KEYSReturn = r.into();
+                        let r: ACCEPTS_KMS_SEALED_KEYSReturn = r.into();
                         r._0
                     },
                 )
@@ -3668,7 +3668,7 @@ pub mod ZkvmTeeRegistry {
                         config,
                     )
                     .map(|r| {
-                        let r: ACCEPTS_SEALED_KEYSReturn = r.into();
+                        let r: ACCEPTS_KMS_SEALED_KEYSReturn = r.into();
                         r._0
                     })
             }
@@ -7210,7 +7210,7 @@ pub mod ZkvmTeeRegistry {
     #[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
     pub enum ZkvmTeeRegistryCalls {
         #[allow(missing_docs)]
-        ACCEPTS_SEALED_KEYS(ACCEPTS_SEALED_KEYSCall),
+        ACCEPTS_KMS_SEALED_KEYS(ACCEPTS_KMS_SEALED_KEYSCall),
         #[allow(missing_docs)]
         DEFAULT_ADMIN_ROLE(DEFAULT_ADMIN_ROLECall),
         #[allow(missing_docs)]
@@ -7275,7 +7275,6 @@ pub mod ZkvmTeeRegistry {
             [54u8, 86u8, 138u8, 190u8],
             [63u8, 75u8, 168u8, 58u8],
             [79u8, 108u8, 24u8, 125u8],
-            [87u8, 243u8, 45u8, 77u8],
             [92u8, 151u8, 90u8, 187u8],
             [115u8, 108u8, 13u8, 91u8],
             [124u8, 74u8, 202u8, 191u8],
@@ -7288,6 +7287,7 @@ pub mod ZkvmTeeRegistry {
             [216u8, 228u8, 134u8, 137u8],
             [226u8, 171u8, 65u8, 128u8],
             [230u8, 58u8, 177u8, 233u8],
+            [232u8, 127u8, 188u8, 49u8],
             [250u8, 194u8, 99u8, 243u8],
             [251u8, 27u8, 205u8, 136u8],
         ];
@@ -7302,7 +7302,6 @@ pub mod ZkvmTeeRegistry {
             ::core::stringify!(renounceRole),
             ::core::stringify!(unpause),
             ::core::stringify!(allowMeasurement),
-            ::core::stringify!(ACCEPTS_SEALED_KEYS),
             ::core::stringify!(paused),
             ::core::stringify!(signers),
             ::core::stringify!(REVOKER_ROLE),
@@ -7315,6 +7314,7 @@ pub mod ZkvmTeeRegistry {
             ::core::stringify!(maxAgeMs),
             ::core::stringify!(disallowMeasurement),
             ::core::stringify!(PAUSER_ROLE),
+            ::core::stringify!(ACCEPTS_KMS_SEALED_KEYS),
             ::core::stringify!(nitroMeasurement),
             ::core::stringify!(isMeasurementAllowed),
         ];
@@ -7329,7 +7329,6 @@ pub mod ZkvmTeeRegistry {
             <renounceRoleCall as alloy_sol_types::SolCall>::SIGNATURE,
             <unpauseCall as alloy_sol_types::SolCall>::SIGNATURE,
             <allowMeasurementCall as alloy_sol_types::SolCall>::SIGNATURE,
-            <ACCEPTS_SEALED_KEYSCall as alloy_sol_types::SolCall>::SIGNATURE,
             <pausedCall as alloy_sol_types::SolCall>::SIGNATURE,
             <signersCall as alloy_sol_types::SolCall>::SIGNATURE,
             <REVOKER_ROLECall as alloy_sol_types::SolCall>::SIGNATURE,
@@ -7342,6 +7341,7 @@ pub mod ZkvmTeeRegistry {
             <maxAgeMsCall as alloy_sol_types::SolCall>::SIGNATURE,
             <disallowMeasurementCall as alloy_sol_types::SolCall>::SIGNATURE,
             <PAUSER_ROLECall as alloy_sol_types::SolCall>::SIGNATURE,
+            <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::SIGNATURE,
             <nitroMeasurementCall as alloy_sol_types::SolCall>::SIGNATURE,
             <isMeasurementAllowedCall as alloy_sol_types::SolCall>::SIGNATURE,
         ];
@@ -7372,8 +7372,8 @@ pub mod ZkvmTeeRegistry {
         #[inline]
         fn selector(&self) -> [u8; 4] {
             match self {
-                Self::ACCEPTS_SEALED_KEYS(_) => {
-                    <ACCEPTS_SEALED_KEYSCall as alloy_sol_types::SolCall>::SELECTOR
+                Self::ACCEPTS_KMS_SEALED_KEYS(_) => {
+                    <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::SELECTOR
                 }
                 Self::DEFAULT_ADMIN_ROLE(_) => {
                     <DEFAULT_ADMIN_ROLECall as alloy_sol_types::SolCall>::SELECTOR
@@ -7552,19 +7552,6 @@ pub mod ZkvmTeeRegistry {
                     allowMeasurement
                 },
                 {
-                    fn ACCEPTS_SEALED_KEYS(
-                        data: &[u8],
-                        config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistryCalls> {
-                        <ACCEPTS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
-                                data,
-                                config,
-                            )
-                            .map(ZkvmTeeRegistryCalls::ACCEPTS_SEALED_KEYS)
-                    }
-                    ACCEPTS_SEALED_KEYS
-                },
-                {
                     fn paused(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
@@ -7711,6 +7698,19 @@ pub mod ZkvmTeeRegistry {
                     PAUSER_ROLE
                 },
                 {
+                    fn ACCEPTS_KMS_SEALED_KEYS(
+                        data: &[u8],
+                        config: alloy_sol_types::abi::AbiDecoderConfig,
+                    ) -> alloy_sol_types::Result<ZkvmTeeRegistryCalls> {
+                        <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_decode_raw_with_config(
+                                data,
+                                config,
+                            )
+                            .map(ZkvmTeeRegistryCalls::ACCEPTS_KMS_SEALED_KEYS)
+                    }
+                    ACCEPTS_KMS_SEALED_KEYS
+                },
+                {
                     fn nitroMeasurement(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
@@ -7760,8 +7760,10 @@ pub mod ZkvmTeeRegistry {
         #[inline]
         fn abi_encoded_size(&self) -> usize {
             match self {
-                Self::ACCEPTS_SEALED_KEYS(inner) => {
-                    <ACCEPTS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_encoded_size(inner)
+                Self::ACCEPTS_KMS_SEALED_KEYS(inner) => {
+                    <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_encoded_size(
+                        inner,
+                    )
                 }
                 Self::DEFAULT_ADMIN_ROLE(inner) => {
                     <DEFAULT_ADMIN_ROLECall as alloy_sol_types::SolCall>::abi_encoded_size(inner)
@@ -7837,8 +7839,8 @@ pub mod ZkvmTeeRegistry {
         #[inline]
         fn abi_encode_raw(&self, out: &mut alloy_sol_types::private::Vec<u8>) {
             match self {
-                Self::ACCEPTS_SEALED_KEYS(inner) => {
-                    <ACCEPTS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_encode_raw(
+                Self::ACCEPTS_KMS_SEALED_KEYS(inner) => {
+                    <ACCEPTS_KMS_SEALED_KEYSCall as alloy_sol_types::SolCall>::abi_encode_raw(
                         inner, out,
                     )
                 }
@@ -7942,6 +7944,8 @@ pub mod ZkvmTeeRegistry {
         #[allow(missing_docs)]
         IssuedInFuture(IssuedInFuture),
         #[allow(missing_docs)]
+        KmsSealedKeyNotAccepted(KmsSealedKeyNotAccepted),
+        #[allow(missing_docs)]
         MalformedDocument(MalformedDocument),
         #[allow(missing_docs)]
         MeasurementNotAllowed(MeasurementNotAllowed),
@@ -7951,8 +7955,6 @@ pub mod ZkvmTeeRegistry {
         Revoked(Revoked),
         #[allow(missing_docs)]
         SafeCastOverflowedUintDowncast(SafeCastOverflowedUintDowncast),
-        #[allow(missing_docs)]
-        SealedKeyNotAccepted(SealedKeyNotAccepted),
     }
     impl ZkvmTeeRegistryErrors {
         /// All the selectors of this enum.
@@ -7974,10 +7976,10 @@ pub mod ZkvmTeeRegistry {
             [145u8, 204u8, 55u8, 188u8],
             [155u8, 219u8, 245u8, 118u8],
             [167u8, 68u8, 52u8, 140u8],
+            [173u8, 184u8, 58u8, 98u8],
             [182u8, 250u8, 139u8, 139u8],
             [217u8, 60u8, 6u8, 101u8],
             [226u8, 81u8, 125u8, 63u8],
-            [248u8, 65u8, 173u8, 205u8],
         ];
         /// The names of the variants in the same order as `SELECTORS`.
         pub const VARIANT_NAMES: &'static [&'static str] = &[
@@ -7993,10 +7995,10 @@ pub mod ZkvmTeeRegistry {
             ::core::stringify!(Expired),
             ::core::stringify!(MeasurementNotAllowed),
             ::core::stringify!(IssuedInFuture),
+            ::core::stringify!(KmsSealedKeyNotAccepted),
             ::core::stringify!(Revoked),
             ::core::stringify!(EnforcedPause),
             ::core::stringify!(AccessControlUnauthorizedAccount),
-            ::core::stringify!(SealedKeyNotAccepted),
         ];
         /// The signatures in the same order as `SELECTORS`.
         pub const SIGNATURES: &'static [&'static str] = &[
@@ -8012,10 +8014,10 @@ pub mod ZkvmTeeRegistry {
             <Expired as alloy_sol_types::SolError>::SIGNATURE,
             <MeasurementNotAllowed as alloy_sol_types::SolError>::SIGNATURE,
             <IssuedInFuture as alloy_sol_types::SolError>::SIGNATURE,
+            <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::SIGNATURE,
             <Revoked as alloy_sol_types::SolError>::SIGNATURE,
             <EnforcedPause as alloy_sol_types::SolError>::SIGNATURE,
             <AccessControlUnauthorizedAccount as alloy_sol_types::SolError>::SIGNATURE,
-            <SealedKeyNotAccepted as alloy_sol_types::SolError>::SIGNATURE,
         ];
         /// Returns the signature for the given selector, if known.
         #[inline]
@@ -8062,6 +8064,9 @@ pub mod ZkvmTeeRegistry {
                 Self::InvalidMaxAge(_) => <InvalidMaxAge as alloy_sol_types::SolError>::SELECTOR,
                 Self::InvalidPcr(_) => <InvalidPcr as alloy_sol_types::SolError>::SELECTOR,
                 Self::IssuedInFuture(_) => <IssuedInFuture as alloy_sol_types::SolError>::SELECTOR,
+                Self::KmsSealedKeyNotAccepted(_) => {
+                    <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::SELECTOR
+                }
                 Self::MalformedDocument(_) => {
                     <MalformedDocument as alloy_sol_types::SolError>::SELECTOR
                 }
@@ -8072,9 +8077,6 @@ pub mod ZkvmTeeRegistry {
                 Self::Revoked(_) => <Revoked as alloy_sol_types::SolError>::SELECTOR,
                 Self::SafeCastOverflowedUintDowncast(_) => {
                     <SafeCastOverflowedUintDowncast as alloy_sol_types::SolError>::SELECTOR
-                }
-                Self::SealedKeyNotAccepted(_) => {
-                    <SealedKeyNotAccepted as alloy_sol_types::SolError>::SELECTOR
                 }
             }
         }
@@ -8257,6 +8259,19 @@ pub mod ZkvmTeeRegistry {
                     IssuedInFuture
                 },
                 {
+                    fn KmsSealedKeyNotAccepted(
+                        data: &[u8],
+                        config: alloy_sol_types::abi::AbiDecoderConfig,
+                    ) -> alloy_sol_types::Result<ZkvmTeeRegistryErrors> {
+                        <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::abi_decode_raw_with_config(
+                                data,
+                                config,
+                            )
+                            .map(ZkvmTeeRegistryErrors::KmsSealedKeyNotAccepted)
+                    }
+                    KmsSealedKeyNotAccepted
+                },
+                {
                     fn Revoked(
                         data: &[u8],
                         config: alloy_sol_types::abi::AbiDecoderConfig,
@@ -8292,19 +8307,6 @@ pub mod ZkvmTeeRegistry {
                             .map(ZkvmTeeRegistryErrors::AccessControlUnauthorizedAccount)
                     }
                     AccessControlUnauthorizedAccount
-                },
-                {
-                    fn SealedKeyNotAccepted(
-                        data: &[u8],
-                        config: alloy_sol_types::abi::AbiDecoderConfig,
-                    ) -> alloy_sol_types::Result<ZkvmTeeRegistryErrors> {
-                        <SealedKeyNotAccepted as alloy_sol_types::SolError>::abi_decode_raw_with_config(
-                                data,
-                                config,
-                            )
-                            .map(ZkvmTeeRegistryErrors::SealedKeyNotAccepted)
-                    }
-                    SealedKeyNotAccepted
                 },
             ];
             let Ok(idx) = Self::SELECTORS.binary_search(&selector) else {
@@ -8370,6 +8372,11 @@ pub mod ZkvmTeeRegistry {
                         inner,
                     )
                 }
+                Self::KmsSealedKeyNotAccepted(inner) => {
+                    <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::abi_encoded_size(
+                        inner,
+                    )
+                }
                 Self::MalformedDocument(inner) => {
                     <MalformedDocument as alloy_sol_types::SolError>::abi_encoded_size(
                         inner,
@@ -8388,11 +8395,6 @@ pub mod ZkvmTeeRegistry {
                 }
                 Self::SafeCastOverflowedUintDowncast(inner) => {
                     <SafeCastOverflowedUintDowncast as alloy_sol_types::SolError>::abi_encoded_size(
-                        inner,
-                    )
-                }
-                Self::SealedKeyNotAccepted(inner) => {
-                    <SealedKeyNotAccepted as alloy_sol_types::SolError>::abi_encoded_size(
                         inner,
                     )
                 }
@@ -8435,6 +8437,11 @@ pub mod ZkvmTeeRegistry {
                 Self::IssuedInFuture(inner) => {
                     <IssuedInFuture as alloy_sol_types::SolError>::abi_encode_raw(inner, out)
                 }
+                Self::KmsSealedKeyNotAccepted(inner) => {
+                    <KmsSealedKeyNotAccepted as alloy_sol_types::SolError>::abi_encode_raw(
+                        inner, out,
+                    )
+                }
                 Self::MalformedDocument(inner) => {
                     <MalformedDocument as alloy_sol_types::SolError>::abi_encode_raw(inner, out)
                 }
@@ -8451,9 +8458,6 @@ pub mod ZkvmTeeRegistry {
                     <SafeCastOverflowedUintDowncast as alloy_sol_types::SolError>::abi_encode_raw(
                         inner, out,
                     )
-                }
-                Self::SealedKeyNotAccepted(inner) => {
-                    <SealedKeyNotAccepted as alloy_sol_types::SolError>::abi_encode_raw(inner, out)
                 }
             }
         }
@@ -8568,6 +8572,15 @@ pub mod ZkvmTeeRegistry {
                 nowMs: now_ms,
             })
         }
+        /**Creates a [`KmsSealedKeyNotAccepted`] error.
+
+        ```solidity
+        error KmsSealedKeyNotAccepted()
+        ```*/
+        #[inline]
+        pub fn kms_sealed_key_not_accepted() -> Self {
+            Self::KmsSealedKeyNotAccepted(KmsSealedKeyNotAccepted)
+        }
         /**Creates a [`MalformedDocument`] error.
 
         ```solidity
@@ -8624,15 +8637,6 @@ pub mod ZkvmTeeRegistry {
                 bits: bits,
                 value: value,
             })
-        }
-        /**Creates a [`SealedKeyNotAccepted`] error.
-
-        ```solidity
-        error SealedKeyNotAccepted()
-        ```*/
-        #[inline]
-        pub fn sealed_key_not_accepted() -> Self {
-            Self::SealedKeyNotAccepted(SealedKeyNotAccepted)
         }
     }
     ///Container for all the [`ZkvmTeeRegistry`](self) events.
@@ -9251,11 +9255,11 @@ pub mod ZkvmTeeRegistry {
         ) -> alloy_contract::SolCallBuilder<&P, C, N> {
             alloy_contract::SolCallBuilder::new_sol(&self.provider, &self.address, call)
         }
-        ///Creates a new call builder for the [`ACCEPTS_SEALED_KEYS`] function.
-        pub fn ACCEPTS_SEALED_KEYS(
+        ///Creates a new call builder for the [`ACCEPTS_KMS_SEALED_KEYS`] function.
+        pub fn ACCEPTS_KMS_SEALED_KEYS(
             &self,
-        ) -> alloy_contract::SolCallBuilder<&P, ACCEPTS_SEALED_KEYSCall, N> {
-            self.call_builder(&ACCEPTS_SEALED_KEYSCall)
+        ) -> alloy_contract::SolCallBuilder<&P, ACCEPTS_KMS_SEALED_KEYSCall, N> {
+            self.call_builder(&ACCEPTS_KMS_SEALED_KEYSCall)
         }
         ///Creates a new call builder for the [`DEFAULT_ADMIN_ROLE`] function.
         pub fn DEFAULT_ADMIN_ROLE(

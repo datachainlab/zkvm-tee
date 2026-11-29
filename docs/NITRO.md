@@ -91,9 +91,9 @@ zkvm-tee nitro status vsock:16:5005
 ```
 
 `init` and `identity` verify the document under the AWS Nitro root and print the measurement and
-key it attests, and whether the enclave sealed the key. `--measurement` also admits the key: the
-document must name that measurement digest. How long the key counts is an onchain registry's
-`maxAgeMs` policy
+signer. The `kms_sealed` field tells whether the enclave sealed the signing key at generation
+with a KMS data key. With `--measurement`, the command also checks that the document names the
+given measurement digest. The registry's `maxAgeMs` policy determines the key's lifetime
 ([replace a signing key](#replace-a-signing-key)). `status` checks the enclave's protocol and
 reports its load ([check an enclave](#check-an-enclave)); before `init` it fails with the enclave's
 answer that it waits for `Init`.
@@ -254,8 +254,8 @@ The API is JSON:
 - `GET /health`: `200` if the enclave answered the server's last check, within the last 15
   seconds; `503` if not. The server checks every five seconds, so the route takes no token and its
   requests never reach the enclave.
-- `GET /v1/identity`: the generation document, in base64, and the measurement, signer and issue
-  time it attests, and whether the key is sealed, for registration and for clients.
+- `GET /v1/identity`: the generation document in base64, its measurement, signer, issue time
+  and the same `kms_sealed` flag as `nitro identity --json`.
 - `GET /v1/status`: the enclave's status, and the server's executions and their limit.
 - `POST /v1/attest` with `{"program": "leaf", "stdin": [...], "peers": [...],
   "claim_document": true}`, or `{"program": {"elf": ...}, ...}` under `untrusted`, where the ELF,
@@ -305,8 +305,9 @@ under no KMS key that its host names, and asks for its data keys under the encry
 `zkvm-tee=sealing`: KMS opens for it only what was encrypted under that context, which is
 [kept for sealing](#permissions).
 
-The generation document of a sealed key says that the key is sealed: `init` and `identity` print
-it, and a registry deployed with `--no-sealed-keys` does not register the key
+The host stores the encrypted signing key and the wrapped data key in the sealed file.
+Restoration needs both that file and access to KMS. Once booted, the enclave signs receipts
+locally. A registry deployed with `--no-kms-sealed-keys` refuses these signing keys
 ([registration](../contracts/README.md#registration)).
 
 ### Permissions

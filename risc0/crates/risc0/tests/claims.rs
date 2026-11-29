@@ -52,7 +52,7 @@ fn a_claim_document_checks_against_the_claim_of_its_image_and_journal() {
     let policy = Policy {
         measurements: [MeasurementDigest::from(bytes32(MEASUREMENT))].into(),
         max_age_ms: 86_400_000,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let (image, journal) = (
         Digest::from(bytes32(LEAF_IMAGE)),
@@ -93,7 +93,7 @@ fn a_receipt_checks_against_the_claim_of_its_image_and_journal() {
     let signer = Signer {
         measurement,
         address: address(key.verifying_key()),
-        sealed: false,
+        kms_sealed: false,
         kind: PlatformKind::Nitro,
         issued_at_ms: 0,
         expires_at_ms: 100,
@@ -101,7 +101,7 @@ fn a_receipt_checks_against_the_claim_of_its_image_and_journal() {
     let policy = Policy {
         measurements: [measurement].into(),
         max_age_ms: 100,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let (image, journal) = (Digest::from([7; 32]), b"journal");
     let claim = ok_claim_digest(image, journal_digest(journal));

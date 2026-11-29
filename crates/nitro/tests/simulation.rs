@@ -41,7 +41,7 @@ fn policy(platform: &SimulatedNsm) -> Policy {
     Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: 1_000,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     }
 }
 
@@ -247,26 +247,26 @@ fn a_sealed_keys_document_admits_its_key_only_where_sealed_keys_count() {
     let policy = policy(&platform);
     let signer = [5; 20];
     let sealed = platform
-        .attest(&ReportData::sealed_key_document(signer), &[])
+        .attest(&ReportData::kms_sealed_key_document(signer), &[])
         .unwrap();
     assert_eq!(
         policy.admit(&verifiers, &sealed, NOW),
-        Err(AdmissionError::SealedKey)
+        Err(AdmissionError::KmsSealedKey)
     );
     let sealing = Policy {
-        sealed_keys: true,
+        accept_kms_sealed_keys: true,
         ..policy.clone()
     };
     let admitted = sealing.admit(&verifiers, &sealed, NOW).unwrap();
-    assert_eq!((admitted.address, admitted.sealed), (signer, true));
+    assert_eq!((admitted.address, admitted.kms_sealed), (signer, true));
     // A key that stays in its enclave is admitted either way, and as such.
     let unsealed = evidence(&platform, 5);
     for either in [&policy, &sealing] {
-        assert!(!either.admit(&verifiers, &unsealed, NOW).unwrap().sealed);
+        assert!(!either.admit(&verifiers, &unsealed, NOW).unwrap().kms_sealed);
     }
     // The signer is checked before the sealing, and the time after it.
     let no_signer = platform
-        .attest(&ReportData::sealed_key_document([0; 20]), &[])
+        .attest(&ReportData::kms_sealed_key_document([0; 20]), &[])
         .unwrap();
     assert_eq!(
         policy.admit(&verifiers, &no_signer, NOW),
@@ -274,7 +274,7 @@ fn a_sealed_keys_document_admits_its_key_only_where_sealed_keys_count() {
     );
     assert_eq!(
         policy.admit(&verifiers, &sealed, NOW - 1),
-        Err(AdmissionError::SealedKey)
+        Err(AdmissionError::KmsSealedKey)
     );
     assert!(matches!(
         sealing.admit(&verifiers, &sealed, NOW - 1),

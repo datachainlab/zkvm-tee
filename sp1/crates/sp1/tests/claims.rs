@@ -23,7 +23,7 @@ fn signer(key: &SigningKey, measurement: MeasurementDigest) -> Signer {
     Signer {
         measurement,
         address: address(key.verifying_key()),
-        sealed: false,
+        kms_sealed: false,
         kind: PlatformKind::Nitro,
         issued_at_ms: 0,
         expires_at_ms: 100,
@@ -37,7 +37,7 @@ fn a_receipt_checks_against_the_claim_of_its_key_and_public_values() {
     let policy = Policy {
         measurements: [measurement].into(),
         max_age_ms: 100,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let claim = claim_digest(VKEY, public_values_digest(b"public values"));
     let receipt = TeeReceipt::sign(&key, claim, PeerTimes::NONE);
@@ -81,7 +81,7 @@ fn a_claim_document_checks_against_the_claim_of_its_key_and_public_values() {
     let policy = Policy {
         measurements: [nsm.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let check = |vkey, public_values: &[u8]| {
         verify_claim_document(

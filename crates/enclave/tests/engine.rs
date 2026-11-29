@@ -47,7 +47,7 @@ fn the_runtime_signs_the_engines_claim_and_passes_it_admitted_peers() {
     let policy = Policy {
         measurements: [platform.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,
-        sealed_keys: false,
+        accept_kms_sealed_keys: false,
     };
     let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
 

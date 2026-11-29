@@ -14,8 +14,8 @@ contract ZkvmTeeRegistrarRegistry is ZkvmTeeRegistry {
     /// @dev The proof is not empty.
     error InvalidProof();
 
-    constructor(address admin, uint64 maxAgeMs_, bool acceptsSealedKeys_)
-        ZkvmTeeRegistry(admin, maxAgeMs_, acceptsSealedKeys_)
+    constructor(address admin, uint64 maxAgeMs_, bool acceptsKmsSealedKeys_)
+        ZkvmTeeRegistry(admin, maxAgeMs_, acceptsKmsSealedKeys_)
     {}
 
     function _authenticate(bytes calldata, bytes calldata proof) internal view override {
