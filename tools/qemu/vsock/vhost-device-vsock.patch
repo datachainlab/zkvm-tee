@@ -1,0 +1,13 @@
+--- a/vhost-device-vsock/src/thread_backend.rs
++++ b/vhost-device-vsock/src/thread_backend.rs
+@@ -332,7 +332,9 @@
+         #[allow(irrefutable_let_patterns)]
+         if let BackendType::UnixDomainSocket(_) = &self.backend_info {
+             let dst_cid = pkt.dst_cid();
+-            if dst_cid != VSOCK_HOST_CID {
++            // A Nitro enclave reaches its parent instance at CID 3. Take such a connection as one
++            // to the host, so that it reaches the host's Unix socket of its port.
++            if dst_cid != VSOCK_HOST_CID && dst_cid != 3 {
+                 let cid_map = self.cid_map.read().unwrap();
+                 if cid_map.contains_key(&dst_cid) {
+                     let (sibling_raw_pkts_queue_opt, sibling_groups_set, sibling_event_fd) =
