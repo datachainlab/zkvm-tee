@@ -70,7 +70,7 @@ fn anvil(timestamp: Option<u64>) -> AnvilInstance {
 /// Anvil ten seconds after the generation document was issued, while its leaf is valid.
 fn anvil_at_generation() -> AnvilInstance {
     let document = std::fs::read(GENERATION).unwrap();
-    let issued_ms = KeyDocument::verify(&document, Root::Aws)
+    let issued_ms = KeyDocument::verify(&document, Root::AWS)
         .unwrap()
         .issued_at_ms;
     anvil(Some(issued_ms / 1000 + 10))
@@ -358,7 +358,7 @@ async fn seal_verification_respects_measurement_pause_and_revocation() {
     } = simulated(&anvil).await;
     let registry = deployment.registry.to_string();
     let generation =
-        KeyDocument::verify(&std::fs::read(&document).unwrap(), Root::Simulation).unwrap();
+        KeyDocument::verify(&std::fs::read(&document).unwrap(), Root::SIMULATION).unwrap();
     let measurement = generation.measurement.to_string();
 
     // Its seal verifies with the mock ZK verifier's seal of the same claim, and not alone.
@@ -885,7 +885,7 @@ async fn nitro_validator_registration_caches_the_certificate_chain() {
     ];
     let registered = register(&anvil, 1, &args).await.unwrap();
     let document = std::fs::read(GENERATION).unwrap();
-    let key = KeyDocument::verify(&document, Root::Aws).unwrap();
+    let key = KeyDocument::verify(&document, Root::AWS).unwrap();
     assert_eq!(registered.signer, key.signer);
     assert_eq!(registered.expires_at_ms, key.issued_at_ms + KEY_LIFETIME_MS);
     // Every CA below the root, then the leaf, then the registration, each within one
@@ -953,7 +953,7 @@ async fn no_certificate_is_paid_for_a_key_the_registry_refuses() {
         .await
         .unwrap();
     let document = std::fs::read(GENERATION).unwrap();
-    let signer = KeyDocument::verify(&document, Root::Aws)
+    let signer = KeyDocument::verify(&document, Root::AWS)
         .unwrap()
         .signer
         .to_string();
@@ -986,7 +986,7 @@ async fn no_certificate_is_paid_for_a_key_the_registry_refuses() {
 #[tokio::test]
 async fn nitro_validator_checks_kms_sealed_key_policy_before_caching() {
     let document = std::fs::read(KMS_SEALED_GENERATION).unwrap();
-    let key = KeyDocument::verify(&document, Root::Aws).unwrap();
+    let key = KeyDocument::verify(&document, Root::AWS).unwrap();
     assert!(key.kms_sealed);
     // Ten seconds after the document was issued, while its leaf is valid.
     let anvil = anvil(Some(key.issued_at_ms / 1000 + 10));
@@ -1061,7 +1061,7 @@ async fn registration_requires_registrar_role() {
     .unwrap();
     let registered = register(&anvil, 1, &args).await.unwrap();
     let document = std::fs::read(GENERATION).unwrap();
-    let key = KeyDocument::verify(&document, Root::Aws).unwrap();
+    let key = KeyDocument::verify(&document, Root::AWS).unwrap();
     assert_eq!(registered.signer, key.signer);
     assert_eq!(registered.expires_at_ms, key.issued_at_ms + KEY_LIFETIME_MS);
     assert_eq!(registered.transactions.len(), 1);
@@ -1070,7 +1070,7 @@ async fn registration_requires_registrar_role() {
 
 #[test]
 fn only_key_documents_register() {
-    let error = KeyDocument::verify(CLAIM, Root::Aws).unwrap_err();
+    let error = KeyDocument::verify(CLAIM, Root::AWS).unwrap_err();
     assert!(error.to_string().contains("not a key document"), "{error}");
     let chain = Chain::of(CLAIM).unwrap();
     assert_eq!(chain.cabundle[0], zkvm_tee_nitro::document::AWS_NITRO_ROOT);

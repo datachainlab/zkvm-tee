@@ -146,7 +146,9 @@ code. The coordinator does not repeat that computation independently. See the
 
 A peer supplies an NSM claim document, not its receipt-signing key's signature. The receiving
 enclave checks the platform signature and certificate chain, issue time against trusted platform
-time, and binding to the claim and inherited peer time. SP1 additionally checks that the peer's
+time, and binding to the claim and inherited peer time. The chain must start with the root
+certificate of the enclave's own NSM documents: on Nitro, the AWS Nitro root, which the host
+cannot choose. The image names no root. SP1 additionally checks that the peer's
 program key and public-values digest produce the attested claim. Peers must have the same
 measurement as the receiving enclave; a registry permitting several measurements does not
 permit composition between them.

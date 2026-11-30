@@ -6,8 +6,10 @@
 //! generated and sealed under a KMS key that the enclave creates, or restored from a sealed key.
 //! KMS requests go over this enclave's TLS through the parent's vsock proxy, and the parent
 //! signs them on the `Init` connection.
-//! Peers' claim documents are verified against the AWS Nitro root and must name this enclave's
-//! measurement. Output goes to the console, which only a debug enclave shows.
+//! Peers' claim documents are verified under the root of this enclave's own NSM documents, which
+//! on Nitro is the AWS Nitro root, and must name this enclave's measurement. The enclave names
+//! no root, and takes none from its parent. Output goes to the console, which only a debug
+//! enclave shows.
 use anyhow::{Context, Result, bail};
 use std::{io, path::PathBuf, sync::Arc};
 use vsock::{VMADDR_CID_ANY, VsockListener, VsockStream};
@@ -113,7 +115,9 @@ pub fn run<E: Engine + 'static>(
     crate::startup::harden()?;
     let options = options(name)?;
     let platform = NsmPlatform::open()?;
-    let verifiers = Verifiers::default().with(NitroVerifier);
+    let root = platform.root().clone();
+    println!("NSM root {}", hex::encode(root.sha256()));
+    let verifiers = Verifiers::default().with(NitroVerifier::new(root));
     let config = Config::default();
     let server = ServerConfig::default();
     let listener = Vsock(VsockListener::bind_with_cid_port(

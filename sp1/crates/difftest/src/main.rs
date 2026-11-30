@@ -29,7 +29,7 @@ use zk::{Expected, Light, Mode, Proven, ProvenNode, ProverKind, Zk};
 use zkvm_tee_attest::{Ephemeral, Platform as _, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ChildRef, ErrorCode};
@@ -199,7 +199,7 @@ impl Tee {
         };
         let registry = Registry::new(
             policy.clone(),
-            Verifiers::default().with(SimulatedNitroVerifier),
+            Verifiers::default().with(NitroVerifier::simulated()),
         )?;
         Ok(Self {
             platform,
@@ -211,7 +211,7 @@ impl Tee {
     fn boot(&mut self) -> Result<SimEnclave> {
         let (enclave, document) = Enclave::boot(
             Arc::clone(&self.platform),
-            Verifiers::default().with(SimulatedNitroVerifier),
+            Verifiers::default().with(NitroVerifier::simulated()),
             Engine::new(
                 ReleaseAdapter::new(InProcess, CoreSetup::new()?),
                 Limits::default(),

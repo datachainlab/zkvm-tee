@@ -2,9 +2,9 @@
 //! envelope and payload, whose chain starts with a simulation root instead of the AWS Nitro root.
 //!
 //! The root's key is public ([`ROOT_SEED`]): anyone can make a document under it, so a document
-//! proves nothing. Only [`Root::Simulation`](crate::document::Root::Simulation) and
-//! [`SimulatedNitroVerifier`](crate::SimulatedNitroVerifier) trust it, and they exist, like this
-//! module, only with the `sim` feature, which the Nitro enclave does not enable.
+//! proves nothing. Only [`Root::SIMULATION`](crate::document::Root::SIMULATION) and
+//! [`NitroVerifier::simulated`](crate::NitroVerifier::simulated) name it, and they exist, like
+//! this module, only with the `sim` feature, which the Nitro enclave does not enable.
 //!
 //! A [`SimulatedNsm`] makes documents as the NSM does: a leaf certificate, valid for three hours,
 //! at its first document, and a new one at the first document after it ends (its key, like the

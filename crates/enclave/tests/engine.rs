@@ -7,7 +7,7 @@ use toy::{Given, ToyAttested, ToyEngine, request};
 use zkvm_tee_attest::{Ephemeral, Platform, Policy, Verifiers, verify_claim_document};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ErrorCode, ErrorReport, PeerClaim};
@@ -21,7 +21,7 @@ fn boot(platform: &Arc<SimulatedNsm>) -> (TestEnclave, Evidence, Given) {
     let given = Given::default();
     let (enclave, document) = Enclave::boot(
         Arc::clone(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
         ToyEngine {
             given: Arc::clone(&given),
             panics: false,
@@ -49,7 +49,7 @@ fn runtime_signs_engine_claims_and_preserves_peer_order() {
         max_age_ms: 60_000,
         accept_kms_sealed_keys: false,
     };
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
 
     // A leaf: the claim the engine gives is signed, and attested by a claim document on request.
     let leaf = enclave.attest(&request(b"leaf", Vec::new(), true)).unwrap();

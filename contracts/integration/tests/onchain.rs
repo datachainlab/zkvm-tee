@@ -19,7 +19,7 @@ use zkvm_tee_contracts_integration::{
     Anvil, GENERATION, HELLO, KMS_SEALED_GENERATION, PROBE, annotated, artifact, bytes, re_encoded,
 };
 use zkvm_tee_nitro::{
-    NitroVerifier, SimulatedNitroVerifier, document,
+    NitroVerifier, document,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_registry_model::{InvalidMaxAge, RegisterError, Registry};
@@ -417,7 +417,11 @@ fn admit(policy: &Policy, document: &[u8], now_ms: u64) -> Result<Signer, Admiss
         kind: PlatformKind::Nitro,
         document: document.to_vec(),
     };
-    policy.admit(&Verifiers::default().with(NitroVerifier), &evidence, now_ms)
+    policy.admit(
+        &Verifiers::default().with(NitroVerifier::default()),
+        &evidence,
+        now_ms,
+    )
 }
 
 #[test]
@@ -471,7 +475,8 @@ fn zkvm_tee_documents_register_as_the_policy_admits_them() {
             .signer,
         Address::from(expected.address)
     );
-    let mut model = Registry::new(policy, Verifiers::default().with(NitroVerifier)).unwrap();
+    let mut model =
+        Registry::new(policy, Verifiers::default().with(NitroVerifier::default())).unwrap();
     let evidence = Evidence {
         kind: PlatformKind::Nitro,
         document: GENERATION.to_vec(),
@@ -568,7 +573,7 @@ fn only_the_address_after_the_kind_registers_as_the_policy_admits_it() {
         max_age_ms: HOUR_MS,
         accept_kms_sealed_keys: false,
     };
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     // The signer is the address after the kind, whatever the document's key field holds.
     let key_document = platform
         .attest(&ReportData::key_document(signer), &other)
@@ -681,7 +686,7 @@ fn measurement_check_precedes_kms_sealed_key_policy() {
     );
     let measurement = platform.measurement().unwrap().digest();
     let now = issued_ms / 1000 + 10;
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let sealed = platform
         .attest(&ReportData::kms_sealed_key_document([7; 20]), &[])
         .unwrap();
@@ -712,7 +717,7 @@ fn kms_sealed_keys_register_as_the_policy_admits_them() {
     );
     let (signer, other) = ([7; 20], [8; 20]);
     let now = issued_ms / 1000 + 10;
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let sealed = platform
         .attest(&ReportData::kms_sealed_key_document(signer), &[])
         .unwrap();
@@ -986,8 +991,11 @@ fn register_everywhere(enclave: &SigningKey, k: u64) -> Registered {
         max_age_ms: k,
         accept_kms_sealed_keys: false,
     };
-    let mut model =
-        Registry::new(policy, Verifiers::default().with(SimulatedNitroVerifier)).unwrap();
+    let mut model = Registry::new(
+        policy,
+        Verifiers::default().with(NitroVerifier::simulated()),
+    )
+    .unwrap();
     assert_eq!(model.register(&evidence, now * 1000), Ok(signer));
     assert!(deployment.is_active(signer, PeerTimes::NONE));
     assert_eq!(

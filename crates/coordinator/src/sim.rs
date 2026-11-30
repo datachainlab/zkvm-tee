@@ -18,7 +18,7 @@ use zkvm_tee_attest::{Ephemeral, Verifiers};
 use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{Config, Enclave, await_init, serve};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::Engine;
@@ -99,7 +99,7 @@ fn serve_with<E: Engine + 'static>(
     options: &Options,
 ) -> Result<()> {
     let platform = SimulatedNsm::new(SimulatedNsm::pcrs(identity), Clock::System);
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let config = Config::default();
     let server = ServerConfig::default();
     let listener = TcpListener::bind(&options.listen)?;

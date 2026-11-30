@@ -1,5 +1,5 @@
 //! The NSM inside a Nitro enclave: evidence, measurement, trusted time and the RNG check.
-use crate::document;
+use crate::document::{self, Root};
 use aws_nitro_enclaves_nsm_api::{
     api::{Request, Response},
     driver,
@@ -26,12 +26,15 @@ const CLOCK_REFRESH: Duration = Duration::from_secs(600);
 /// - Evidence: an attestation document with the report data in `user_data`, the RSA key of a
 ///   KMS request in `public_key` (key and claim documents have none), and no `nonce`.
 /// - Measurement: PCR0–2, which must be locked.
+/// - Root: the certificate that the chains of its documents start with. The first document is
+///   verified under it.
 /// - Trusted time: the timestamp of an NSM document, advanced by the monotonic clock and read
 ///   again every ten minutes. The host clock is never used.
 pub struct NsmPlatform {
     /// NSM requests are serialised.
-    fd: Mutex<i32>,
+    nsm: Mutex<Nsm>,
     measurement: Measurement,
+    root: Root,
     clock: Mutex<(u64, Instant)>,
 }
 
@@ -39,36 +42,12 @@ fn error(message: impl Into<String>) -> PlatformError {
     PlatformError(message.into())
 }
 
-impl NsmPlatform {
-    /// Open the NSM, read PCR0–2 and take the time from a first document.
-    /// # Errors
-    /// No NSM, an unlocked PCR, or an NSM error.
-    pub fn open() -> Result<Self, PlatformError> {
-        let fd = driver::nsm_init();
-        if fd < 0 {
-            return Err(error("cannot open the NSM"));
-        }
-        let mut platform = Self {
-            fd: Mutex::new(fd),
-            measurement: Measurement::Nitro {
-                pcr0: [0; 48],
-                pcr1: [0; 48],
-                pcr2: [0; 48],
-            },
-            clock: Mutex::new((0, Instant::now())),
-        };
-        platform.measurement = Measurement::Nitro {
-            pcr0: platform.pcr(0)?,
-            pcr1: platform.pcr(1)?,
-            pcr2: platform.pcr(2)?,
-        };
-        platform.clock = Mutex::new((platform.nsm_time()?, Instant::now()));
-        Ok(platform)
-    }
+/// The NSM's device, closed when this goes.
+struct Nsm(i32);
 
+impl Nsm {
     fn request(&self, request: Request) -> Result<Response, PlatformError> {
-        let fd = self.fd.lock().map_err(|_| error("NSM lock poisoned"))?;
-        match driver::nsm_process_request(*fd, request) {
+        match driver::nsm_process_request(self.0, request) {
             Response::Error(code) => Err(error(format!("NSM: {code:?}"))),
             response => Ok(response),
         }
@@ -99,6 +78,67 @@ impl NsmPlatform {
             Response::Attestation { document } => Ok(document),
             _ => Err(error("unexpected NSM response to Attestation")),
         }
+    }
+}
+
+impl Drop for Nsm {
+    fn drop(&mut self) {
+        driver::nsm_exit(self.0);
+    }
+}
+
+impl NsmPlatform {
+    /// Open the NSM, read PCR0–2, and take the root and the time from a first document, which
+    /// must verify under that root.
+    /// # Errors
+    /// No NSM, an unlocked PCR, an NSM error, or a first document that does not verify under
+    /// the root that it carries.
+    pub fn open() -> Result<Self, PlatformError> {
+        let fd = driver::nsm_init();
+        if fd < 0 {
+            return Err(error("cannot open the NSM"));
+        }
+        let nsm = Nsm(fd);
+        let measurement = Measurement::Nitro {
+            pcr0: nsm.pcr(0)?,
+            pcr1: nsm.pcr(1)?,
+            pcr2: nsm.pcr(2)?,
+        };
+        let invalid = |invalid| error(format!("NSM document: {invalid}"));
+        let first = nsm.document(None, None)?;
+        // The clock runs from the document's arrival. Running from the end of the verification,
+        // it would lag the NSM's by the time that the verification takes.
+        let arrived = Instant::now();
+        let root = Root::of(&first).map_err(invalid)?;
+        let issued_ms = document::verify_under(&first, root.clone())
+            .map_err(invalid)?
+            .document
+            .timestamp_ms;
+        Ok(Self {
+            nsm: Mutex::new(nsm),
+            measurement,
+            root,
+            clock: Mutex::new((issued_ms, arrived)),
+        })
+    }
+
+    /// The root of this NSM's documents: the first certificate of their chains. An enclave
+    /// verifies its peers' documents under it, and names no root itself. On Nitro it is the AWS
+    /// Nitro root, and the host cannot make it another.
+    #[must_use]
+    pub const fn root(&self) -> &Root {
+        &self.root
+    }
+
+    fn document(
+        &self,
+        user_data: Option<Vec<u8>>,
+        public_key: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, PlatformError> {
+        self.nsm
+            .lock()
+            .map_err(|_| error("NSM lock poisoned"))?
+            .document(user_data, public_key)
     }
 
     /// The timestamp of a fresh document. It comes straight from the NSM, so it is read
@@ -157,13 +197,5 @@ impl Platform for NsmPlatform {
             )));
         }
         Ok(())
-    }
-}
-
-impl Drop for NsmPlatform {
-    fn drop(&mut self) {
-        if let Ok(fd) = self.fd.get_mut() {
-            driver::nsm_exit(*fd);
-        }
     }
 }

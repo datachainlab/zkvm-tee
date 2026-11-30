@@ -10,7 +10,7 @@ use std::{
 use zkvm_tee_attest::{Platform, Policy, Verifiers};
 use zkvm_tee_host::{Client, ClientError, Stream};
 use zkvm_tee_nitro::{
-    NitroVerifier, SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{DEFAULT_MAX_FRAME, ErrorCode, PROTOCOL_VERSION};
@@ -54,7 +54,7 @@ fn attest_and_verify(client: &mut Client<Stream<TcpStream>, Sp1>, document: &Evi
     // The generation document, which the host kept, admits the key: the enclave's measurement.
     let signer = policy
         .admit(
-            &Verifiers::default().with(SimulatedNitroVerifier),
+            &Verifiers::default().with(NitroVerifier::simulated()),
             document,
             platform.now_ms(),
         )
@@ -63,7 +63,7 @@ fn attest_and_verify(client: &mut Client<Stream<TcpStream>, Sp1>, document: &Evi
     assert!(
         policy
             .admit(
-                &Verifiers::default().with(NitroVerifier),
+                &Verifiers::default().with(NitroVerifier::default()),
                 document,
                 platform.now_ms(),
             )

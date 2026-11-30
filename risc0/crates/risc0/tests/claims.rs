@@ -40,7 +40,7 @@ fn nitro_claim_fixtures_match_guest_ok_claims() {
 
 #[test]
 fn claim_document_binds_image_and_journal() {
-    let verifiers = Verifiers::default().with(zkvm_tee_nitro::NitroVerifier);
+    let verifiers = Verifiers::default().with(zkvm_tee_nitro::NitroVerifier::default());
     let document = Evidence {
         kind: PlatformKind::Nitro,
         document: LEAF_DOCUMENT.to_vec(),

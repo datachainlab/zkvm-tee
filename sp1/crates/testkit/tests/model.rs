@@ -3,7 +3,7 @@
 use k256::ecdsa::SigningKey;
 use zkvm_tee_attest::{Platform, Policy, Verifiers};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_registry_model::Registry;
@@ -31,8 +31,11 @@ fn registered(key: &SigningKey) -> Registry {
         max_age_ms: 60_000,
         accept_kms_sealed_keys: false,
     };
-    let mut registry =
-        Registry::new(policy, Verifiers::default().with(SimulatedNitroVerifier)).unwrap();
+    let mut registry = Registry::new(
+        policy,
+        Verifiers::default().with(NitroVerifier::simulated()),
+    )
+    .unwrap();
     registry.register(&evidence, NOW_MS).unwrap();
     registry
 }

@@ -37,7 +37,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zkvm_tee_attest::Verifiers;
-use zkvm_tee_nitro::{NitroVerifier, SimulatedNitroVerifier, document::Root};
+use zkvm_tee_nitro::{NitroVerifier, document::Root};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -100,19 +100,15 @@ pub enum Zkvm {
 /// simulation root.
 pub(crate) const fn root(simulation: bool) -> Root {
     if simulation {
-        Root::Simulation
+        Root::SIMULATION
     } else {
-        Root::Aws
+        Root::AWS
     }
 }
 
 /// The verifier of Nitro documents under [`root`].
 pub(crate) fn verifiers(simulation: bool) -> Verifiers {
-    if root(simulation) == Root::Simulation {
-        Verifiers::default().with(SimulatedNitroVerifier)
-    } else {
-        Verifiers::default().with(NitroVerifier)
-    }
+    Verifiers::default().with(NitroVerifier::new(root(simulation)))
 }
 
 /// The time (Unix milliseconds).
@@ -560,7 +556,7 @@ mod tests {
         };
         assert!(!simulation("nitro identity document.cbor"));
         assert!(simulation("nitro identity document.cbor --simulation"));
-        assert!(matches!(root(false), Root::Aws));
-        assert!(matches!(root(true), Root::Simulation));
+        assert_eq!(root(false), Root::AWS);
+        assert_eq!(root(true), Root::SIMULATION);
     }
 }

@@ -8,7 +8,7 @@ use zkvm_tee_attest::{
     ReceiptCheckError, Verifiers, verify_claim_document, verify_receipt,
 };
 use zkvm_tee_nitro::{
-    NitroVerifier, SimulatedNitroVerifier,
+    NitroVerifier,
     document::{self, DocumentError, Root},
     sim::{Clock, SimulatedNsm},
 };
@@ -34,7 +34,7 @@ fn evidence(platform: &SimulatedNsm, key_byte: u8) -> Evidence {
 }
 
 fn verifiers() -> Verifiers {
-    Verifiers::default().with(SimulatedNitroVerifier)
+    Verifiers::default().with(NitroVerifier::simulated())
 }
 
 fn policy(platform: &SimulatedNsm) -> Policy {
@@ -51,7 +51,7 @@ fn documents_are_nitro_documents_under_the_simulation_root() {
     let document = evidence(&platform, 5).document;
     // The envelope the NSM writes, up to the payload.
     assert_eq!(document[..7], [0x84, 0x44, 0xa1, 0x01, 0x38, 0x22, 0xa0]);
-    let verified = document::verify_under(&document, Root::Simulation).unwrap();
+    let verified = document::verify_under(&document, Root::SIMULATION).unwrap();
     assert_eq!(verified.document.timestamp_ms, NOW);
     assert_eq!(verified.not_after_ms, (NOW / 1000) * 1000 + 3 * HOUR_MS);
     let [pcr0, pcr1, pcr2] = SimulatedNsm::pcrs("a");
@@ -65,7 +65,7 @@ fn documents_are_nitro_documents_under_the_simulation_root() {
     );
     assert_eq!(verified.document.pcrs.len(), 16);
     assert_eq!(
-        zkvm_tee_nitro::evidence_under(&document, Root::Simulation)
+        zkvm_tee_nitro::evidence_under(&document, Root::SIMULATION)
             .unwrap()
             .measurement,
         Measurement::Nitro { pcr0, pcr1, pcr2 }
@@ -74,11 +74,11 @@ fn documents_are_nitro_documents_under_the_simulation_root() {
     // Each root admits only its own documents.
     assert_eq!(
         document::verify(&document),
-        Err(DocumentError::Root(Root::Aws))
+        Err(DocumentError::Root(Root::AWS))
     );
     assert_eq!(
-        document::verify_under(GENERATION, Root::Simulation),
-        Err(DocumentError::Root(Root::Simulation))
+        document::verify_under(GENERATION, Root::SIMULATION),
+        Err(DocumentError::Root(Root::SIMULATION))
     );
     assert!(document::verify(GENERATION).is_ok());
 }
@@ -138,7 +138,7 @@ fn document_without_report_data_or_key_has_neither() {
 fn simulated_leaf_is_renewed_after_three_hours() {
     let platform = platform("a");
     let not_after = |platform: &SimulatedNsm| {
-        document::verify_under(&evidence(platform, 5).document, Root::Simulation)
+        document::verify_under(&evidence(platform, 5).document, Root::SIMULATION)
             .unwrap()
             .not_after_ms
     };
@@ -171,7 +171,7 @@ fn admits_only_matching_live_documents() {
         Err(AdmissionError::Future { .. })
     ));
     // Verifiers of real enclaves refuse it, and the default policy admits nothing.
-    let production = Verifiers::default().with(NitroVerifier);
+    let production = Verifiers::default().with(NitroVerifier::default());
     assert!(matches!(
         policy.admit(&production, &document, NOW),
         Err(AdmissionError::Evidence(EvidenceError::Certificate(error)))
@@ -301,14 +301,14 @@ fn tampered_documents_are_rejected() {
         let mut tampered = document.clone();
         tampered.document[offset] ^= 1;
         assert!(
-            SimulatedNitroVerifier.verify(&tampered).is_err(),
+            NitroVerifier::simulated().verify(&tampered).is_err(),
             "offset {offset}"
         );
     }
     let mut short = document;
     short.document.pop();
     assert!(matches!(
-        SimulatedNitroVerifier.verify(&short),
+        NitroVerifier::simulated().verify(&short),
         Err(EvidenceError::Format(_))
     ));
 }
