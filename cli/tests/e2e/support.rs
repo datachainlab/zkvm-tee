@@ -15,8 +15,14 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use zkvm_tee_attest::Platform as _;
 use zkvm_tee_cli::sealing::{NAMED_KEY as CREATED, SIGNED_CREATION as CREATION};
-use zkvm_tee_protocol::SealedKey;
+use zkvm_tee_nitro::{
+    document,
+    sim::{Clock, SimulatedNsm},
+};
+use zkvm_tee_protocol::{PeerClaim, SealedKey};
+use zkvm_tee_types::ReportData;
 
 /// The private key of Anvil's first account.
 const KEY: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -742,6 +748,18 @@ impl Run {
         self.refused(&args, self.zkvm.unbacked());
         let args = self.attest_args(enclave, "compose", "alone", &stdin, &[]);
         self.refused(&args, self.zkvm.unbacked());
+        if self.nitro() {
+            // An enclave verifies a peer under the root of its own NSM's documents, which on
+            // Nitro is the AWS Nitro root: it refuses the same claim of the same image under
+            // the simulation root, where anyone signs.
+            self.write(
+                "simulated.peer",
+                &under_simulation_root(&self.read("leaf.peer")),
+            );
+            let simulated = ["--peer", "simulated.peer"];
+            let args = self.attest_args(enclave, "compose", "simulated", &stdin, &simulated);
+            self.refused(&args, "the root of this enclave's NSM");
+        }
         compose
     }
 
@@ -1364,6 +1382,18 @@ fn dechunked(mut rest: &str) -> String {
         body += &after[..size];
         rest = &after[size + 2..];
     }
+}
+
+/// A peer claim that `--peer-claim` wrote, with its claim document made anew under the
+/// simulation root: the same PCRs and report data. SP1's statement follows the claim.
+fn under_simulation_root(claim: &[u8]) -> Vec<u8> {
+    let (mut claim, statement): (PeerClaim, &[u8]) = postcard::take_from_bytes(claim).unwrap();
+    let real = document::parse(&claim.document.document).unwrap();
+    let nsm = SimulatedNsm::new([0, 1, 2].map(|pcr| real.pcrs[&pcr]), Clock::System);
+    claim.document = nsm
+        .attest(&ReportData(real.user_data.unwrap()), &[])
+        .unwrap();
+    [postcard::to_allocvec(&claim).unwrap(), statement.to_vec()].concat()
 }
 
 /// `VARIABLE` or, without it, the path in the zkvm-tee checkout.

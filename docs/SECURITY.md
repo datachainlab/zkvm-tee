@@ -412,7 +412,8 @@ policy; it does not provide production assurance. The CLI selects the simulation
 The tests cover execution checks, adversarial Guests, Nitro document fixtures, worker confinement
 and Rust/Solidity parity. Differential tests compare TEE-side statements with real proofs.
 The Nitro hardware tests use KMS to check that a sealed signer can be restored on the same
-image and that KMS refuses a different image. The end-to-end tests in QEMU run the same images
+image and that KMS refuses a different image, and check that an enclave refuses a peer's claim
+document under the simulation root. The end-to-end tests in QEMU run the same images
 with a simulated NSM; they do not exercise hardware isolation.
 Passing these tests neither proves soundness in general nor constitutes a full security audit.
 See the [development guide](DEVELOPMENT.md#checks) for the test commands.

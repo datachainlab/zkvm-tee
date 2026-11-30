@@ -5,8 +5,9 @@
 //!   it). Their NSM is simulated. It needs the EIFs, QEMU and the tools of `tools/qemu`, the
 //!   test Guests of `make test-guests`, and Foundry's `anvil`.
 //! - [`nitro`]: Nitro enclaves of the same EIFs on a Nitro instance, `make nitro-e2e`, which
-//!   also checks what QEMU cannot show: the AWS Nitro root, KMS sealing through the command
-//!   line's own relay, and the host's vsock. It needs the EIFs, the test Guests and `anvil`.
+//!   also checks what QEMU cannot show: the AWS Nitro root, under which alone an enclave there
+//!   takes a peer, KMS sealing through the command line's own relay, and the host's vsock. It
+//!   needs the EIFs, the test Guests and `anvil`.
 //!
 //! Both are ignored by a plain `cargo test`.
 #![cfg(all(feature = "ethereum", feature = "serve"))]
