@@ -124,6 +124,17 @@ fn documents_are_encoded_as_the_nsm_encodes_them() {
 }
 
 #[test]
+fn document_without_report_data_or_key_has_neither() {
+    // An enclave reads the NSM's time from such a document.
+    let document = platform("a").attest(&ReportData(Vec::new()), &[]).unwrap();
+    let document = document::parse(&document.document).unwrap();
+    assert_eq!(
+        (document.user_data, document.public_key, document.nonce),
+        (None, None, None)
+    );
+}
+
+#[test]
 fn simulated_leaf_is_renewed_after_three_hours() {
     let platform = platform("a");
     let not_after = |platform: &SimulatedNsm| {

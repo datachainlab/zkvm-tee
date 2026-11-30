@@ -10,9 +10,10 @@
 //! at its first document, and a new one at the first document after it ends (its key, like the
 //! root's, comes from [`ROOT_SEED`], here with the leaf's first second); the payload in the
 //! NSM's encoding, an indefinite-length map of its nine fields in its order, with the report
-//! data in `user_data`, the caller's key in `public_key` (null without one, as for key and claim
-//! documents), and a null `nonce`. Its PCRs stand for an image ([`SimulatedNsm::pcrs`]); a
-//! debug enclave's are zeros, as Nitro zeroes them.
+//! data in `user_data` and the caller's key in `public_key`, each null if there is none (key and
+//! claim documents have no key; a document that an enclave only reads the NSM's time from has
+//! neither), and a null `nonce`. Its PCRs stand for an image ([`SimulatedNsm::pcrs`]); a debug
+//! enclave's are zeros, as Nitro zeroes them.
 use crate::document::{self, EC_PUBLIC_KEY, ECDSA_WITH_SHA384, PROTECTED, SECP384R1};
 use alloc::{
     format,
@@ -160,7 +161,7 @@ impl SimulatedNsm {
         if self.debug { [[0; 48]; 3] } else { self.pcrs }
     }
 
-    /// A document as the NSM makes it, with `user_data`, and `public_key` or null if it is
+    /// A document as the NSM makes it, with `user_data` and `public_key`, each null if it is
     /// empty.
     fn document(&self, user_data: &[u8], public_key: &[u8]) -> Result<Vec<u8>, PlatformError> {
         let now_ms = self.now_ms();
@@ -179,10 +180,12 @@ impl SimulatedNsm {
                 (Value::Integer(index.into()), Value::Bytes(value.to_vec()))
             })
             .collect();
-        let public_key = if public_key.is_empty() {
-            Value::Null
-        } else {
-            Value::Bytes(public_key.to_vec())
+        let optional = |bytes: &[u8]| {
+            if bytes.is_empty() {
+                Value::Null
+            } else {
+                Value::Bytes(bytes.to_vec())
+            }
         };
         let fields = [
             ("module_id", Value::Text(MODULE_ID.into())),
@@ -194,8 +197,8 @@ impl SimulatedNsm {
                 "cabundle",
                 Value::Array(vec![Value::Bytes(ROOT_CERTIFICATE.to_vec())]),
             ),
-            ("public_key", public_key),
-            ("user_data", Value::Bytes(user_data.to_vec())),
+            ("public_key", optional(public_key)),
+            ("user_data", optional(user_data)),
             ("nonce", Value::Null),
         ];
         let mut payload = vec![MAP_START];
