@@ -4,8 +4,7 @@
 //! - its vsock, which rust-vmm's vhost-device-vsock carries between the enclave and Unix
 //!   sockets here;
 //! - its parent instance at CID 3, which answers the heartbeat of the enclave's init;
-//! - and a TCP port here for the enclave's own port, so that a host reaches the enclave as it
-//!   reaches a simulated one.
+//! - and a TCP port here for the enclave's own port, so that a host reaches the enclave over TCP.
 //!
 //! Everything runs in one directory, where the enclave's console goes to `console.log`. The
 //! processes that this one starts end with QEMU; whoever stops this one earlier kills its

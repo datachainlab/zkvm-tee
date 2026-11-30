@@ -6,7 +6,7 @@ To move or replicate a service that already has a KMS-sealed key,
 [restore the existing signer](#first-boot-and-restoration).
 To keep serving through a registration deadline,
 [rotate the signer before expiry](#replace-a-signing-key).
-For a trial without an instance, use [local simulation](DEVELOPMENT.md#local-simulation).
+For a trial without an instance, run [an enclave in QEMU](DEVELOPMENT.md#an-enclave-in-qemu).
 
 ## Prepare the host
 

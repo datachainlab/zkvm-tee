@@ -7,7 +7,7 @@
 //! - `ZKVM_TEE_NITRO_KMS_REGION`: the region of the KMS keys;
 //! - optionally `ZKVM_TEE_NITRO_CID` (16), `ZKVM_TEE_NITRO_MEMORY_MIB` (4096) and
 //!   `ZKVM_TEE_NITRO_CPUS` (2), for `nitro-cli run-enclave`;
-//! - the test Guests, as for the simulated tests, and Foundry's `anvil`.
+//! - the test Guests, as for the tests in QEMU, and Foundry's `anvil`.
 //!
 //! The instance's role signs the enclaves' KMS requests: the instance needs no credentials. A
 //! test whose enclave creates a KMS key schedules that key's deletion with the AWS CLI when it

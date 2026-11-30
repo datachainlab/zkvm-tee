@@ -1,16 +1,12 @@
 [package]
 build             = false
-description       = "zkvm-tee's Nitro enclave for SP1, with an optional development simulator"
+description       = "zkvm-tee's Nitro enclave for SP1"
 edition.workspace = true
 name              = "zkvm-tee-sp1-nitro-enclave"
 publish.workspace = true
 # The NSM API's minimum: the coordinator always takes it.
 rust-version      = "1.92"
 version.workspace = true
-
-[features]
-default = []
-sim     = ["zkvm-tee-coordinator/sim", "zkvm-tee-sp1-exec/execute"]
 
 [dependencies]
 anyhow               = { workspace = true }

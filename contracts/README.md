@@ -295,9 +295,8 @@ application's checks or guarantee acceptance in a later transaction.
 ### Development deployments
 
 Simulation and mock options are available in the CLI and take effect only when requested.
-Use `register --simulation` only with the `registrar` scheme on a development registry. The
-simulation root's private key is public. Nitro-validator registration accepts only the AWS Nitro
-root.
+Use `register --simulation` only with the `registrar` scheme on a development registry.
+Nitro-validator registration accepts only the AWS Nitro root.
 `allow-measurement --debug` permits zero PCRs, which admit any debug enclave and expose its
 memory to the host. `--deploy-mock-zk-verifier`, instead of `--zk-verifier`, creates a mock
 ZK verifier whose proofs anyone can construct. These options provide no production assurance.

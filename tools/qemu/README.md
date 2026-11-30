@@ -2,8 +2,8 @@
 
 `zkvm-tee-qemu` runs a zkVM's EIF as an enclave in QEMU: the image that Nitro runs, with its
 kernel, its init and its release binaries, on a machine that has no Nitro and needs no AWS. It is
-a test tool, with which a developer can run an enclave by hand. Its NSM signs the enclave's
-documents under the simulation root
+a test tool: the end-to-end tests (`make e2e`) run on it, and a developer can run an enclave by
+hand. Its NSM signs the enclave's documents under the simulation root
 ([security model](../../docs/SECURITY.md#9-application-responsibilities-and-limits)).
 
 The EIF is not changed. What differs from Nitro is outside it:
@@ -22,9 +22,7 @@ It needs no root and no kernel module.
 ## Running an enclave
 
 ```sh
-make eif
-cargo build --manifest-path tools/qemu/Cargo.toml --locked --release
-sh tools/qemu/vsock/build.sh tools/qemu/target/vsock
+make eif qemu-tools
 tools/qemu/target/release/zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif RUN \
   --listen 127.0.0.1:5005 --vsock tools/qemu/target/vsock/vhost-device-vsock
 ```

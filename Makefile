@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := lint
 .PHONY: fmt fmt-check taplo taplo-check lint clippy risc0-prepare clippy-groth16 test \
 	test-guests shared-test risc0-test sp1-test test-binaries risc0-test-binaries sp1-test-binaries \
-	e2e simulated-e2e nitro-e2e risc0-test-guests sp1-test-guests enclave simulation eif contracts \
+	e2e qemu-tools qemu-e2e nitro-e2e risc0-test-guests sp1-test-guests enclave eif contracts \
 	lint-contracts test-contracts bind
 # Keep formatter writes and manifest reads sequential, even with make -j.
 .NOTPARALLEL:
@@ -14,13 +14,13 @@ CARGO_FLAGS ?=
 
 ZKVMS := risc0 sp1
 WORKSPACES := . $(foreach zkvm,$(ZKVMS),$(zkvm) $(zkvm)/enclave $(zkvm)/test-guests \
-	$(zkvm)/test-guests/builder) contracts/integration cli
+	$(zkvm)/test-guests/builder) contracts/integration cli tools/qemu
 GUESTS := $(addprefix risc0/test-guests/,leaf compose bypass probe edge) \
 	$(addprefix sp1/test-guests/,leaf bypass compose probe)
 TOML_FILES = $(shell git ls-files '*.toml')
 # The shared libraries' production features, which their entry packages enable in other workspaces.
 TEST_FEATURES := zkvm-tee-worker/runtime zkvm-tee-kms/enclave zkvm-tee-nitro/nsm \
-	zkvm-tee-coordinator/sim zkvm-tee-exec-commons/elf zkvm-tee-exec-commons/validation
+	zkvm-tee-exec-commons/elf zkvm-tee-exec-commons/validation
 RISC0_TEST_FEATURES := zkvm-tee-risc0-exec/worker
 # Every SP1 feature but the difftest's `groth16`, which needs Go and libclang (see clippy-groth16).
 SP1_TEST_FEATURES := zkvm-tee-sp1/attest zkvm-tee-sp1-exec/engine zkvm-tee-sp1-exec/worker
@@ -66,11 +66,9 @@ clippy: risc0-prepare
 		for package in nitro-enclave worker-bin; do \
 			$(call CLIPPY,--manifest-path $$zkvm/enclave/Cargo.toml -p zkvm-tee-$$zkvm-$$package); \
 		done; \
-		$(call CLIPPY,--manifest-path $$zkvm/enclave/Cargo.toml -p zkvm-tee-$$zkvm-nitro-enclave \
-			--features sim --target-dir target/$$zkvm-simulation); \
 		$(call CLIPPY,--manifest-path $$zkvm/test-guests/builder/Cargo.toml --all-features); \
 	done
-	@set -eu; for crate in $(GUESTS) contracts/integration cli; do \
+	@set -eu; for crate in $(GUESTS) contracts/integration cli tools/qemu; do \
 		$(call CLIPPY,--manifest-path $$crate/Cargo.toml); \
 	done
 	@set -eu; for features in "" ethereum serve; do \
@@ -80,14 +78,12 @@ clippy: risc0-prepare
 clippy-groth16:
 	$(call CLIPPY,--manifest-path sp1/Cargo.toml -p zkvm-tee-sp1-difftest --features groth16)
 
-# Each zkVM's worker and simulation enclave, where its tests and the end-to-end run look for them.
+# Each zkVM's worker, where its tests look for it.
 test-binaries: $(ZKVMS:%=%-test-binaries)
 
 $(ZKVMS:%=%-test-binaries): %-test-binaries:
 	$(CARGO) build --manifest-path $*/enclave/Cargo.toml --locked $(CARGO_FLAGS) \
 		-p zkvm-tee-$*-worker-bin
-	$(CARGO) build --manifest-path $*/enclave/Cargo.toml --locked $(CARGO_FLAGS) \
-		-p zkvm-tee-$*-nitro-enclave --features sim --target-dir target/$*-simulation
 
 # Tests marked `ignore` need the test Guest records: run `make test-guests` first. Each part also
 # runs alone, as CI runs them in separate jobs. The crates' features only add items, so the
@@ -95,9 +91,10 @@ $(ZKVMS:%=%-test-binaries): %-test-binaries:
 # entries (`make lint`).
 test: shared-test risc0-test sp1-test
 
-# The shared libraries (the root workspace), which depend on no zkVM.
+# The shared libraries (the root workspace) and the QEMU tools, which depend on no zkVM.
 shared-test:
 	$(CARGO) test --workspace --locked $(CARGO_FLAGS) --features "$(TEST_FEATURES)"
+	$(CARGO) test --manifest-path tools/qemu/Cargo.toml --locked $(CARGO_FLAGS)
 
 risc0-test: risc0-test-binaries risc0-prepare
 	$(CARGO) test --manifest-path risc0/Cargo.toml --workspace --locked $(CARGO_FLAGS) \
@@ -109,19 +106,34 @@ sp1-test: sp1-test-binaries
 	$(CARGO) test --manifest-path sp1/Cargo.toml --workspace --exclude zkvm-tee-sp1-difftest \
 		--locked $(CARGO_FLAGS) --features "$(SP1_TEST_FEATURES)" -- --include-ignored
 
-# The command line end to end (cli/tests/e2e/simulated.rs): simulated enclaves of both zkVMs with
-# confined workers, `nitro serve` in front of them, and their verifiers on Anvil. It needs the test
-# Guest records (`make test-guests`) and Foundry's anvil; `.NOTPARALLEL` keeps the binaries' build
-# before the run.
-e2e: test-binaries simulated-e2e
+# The command line end to end (cli/tests/e2e/qemu.rs): enclaves of both zkVMs' EIFs in QEMU, with
+# a simulated NSM, `nitro serve` in front of them, and their verifiers on Anvil. It needs QEMU
+# (qemu-system-x86_64, or the program that ZKVM_TEE_QEMU names), Docker for the EIFs, the test
+# Guest records (`make test-guests`) and Foundry's anvil; `.NOTPARALLEL` keeps the builds before
+# the run.
+e2e: eif qemu-tools qemu-e2e
 
-# The same on binaries built before: CI's end-to-end job takes them from the test jobs.
-simulated-e2e:
+# What runs an EIF in QEMU (tools/qemu): its launcher, and rust-vmm's vhost-device-vsock with the
+# repository's change.
+VSOCK := tools/qemu/target/vsock/vhost-device-vsock
+qemu-tools: $(VSOCK)
+	$(CARGO) build --manifest-path tools/qemu/Cargo.toml --locked $(CARGO_FLAGS) --release
+
+# Fetched and built again only when the script, which names the revision, or the change is newer
+# than the binary.
+$(VSOCK): tools/qemu/vsock/build.sh tools/qemu/vsock/vhost-device-vsock.patch
+	sh tools/qemu/vsock/build.sh $(dir $@)
+
+# The same on EIFs and tools built before, as CI's end-to-end jobs run it, each for one zkVM
+# (E2E_TESTS=qemu::risc0_). E2E_THREADS tests at a time, each with an enclave of 4096 MiB.
+E2E_TESTS ?= qemu::
+E2E_THREADS ?= 2
+qemu-e2e:
 	$(CARGO) test --manifest-path cli/Cargo.toml --locked $(CARGO_FLAGS) --test e2e \
-		-- --include-ignored simulated::
+		-- --include-ignored --test-threads $(E2E_THREADS) $(E2E_TESTS)
 
-# The same on a Nitro instance, and what needs one (cli/tests/e2e/nitro.rs): each zkVM's EIF in
-# enclaves that nitro-cli runs one at a time, the AWS Nitro root, KMS sealing through the command
+# The same flows on a Nitro instance, and what needs one (cli/tests/e2e/nitro.rs): each zkVM's EIF
+# in enclaves that nitro-cli runs one at a time, the AWS Nitro root, KMS sealing through the command
 # line's relay. Set ZKVM_TEE_NITRO_RISC0_EIF, ZKVM_TEE_NITRO_SP1_EIF and
 # ZKVM_TEE_NITRO_KMS_REGION (the region where the enclaves create their KMS keys, whose deletion
 # the tests schedule with the AWS CLI unless ZKVM_TEE_NITRO_KEEP_KMS_KEYS is set), and the test
@@ -137,13 +149,6 @@ enclave:
 		$(CARGO) build --manifest-path $$zkvm/enclave/Cargo.toml --locked $(CARGO_FLAGS) \
 			--release -p zkvm-tee-$$zkvm-$$package; \
 	done; done
-
-simulation:
-	@set -eu; for zkvm in $(ZKVMS); do \
-		$(CARGO) build --manifest-path $$zkvm/enclave/Cargo.toml --locked $(CARGO_FLAGS) \
-			--release -p zkvm-tee-$$zkvm-nitro-enclave --features sim \
-			--target-dir target/$$zkvm-simulation; \
-	done
 
 # Reproducible Docker builds of the test Guests; records in target/risc0-test-guests (RISC Zero)
 # and target/sp1-test-guests (SP1). The RISC Zero builder reads each Guest's metadata offline and

@@ -22,13 +22,11 @@ serde_bytes           = { workspace = true }
 [dev-dependencies]
 zkvm-tee-attest         = { workspace = true }
 zkvm-tee-enclave        = { workspace = true }
-zkvm-tee-host           = { workspace = true }
 zkvm-tee-nitro          = { workspace = true, features = ["sim"] }
 zkvm-tee-protocol       = { workspace = true }
 zkvm-tee-registry-model = { workspace = true }
 zkvm-tee-risc0          = { workspace = true, features = ["attest"] }
 zkvm-tee-risc0-testkit  = { workspace = true }
-zkvm-tee-test-support   = { workspace = true }
 hex                     = { workspace = true, features = ["std"] }
 postcard                = { workspace = true }
 serde_json              = { workspace = true }

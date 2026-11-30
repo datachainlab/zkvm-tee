@@ -278,7 +278,7 @@ registration submitters may be malicious. Hosts can choose programs and inputs, 
 reorder requests and withhold service. A trusted role deliberately admitting arbitrary code or
 unauthenticated documents violates this model.
 
-On Nitro, each execution runs in a separate worker with resource limits and seccomp restrictions.
+Each execution runs in a separate worker with resource limits and seccomp restrictions.
 The worker holds no receipt-signing key and is separated from the coordinator and other executions.
 This limits the consequences of a Guest escape, but does not authenticate a compromised worker's
 reported computation.
@@ -400,22 +400,25 @@ An execution receipt does not supply:
 - **A history of ZK proof generation.** A receipt does not establish that any proof was
   generated or verified under particular proof parameters.
 
-Simulation has a public attestation signing key, and anyone can forge its documents. Debug Nitro
-enclaves have zero PCRs and do not identify a particular protected implementation. Production
-policy must permit reviewed images under the AWS Nitro root. Selecting simulation or debug
-measurements changes that trust policy; it does not provide production assurance. The CLI selects
-the simulation root only when `--simulation` requests it.
+An enclave that runs in QEMU has a simulated NSM, whose signing key is public: anyone can forge
+its documents, with the PCRs of any image. Debug Nitro enclaves have zero PCRs and do not identify
+a particular protected implementation. Production policy must permit reviewed images under the
+AWS Nitro root. Trusting the simulation root or allowing the debug measurement changes that trust
+policy; it does not provide production assurance. The CLI selects the simulation root only when
+`--simulation` requests it.
 
 ## 10. Verification evidence
 
 The tests cover execution checks, adversarial Guests, Nitro document fixtures, worker confinement
 and Rust/Solidity parity. Differential tests compare TEE-side statements with real proofs.
 The Nitro hardware tests use KMS to check that a sealed signer can be restored on the same
-image and that KMS refuses a different image. Simulations do not exercise hardware isolation.
+image and that KMS refuses a different image. The end-to-end tests in QEMU run the same images
+with a simulated NSM; they do not exercise hardware isolation.
 Passing these tests neither proves soundness in general nor constitutes a full security audit.
 See the [development guide](DEVELOPMENT.md#checks) for the test commands.
 
 - [RISC Zero execution tests](../risc0/crates/exec/tests/engine.rs) and [differential tests](../risc0/crates/difftest/src/edge.rs).
 - [SP1 execution tests](../sp1/crates/exec/tests/engine.rs) and [differential tests](../sp1/crates/difftest/src/main.rs).
 - [Registry/verifier parity](../contracts/integration/tests/onchain.rs) and [Nitro-validator tests](../contracts/integration/tests/nitro_validator.rs).
+- [End-to-end tests in QEMU](../cli/tests/e2e/qemu.rs).
 - [Nitro hardware and KMS tests](../cli/tests/e2e/nitro.rs).

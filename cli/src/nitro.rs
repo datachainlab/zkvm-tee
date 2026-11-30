@@ -1,7 +1,7 @@
 //! `zkvm-tee nitro`: a zkvm-tee enclave, from the host. ADDRESS is HOST:PORT, or vsock:CID:PORT for
-//! a Nitro enclave from its parent instance; a simulated enclave (`simulate-enclave`) listens on
-//! TCP. `attest`, `serve` and `simulate-enclave` require the enclave's zkVM (`--zkvm`); the other
-//! commands are the same for both and do not take it.
+//! a Nitro enclave from its parent instance; an enclave that a test runs in QEMU has a TCP
+//! address. `attest` and `serve` require the enclave's zkVM (`--zkvm`); the other commands are
+//! the same for both and do not take it.
 use crate::{
     Zkvm, now_ms,
     output::{Output, Written, yes},
@@ -17,7 +17,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use std::{os::unix::process::CommandExt as _, process::Command};
 use zkvm_tee_attest::{NO_EXPIRY, Policy, key_document};
 use zkvm_tee_host::{Connection, Stream};
 use zkvm_tee_kms::KeyArn;
@@ -64,10 +63,6 @@ pub enum NitroCommand {
         /// The output of nitro-cli, in JSON.
         eif: PathBuf,
     },
-    /// Run a simulated enclave on this machine, as a development enclave: the zkvm-tee runtime on a
-    /// simulated NSM, served over TCP. Its documents are Nitro documents under the simulation
-    /// root, which prove nothing; verify them with `--simulation`.
-    SimulateEnclave(SimulateEnclave),
     /// KMS sealing of enclave keys: the key policy of an image's KMS keys, a signer of its
     /// enclaves' KMS requests, and the deletion of a KMS key.
     #[command(subcommand)]
@@ -98,7 +93,6 @@ impl NitroCommand {
                 println!("{}", Measurement::Nitro { pcr0, pcr1, pcr2 }.digest());
                 Ok(())
             }
-            Self::SimulateEnclave(simulate) => simulate.run(),
             Self::Sealing(sealing) => sealing.run(),
         }
     }
@@ -715,66 +709,6 @@ pub(crate) fn address(address: &str) -> Result<Address> {
         .unwrap_or(address);
     hex::decode_to_slice(hex, &mut bytes)?;
     Ok(bytes)
-}
-
-#[derive(Debug, Args)]
-pub struct SimulateEnclave {
-    /// The address to listen on: the ADDRESS of the other commands.
-    #[arg(long, default_value = "127.0.0.1:5005")]
-    pub listen: String,
-    /// The enclave's zkVM, which chooses the default `--enclave-binary`.
-    #[arg(long, value_enum)]
-    pub zkvm: Zkvm,
-    /// Run each execution in a new, confined process of this worker binary
-    /// (`zkvm-tee-risc0-worker`, or SP1's `zkvm-tee-sp1-worker`), instead of in the enclave's own
-    /// process.
-    #[arg(long, value_name = "PATH")]
-    pub worker: Option<PathBuf>,
-    /// Boot at once, instead of waiting for `init`, and write the generation document to
-    /// `--document`, which `init` would write.
-    #[arg(long, requires = "document")]
-    pub boot: bool,
-    /// With `--boot`, where to write the generation document.
-    #[arg(long, value_name = "FILE", requires = "boot")]
-    pub document: Option<PathBuf>,
-    /// The development enclave built by `make simulation`. By default, in the zkvm-tee checkout of
-    /// the working directory: `target/risc0-simulation/release/zkvm-tee-risc0-nitro-enclave`, or
-    /// for SP1 `target/sp1-simulation/release/zkvm-tee-sp1-nitro-enclave`.
-    #[arg(long, value_name = "PATH")]
-    pub enclave_binary: Option<PathBuf>,
-}
-
-impl SimulateEnclave {
-    /// The development enclave to run.
-    #[must_use]
-    pub fn binary(&self) -> PathBuf {
-        self.enclave_binary.clone().unwrap_or_else(|| {
-            PathBuf::from(match self.zkvm {
-                Zkvm::Risc0 => "target/risc0-simulation/release/zkvm-tee-risc0-nitro-enclave",
-                Zkvm::Sp1 => "target/sp1-simulation/release/zkvm-tee-sp1-nitro-enclave",
-            })
-        })
-    }
-
-    fn run(&self) -> Result<()> {
-        let binary = self.binary();
-        ensure!(
-            binary.is_file(),
-            "{} not found: build it with `make simulation` in the zkvm-tee checkout",
-            binary.display()
-        );
-        let mut command = Command::new(&binary);
-        command.args(["--listen", &self.listen]);
-        if let Some(worker) = &self.worker {
-            command.arg("--worker").arg(worker);
-        }
-        if let (true, Some(document)) = (self.boot, &self.document) {
-            command.arg("--boot").arg("--document").arg(document);
-        }
-        // Become the enclave, so that a signal to this process reaches it, and keep the keys of
-        // this process's environment from it.
-        Err(command.env_clear().exec()).with_context(|| format!("run {}", binary.display()))
-    }
 }
 
 /// PCR0 to PCR2 of an EIF, from nitro-cli's `Measurements`.

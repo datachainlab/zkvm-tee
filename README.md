@@ -62,7 +62,6 @@ how zkvm-tee authenticates the corresponding statement through enclave execution
   and per-request resource limits do not guarantee availability.
 - AWS Nitro is the only supported TEE platform. Each zkVM supports a defined execution subset;
   [supported mechanisms](docs/HOW_IT_WORKS.md) describe the relevant restrictions.
-- Local simulation uses a public attestation signing key and provides no TEE assurance.
 
 Read the [security model](docs/SECURITY.md) before choosing trusted measurements or integrating
 receipts into an application.
