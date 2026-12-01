@@ -2,10 +2,16 @@
 //! `zkvm-tee-qemu` (`tools/qemu`) runs with a simulated NSM. Their documents verify under the
 //! simulation root only. `make e2e` builds the EIFs and the tools and runs these tests; CI runs
 //! them after `make test`.
+//!
+//! An enclave of RISC Zero's EIF also meets failures around it (`zkvm-tee-qemu run --fault`):
+//! it stops when its NSM fails, and makes no key when its kernel's RNG is not its NSM's. Both
+//! zkVMs' enclaves take their NSM with the same code (`zkvm_tee_nitro::NsmPlatform`), so one
+//! image serves.
 use crate::support::{
     Enclave, Platform, Process, Run, STARTUP, Zkvm, enclaves, host_server, located,
 };
 use std::{
+    fs,
     path::PathBuf,
     process::Command,
     thread,
@@ -34,6 +40,40 @@ fn risc0_server_boots_and_limits_guest_execution() {
 #[ignore = "needs the EIFs, QEMU and its tools, the test Guests and anvil: make e2e"]
 fn sp1_server_boots_and_limits_guest_execution() {
     serve(Zkvm::Sp1);
+}
+
+#[test]
+#[ignore = "needs RISC Zero's EIF, QEMU and its tools: make e2e"]
+fn risc0_enclave_stops_when_its_nsm_fails() {
+    let (run, image) = Image::new(Zkvm::Risc0, "failing-nsm");
+    for (fault, reason) in [
+        // The NSM's own answer: the driver says `InternalError` when the device fails.
+        ("nsm-errors", "NSM: InvalidArgument"),
+        ("unlocked-pcrs", "PCR0 is not locked"),
+        (
+            "broken-signatures",
+            "NSM document: the Nitro document signature does not verify",
+        ),
+    ] {
+        image.stops(&run, fault, reason);
+    }
+}
+
+#[test]
+#[ignore = "needs RISC Zero's EIF, QEMU and its tools: make e2e"]
+fn risc0_enclave_makes_no_key_beside_another_rng() {
+    let (run, image) = Image::new(Zkvm::Risc0, "virtio-rng");
+    let enclave = image.start_with(&run, "enclave", Some("virtio-rng"));
+    let init = [
+        "nitro",
+        "init",
+        enclave.address.as_str(),
+        "--document",
+        "generation.cbor",
+        "--simulation",
+    ];
+    run.refused(&init, "the kernel RNG is \"virtio_rng.0\", not nsm-hwrng");
+    assert!(!run.dir.join("generation.cbor").exists());
 }
 
 fn enclaves_of(zkvm: Zkvm) {
@@ -75,6 +115,53 @@ impl Image {
 
     /// A new enclave of the image, in a directory of its own, once it waits for `init`.
     fn start(&self, run: &Run, label: &str) -> Enclave {
+        self.start_with(run, label, None)
+    }
+
+    /// [`Self::start`], with `fault` around the enclave.
+    fn start_with(&self, run: &Run, label: &str, fault: Option<&str>) -> Enclave {
+        let enclave = Enclave::qemu(self.launch(run, label, fault));
+        // The port takes connections before the enclave has booted.
+        let deadline = Instant::now() + STARTUP;
+        loop {
+            let status = run.cli(&["nitro", "status", &enclave.address]);
+            let stderr = String::from_utf8_lossy(&status.stderr);
+            if stderr.contains("waits for Init") {
+                return enclave;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the enclave {label} did not wait for Init within {STARTUP:?}: {stderr}"
+            );
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// An enclave of the image, with `fault` around it, that stops before it listens for its
+    /// host, and says why on its console: `Error: platform: REASON`.
+    fn stops(&self, run: &Run, fault: &str, reason: &str) {
+        let _launched = self.launch(run, fault, Some(fault));
+        let console = run.dir.join(fault).join("console.log");
+        let stopped = format!("Error: platform: {reason}");
+        let deadline = Instant::now() + STARTUP;
+        loop {
+            let said = fs::read(&console).unwrap_or_default();
+            let said = String::from_utf8_lossy(&said);
+            if said.contains(&stopped) {
+                assert!(!said.contains("listening on vsock port"), "{said}");
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the enclave with {fault} did not stop within {STARTUP:?}: {said}"
+            );
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// `zkvm-tee-qemu run` of the image in the directory `label`, with `fault` around the
+    /// enclave, once its address takes connections.
+    fn launch(&self, run: &Run, label: &str, fault: Option<&str>) -> Process {
         let mut command = Command::new(file(
             "ZKVM_TEE_QEMU_TOOL",
             "tools/qemu/target/release/zkvm-tee-qemu",
@@ -92,23 +179,12 @@ impl Image {
         if let Some(qemu) = std::env::var_os("ZKVM_TEE_QEMU") {
             command.arg("--qemu").arg(qemu);
         }
+        if let Some(fault) = fault {
+            command.args(["--fault", fault]);
+        }
         let mut process = Process::spawn_group(command, &run.dir.join(format!("{label}.log")));
         process.address = process.after("listening on ");
-        let enclave = Enclave::qemu(process);
-        // The port takes connections before the enclave has booted.
-        let deadline = Instant::now() + STARTUP;
-        loop {
-            let status = run.cli(&["nitro", "status", &enclave.address]);
-            let stderr = String::from_utf8_lossy(&status.stderr);
-            if stderr.contains("waits for Init") {
-                return enclave;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the enclave {label} did not wait for Init within {STARTUP:?}: {stderr}"
-            );
-            thread::sleep(Duration::from_millis(200));
-        }
+        process
     }
 }
 

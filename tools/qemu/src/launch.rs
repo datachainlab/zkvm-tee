@@ -13,7 +13,14 @@
 //! Without KVM, the enclave's kernel measures its TSC against the PIT, in a few milliseconds
 //! that must pass undisturbed, and one that could not does not boot: the enclave is then booted
 //! again.
-use crate::{device, eif::Eif, nsm::Nsm};
+//!
+//! For tests of what an enclave does when something around it fails, a [`Fault`] can be put
+//! there.
+use crate::{
+    device,
+    eif::Eif,
+    nsm::{self, Nsm},
+};
 use std::{
     env, fs,
     io::{self, Read as _, Write as _},
@@ -48,6 +55,33 @@ const MEASURED: &str = "tsc: Detected ";
 const UNMEASURED: &str = "could not calculate TSC khz";
 const FIRST_LINES: usize = 1 << 16;
 
+/// What fails around an enclave, for a test of what it does then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Its NSM fails so.
+    Nsm(nsm::Fault),
+    /// A second hardware RNG, a virtio device. The enclave's kernel has its driver, and takes it
+    /// as it boots, before init loads the NSM's driver.
+    VirtioRng,
+}
+
+impl Fault {
+    fn named(name: &str) -> Result<Self, String> {
+        Ok(match name {
+            "nsm-errors" => Self::Nsm(nsm::Fault::Errors),
+            "unlocked-pcrs" => Self::Nsm(nsm::Fault::UnlockedPcrs),
+            "broken-signatures" => Self::Nsm(nsm::Fault::BrokenSignatures),
+            "virtio-rng" => Self::VirtioRng,
+            _ => {
+                return Err(format!(
+                    "--fault takes nsm-errors, unlocked-pcrs, broken-signatures or virtio-rng, \
+                     not {name}"
+                ));
+            }
+        })
+    }
+}
+
 pub struct Options {
     eif: PathBuf,
     directory: PathBuf,
@@ -59,6 +93,7 @@ pub struct Options {
     kvm: bool,
     memory_mib: u32,
     cpus: u32,
+    fault: Option<Fault>,
 }
 
 impl Options {
@@ -78,6 +113,7 @@ impl Options {
                 .is_ok(),
             memory_mib: 4096,
             cpus: 2,
+            fault: None,
         };
         let number = |value: &str| {
             value
@@ -100,6 +136,7 @@ impl Options {
                 }
                 "--memory" => options.memory_mib = number(value)?,
                 "--cpus" => options.cpus = number(value)?,
+                "--fault" => options.fault = Some(Fault::named(value)?),
                 _ => return Err(format!("unknown option {name}")),
             }
         }
@@ -213,7 +250,10 @@ fn boot(
     // boot has begun: each boot's NSM has a socket of its own name.
     let nsm_socket = format!("nsm.{number}.sock");
     removed(&[VSOCK, VSOCK_DEVICE, nsm_socket.as_str(), CONSOLE])?;
-    let nsm = Nsm::new(eif.pcrs());
+    let nsm = match options.fault {
+        Some(Fault::Nsm(fault)) => Nsm::new(eif.pcrs()).failing(fault),
+        _ => Nsm::new(eif.pcrs()),
+    };
     let socket = PathBuf::from(&nsm_socket);
     thread::spawn(move || {
         if let Err(error) = device::serve(&socket, nsm) {
@@ -336,6 +376,9 @@ fn machine(options: &Options, cmdline: &str, nsm_device: &str, nsm_socket: &str)
     ]);
     add(&["-chardev", &format!("socket,id=vsock,path={VSOCK_DEVICE}")]);
     add(&["-device", "vhost-user-vsock-device,chardev=vsock"]);
+    if options.fault == Some(Fault::VirtioRng) {
+        add(&["-device", "virtio-rng-device"]);
+    }
     add(&["-nic", "none", "-display", "none", "-monitor", "none"]);
     add(&["-serial", &format!("file:{CONSOLE}"), "-no-reboot"]);
     arguments
@@ -417,7 +460,28 @@ mod tests {
             arguments
                 .contains(&"vhost-user-test-device,chardev=nsm,virtio-id=33,num_vqs=1".to_owned())
         );
-        for refused in [&["--accel", "xen"][..], &["--cpus"], &["--other", "1"]] {
+        let rng = "virtio-rng-device".to_owned();
+        assert!(options.fault.is_none() && !arguments.contains(&rng));
+        for (name, fault) in [
+            ("nsm-errors", Fault::Nsm(nsm::Fault::Errors)),
+            ("unlocked-pcrs", Fault::Nsm(nsm::Fault::UnlockedPcrs)),
+            (
+                "broken-signatures",
+                Fault::Nsm(nsm::Fault::BrokenSignatures),
+            ),
+            ("virtio-rng", Fault::VirtioRng),
+        ] {
+            let failing = Options::parse("image.eif", "run", &["--fault", name]).unwrap();
+            assert_eq!(failing.fault, Some(fault));
+            let arguments = machine(&failing, "", "vhost-user-test-device", "nsm.1.sock");
+            assert_eq!(arguments.contains(&rng), fault == Fault::VirtioRng);
+        }
+        for refused in [
+            &["--accel", "xen"][..],
+            &["--cpus"],
+            &["--other", "1"],
+            &["--fault", "other"],
+        ] {
             assert!(Options::parse("image.eif", "run", refused).is_err());
         }
     }

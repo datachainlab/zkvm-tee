@@ -3,7 +3,8 @@
 //!
 //! - [`qemu`]: enclaves of each zkVM's EIF in QEMU on any Linux machine, `make e2e` (CI runs
 //!   it). Their NSM is simulated. It needs the EIFs, QEMU and the tools of `tools/qemu`, the
-//!   test Guests of `make test-guests`, and Foundry's `anvil`.
+//!   test Guests of `make test-guests`, and Foundry's `anvil`. There, an enclave also meets
+//!   failures around it: an NSM that fails, and a hardware RNG that is not its NSM's.
 //! - [`nitro`]: Nitro enclaves of the same EIFs on a Nitro instance, `make nitro-e2e`, which
 //!   also checks what QEMU cannot show: the AWS Nitro root, under which alone an enclave there
 //!   takes a peer, KMS sealing through the command line's own relay, and the host's vsock. It

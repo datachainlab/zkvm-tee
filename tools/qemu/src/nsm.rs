@@ -17,9 +17,25 @@ const LOCKED: u16 = 16;
 /// How many bytes one `GetRandom` gives.
 const RANDOM: usize = 256;
 
+/// How an NSM fails, for tests of what an enclave does then. An enclave trusts its NSM's
+/// answers, and has no defense against wrong ones; when its NSM fails, it must stop, and answer
+/// nothing that its NSM has not given it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// It answers each request that it reads with `InvalidArgument`: an error that the NSM's
+    /// driver never gives of itself and a working NSM does not give for an enclave's requests,
+    /// so that an enclave's report of it tells that the NSM answered.
+    Errors,
+    /// It has locked no PCR.
+    UnlockedPcrs,
+    /// Its documents do not verify under the root that they carry: their signatures are broken.
+    BrokenSignatures,
+}
+
 pub struct Nsm {
     pcrs: [Pcr; 3],
     documents: SimulatedNsm,
+    fault: Option<Fault>,
 }
 
 impl Nsm {
@@ -29,7 +45,35 @@ impl Nsm {
         Self {
             pcrs,
             documents: SimulatedNsm::new(pcrs, Clock::System),
+            fault: None,
         }
+    }
+
+    /// This NSM, failing so.
+    #[must_use]
+    pub fn failing(mut self, fault: Fault) -> Self {
+        self.fault = Some(fault);
+        self
+    }
+
+    /// The PCRs that it has locked: the first 16, or none.
+    fn locked(&self) -> u16 {
+        if self.fault == Some(Fault::UnlockedPcrs) {
+            0
+        } else {
+            LOCKED
+        }
+    }
+
+    /// `document`, with its signature broken if this NSM breaks them: a document ends with its
+    /// signature, the last field of its COSE structure.
+    fn given(&self, mut document: Vec<u8>) -> Vec<u8> {
+        if self.fault == Some(Fault::BrokenSignatures)
+            && let Some(last) = document.last_mut()
+        {
+            *last ^= 1;
+        }
+        document
     }
 
     /// The answer to `request`, in CBOR as the request is, for a buffer of `capacity` bytes.
@@ -53,9 +97,12 @@ impl Nsm {
     }
 
     fn respond(&self, request: Request) -> Response {
+        if self.fault == Some(Fault::Errors) {
+            return Response::Error(ErrorCode::InvalidArgument);
+        }
         match request {
             Request::DescribePCR { index } if index < PCRS => Response::DescribePCR {
-                lock: index < LOCKED,
+                lock: index < self.locked(),
                 data: self
                     .pcrs
                     .get(usize::from(index))
@@ -68,7 +115,7 @@ impl Nsm {
                 version_patch: 0,
                 module_id: MODULE_ID.to_owned(),
                 max_pcrs: PCRS,
-                locked_pcrs: (0..LOCKED).collect(),
+                locked_pcrs: (0..self.locked()).collect(),
                 digest: Digest::SHA384,
             },
             Request::Attestation {
@@ -81,7 +128,7 @@ impl Nsm {
                 let public_key = public_key.map(ByteBuf::into_vec).unwrap_or_default();
                 match self.documents.attest(&report_data, &public_key) {
                     Ok(evidence) => Response::Attestation {
-                        document: evidence.document,
+                        document: self.given(evidence.document),
                     },
                     Err(_) => Response::Error(ErrorCode::InternalError),
                 }
@@ -111,17 +158,72 @@ fn encoded(response: &Response) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zkvm_tee_nitro::document;
+    use zkvm_tee_nitro::document::{self, DocumentError, Root};
 
     const IMAGE: [Pcr; 3] = [[1; 48], [2; 48], [3; 48]];
     /// The buffer that the enclave's NSM driver gives for a response.
     const BUFFER: usize = 0x3000;
 
-    fn answer(request: &Request) -> Response {
+    fn answered(nsm: &Nsm, request: &Request) -> Response {
         let mut encoded = Vec::new();
         ciborium::ser::into_writer(request, &mut encoded).unwrap();
-        let answer = Nsm::new(IMAGE).answer(&encoded, BUFFER);
+        let answer = nsm.answer(&encoded, BUFFER);
         ciborium::de::from_reader(answer.as_slice()).unwrap()
+    }
+
+    fn answer(request: &Request) -> Response {
+        answered(&Nsm::new(IMAGE), request)
+    }
+
+    /// The request for a document of nothing, with which an enclave reads its NSM's time and
+    /// root.
+    const NOTHING: Request = Request::Attestation {
+        user_data: None,
+        nonce: None,
+        public_key: None,
+    };
+
+    fn document_of(nsm: &Nsm) -> Vec<u8> {
+        match answered(nsm, &NOTHING) {
+            Response::Attestation { document } => document,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn faults_give_errors_unlocked_pcrs_or_broken_signatures() {
+        let errors = Nsm::new(IMAGE).failing(Fault::Errors);
+        for request in [
+            Request::DescribePCR { index: 0 },
+            Request::DescribeNSM,
+            Request::GetRandom,
+            NOTHING,
+        ] {
+            assert!(matches!(
+                answered(&errors, &request),
+                Response::Error(ErrorCode::InvalidArgument)
+            ));
+        }
+
+        let unlocked = Nsm::new(IMAGE).failing(Fault::UnlockedPcrs);
+        assert!(matches!(
+            answered(&unlocked, &Request::DescribePCR { index: 0 }),
+            Response::DescribePCR { lock: false, data } if data == IMAGE[0]
+        ));
+        assert!(matches!(
+            answered(&unlocked, &Request::DescribeNSM),
+            Response::DescribeNSM { locked_pcrs, .. } if locked_pcrs.is_empty()
+        ));
+
+        // The document is whole, and its signature does not verify.
+        let broken = document_of(&Nsm::new(IMAGE).failing(Fault::BrokenSignatures));
+        assert_eq!(document::parse(&broken).unwrap().pcrs[&0], IMAGE[0]);
+        assert!(matches!(
+            document::verify_under(&broken, Root::SIMULATION),
+            Err(DocumentError::Signature)
+        ));
+        let whole = document_of(&Nsm::new(IMAGE));
+        assert!(document::verify_under(&whole, Root::SIMULATION).is_ok());
     }
 
     fn refused(request: &[u8], capacity: usize) -> ErrorCode {

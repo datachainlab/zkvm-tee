@@ -26,6 +26,10 @@ const USAGE: &str = "usage:
         --accel kvm|tcg    (kvm if this user can open /dev/kvm)
         --memory MIB       (4096)
         --cpus NUMBER      (2)
+        --fault FAULT      for a test of what the enclave does then: nsm-errors (its NSM answers
+                           every request with an error), unlocked-pcrs (its NSM has locked no
+                           PCR), broken-signatures (its NSM's documents do not verify) or
+                           virtio-rng (a second hardware RNG, which its kernel takes)
   zkvm-tee-qemu eif EIF DIRECTORY
       Write the EIF's kernel, cmdline and initrd into DIRECTORY, and print its PCRs.
   zkvm-tee-qemu nsm EIF SOCKET

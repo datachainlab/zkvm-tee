@@ -142,10 +142,12 @@ make test-contracts
 
 `make e2e` first builds the EIFs and the QEMU tools (the EIFs' build writes their PCRs to
 `nitro/ZKVM/pcrs.json`), and then runs `qemu-system-x86_64`, or the program that
-`ZKVM_TEE_QEMU` names. `make qemu-e2e` runs the tests alone, on what was built before, as CI
-does. `ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` (each with its `describe-eif.json`
-beside it), `ZKVM_TEE_QEMU_TOOL` and `ZKVM_TEE_QEMU_VSOCK` name other files than those that
-`make eif` and `make qemu-tools` build.
+`ZKVM_TEE_QEMU` names. Besides the command line's flows, it boots RISC Zero's EIF with a
+[fault](../tools/qemu/README.md#faults) around the enclave: an NSM that fails, and a second
+hardware RNG. `make qemu-e2e` runs the tests alone, on what was built before, as CI does.
+`ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` (each with its `describe-eif.json` beside
+it), `ZKVM_TEE_QEMU_TOOL` and `ZKVM_TEE_QEMU_VSOCK` name other files than those that `make eif`
+and `make qemu-tools` build.
 
 Each run of the end-to-end tests keeps its own directory under `cli/target/tmp/e2e/`, with the
 console of each enclave in QEMU. To select a new directory, set `ZKVM_TEE_E2E_RUN_DIR` to its

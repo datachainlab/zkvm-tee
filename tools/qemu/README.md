@@ -41,6 +41,19 @@ To stop the enclave, interrupt `zkvm-tee-qemu` (Ctrl-C in its terminal), or sign
 group, which holds QEMU and the vsock backend. QEMU can take some seconds to end after its
 backends; `SIGKILL` to the group ends all three at once.
 
+## Faults
+
+`--fault` makes something around the enclave fail, for the end-to-end tests of what the enclave
+does then. The faults are failures that the enclave can tell, not wrong answers that look right:
+the enclave must stop, and answer nothing that its NSM has not given it.
+
+| `--fault` | What the enclave finds | What it does |
+| --- | --- | --- |
+| `nsm-errors` | an NSM that answers every request with an error | it stops before it waits for `Init` |
+| `unlocked-pcrs` | an NSM that has locked no PCR | it stops before it waits for `Init` |
+| `broken-signatures` | an NSM whose documents do not verify under the root that they carry | it stops before it waits for `Init` |
+| `virtio-rng` | a second hardware RNG, a virtio device, which its kernel takes as it boots, before init loads the NSM's driver | it refuses `Init` before it makes a key |
+
 ## What differs from an enclave on Nitro
 
 - The NSM is simulated, and there is no KMS: an enclave cannot seal its key here.
