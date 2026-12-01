@@ -3,9 +3,10 @@
 zkvm-tee authenticates successful execution claims for supported RISC Zero and SP1 programs using
 AWS Nitro Enclaves. After checking an execution, the enclave signs the claim and its oldest peer
 evidence time to issue a TEE receipt. The verifier decides whether to accept the signer.
-Relying on the receipt for correct execution requires trust in Nitro and the measured software,
-including its executor and worker. The application requires both the receipt and a zkVM proof
-of the same statement. See [two-factor verification](#7-what-the-second-factor-adds).
+Relying on the receipt for correct execution rests on the
+[trust assumptions](#6-trust-assumptions-and-the-worker-boundary). The application requires both
+the receipt and a zkVM proof of the same statement. See
+[two-factor verification](#7-what-the-second-factor-adds).
 
 The execution guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
 and [SP1 executions](HOW_IT_WORKS.md#sp1). This document defines the guarantees, trust assumptions
@@ -194,8 +195,8 @@ signer address, issue time, expiry, revocation and prior registration. The regis
 whether it accepts KMS-sealed keys at deployment. It stores the measurement with the key
 and rechecks that measurement's permission whenever a receipt is verified.
 
-`ZkvmTeeTrustedRegistrarRegistry` trusts accounts with `REGISTRAR_ROLE` to verify the document's
-signature and certificate chain under the AWS Nitro root offchain before submitting it.
+`ZkvmTeeTrustedRegistrarRegistry` takes the document from accounts with `REGISTRAR_ROLE`, which
+verify its signature and certificate chain under the AWS Nitro root offchain before submitting it.
 `ZkvmTeeNitroValidatorRegistry` accepts submissions from anyone and authenticates the document
 onchain through the Nitro validator and its certificate manager.
 See [Registration](../contracts/README.md#registration).
@@ -240,10 +241,10 @@ RISC Zero's Groth16 verifiers before 3.1.0 accept forged proofs of arbitrary cla
 Use a registry per zkVM, with only the intended measurements of enclaves whose executor is made
 to agree with the circuit that its verifiers' `INNER` verifies
 ([executor and circuit agreement](#executor-and-circuit-agreement)); the registry checks neither
-the zkVM nor the circuit. A registry trusts every image it
-permits: a compromised key that signs arbitrary digests can forge receipts for every verifier
-using that registry. Sharing a registry expands each verifier's trusted software even though the
-zkVMs have different claim encodings and honest enclaves sign only their own zkVM's claims.
+the zkVM nor the circuit. A compromised key of an image that a registry permits can sign
+arbitrary digests, and so forge receipts for every verifier using that registry. Sharing a
+registry expands each verifier's trusted software even though the zkVMs have different claim
+encodings and honest enclaves sign only their own zkVM's claims.
 
 Offchain verification admits signers or claim documents under the caller's own policy. For a
 cached `Signer`, `verify_receipt` checks the expiry set at admission, the current measurement

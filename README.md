@@ -50,8 +50,9 @@ how zkvm-tee authenticates the corresponding statement through enclave execution
 
 ## Scope and limits
 
-- The TEE factor trusts Nitro and the permitted software, including the executor and worker.
-  Its consistency checks are not an independent execution proof against a compromised worker.
+- The TEE factor rests on the security model's
+  [trust assumptions](docs/SECURITY.md#6-trust-assumptions-and-the-worker-boundary). Its
+  consistency checks are not an independent execution proof against a compromised worker.
 - Applications must choose the intended program, interpret its output and enforce input
   authenticity, replay protection and any required input bindings. Matching public statements
   do not imply identical private inputs or execution traces. For SP1, the TEE factor also
