@@ -144,8 +144,12 @@ jobs:
       # Even for a Docker build, risc0-build reads the version of the host's RISC Zero Rust
       # toolchain to choose a rustc flag; this installs the version of the builder image into
       # ~/.risc0. Do not set RISC0_HOME: the enclave refuses to boot with any RISC0_ variable.
+      # rzup asks GitHub's API for the release, which limits unauthenticated requests by the
+      # runner's address; it sends GITHUB_TOKEN with them.
       - name: Install the RISC Zero Rust toolchain
         if: matrix.zkvm == 'risc0'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           cargo install rzup --version 0.5.2 --locked --no-default-features --features cli,install
           rzup install rust 1.91.1
