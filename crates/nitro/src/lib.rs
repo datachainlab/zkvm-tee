@@ -1,13 +1,14 @@
 //! zkvm-tee on AWS Nitro Enclaves.
 //!
-//! - [`document`]: NSM attestation documents, verified against the AWS Nitro root (or, with
-//!   `sim`, the simulation root). `no_std` + `alloc`, so enclaves, hosts, offchain verifiers and
-//!   zkVM Guests share it.
+//! - [`document`]: NSM attestation documents, verified under a root: the AWS Nitro root, or
+//!   the one that the caller gives. `no_std` + `alloc`, so enclaves, hosts, offchain verifiers
+//!   and zkVM Guests share it.
 //! - [`evidence`]: zkvm-tee's reading of a verified document.
 //! - `std`: [`NitroVerifier`], the `EvidenceVerifier` of `zkvm-tee-attest`.
-//! - `nsm`: [`NsmPlatform`], the `Platform` inside an enclave.
+//! - `nsm`: [`NsmPlatform`], the `Platform` inside an enclave, which also tells the root of its
+//!   NSM's documents.
 //! - `sim`: simulated enclaves for development (module `sim`): documents under a simulation root,
-//!   whose key is public, and `SimulatedNitroVerifier`, the only verifier that trusts it.
+//!   whose key is public. Only `sim` names that root.
 #![no_std]
 extern crate alloc;
 #[cfg(feature = "std")]
@@ -25,8 +26,6 @@ mod verifier;
 pub use nsm::NsmPlatform;
 #[cfg(feature = "std")]
 pub use verifier::NitroVerifier;
-#[cfg(feature = "sim")]
-pub use verifier::SimulatedNitroVerifier;
 
 use document::{DocumentError, Root};
 use zkvm_tee_types::{Measurement, PlatformKind, ReportData, VerifiedEvidence};
@@ -40,7 +39,7 @@ use zkvm_tee_types::{Measurement, PlatformKind, ReportData, VerifiedEvidence};
 /// # Errors
 /// The document does not verify, or does not follow these rules.
 pub fn evidence(document: &[u8]) -> Result<VerifiedEvidence, DocumentError> {
-    evidence_under(document, Root::Aws)
+    evidence_under(document, Root::AWS)
 }
 
 /// [`evidence`], with the chain starting at `root`.

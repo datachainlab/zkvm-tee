@@ -28,9 +28,9 @@ Successful execution alone is not that proof.
 
 zkvm-tee uses a different form of evidence: an attestation-backed signature from an approved
 execution environment. Cryptographic verification establishes that an admitted key signed the
-claim. Interpreting this as correct execution additionally requires trusting Nitro and the
-measured software, including the executor and worker. The signature does not prove the VM's
-constraints independently of that software.
+claim. Interpreting this as correct execution also rests on the security model's
+[trust assumptions](SECURITY.md#6-trust-assumptions-and-the-worker-boundary): the signature does
+not prove the VM's constraints independently of the enclave's software.
 
 For supported executions, the aim is to authenticate the same public statement as the zkVM
 proof. How far the executor agrees with the proof system belongs to the security model

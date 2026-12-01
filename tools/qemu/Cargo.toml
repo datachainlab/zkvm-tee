@@ -1,0 +1,35 @@
+# Test tools that run an enclave's EIF in QEMU. They are not part of an EIF, and their workspace
+# is their own: the rust-vmm crates stay out of the other lockfiles.
+[workspace]
+
+[package]
+description  = "Test tools that run an enclave's EIF in QEMU: its parts, and an NSM under the simulation root"
+edition      = "2024"
+name         = "zkvm-tee-qemu"
+publish      = false
+rust-version = "1.92"
+version      = "0.1.0"
+
+[dependencies]
+zkvm-tee-attest = { path = "../../crates/attest" }
+zkvm-tee-nitro  = { path = "../../crates/nitro", features = ["sim"] }
+zkvm-tee-types  = { path = "../../crates/types" }
+
+aws-nitro-enclaves-nsm-api = { git = "https://github.com/aws/aws-nitro-enclaves-nsm-api", rev = "5378eca8694deecba7d98ac773cc6acc2bc44ddf", version = "=0.6.0", default-features = false }
+ciborium                   = { version = "=0.2.2" }
+hex                        = { version = "=0.4.3" }
+serde_bytes                = { version = "=0.11.19" }
+sha2                       = { version = "=0.10.9" }
+vhost                      = { version = "=0.18.1", features = ["vhost-user-backend"] }
+vhost-user-backend         = { version = "=0.24.1" }
+virtio-bindings            = { version = "=0.2.7" }
+virtio-queue               = { version = "=0.18.0" }
+vm-memory                  = { version = "=0.18.0", features = ["backend-atomic", "backend-mmap"] }
+vmm-sys-util               = { version = "=0.15.0" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all      = "warn"
+pedantic = "warn"

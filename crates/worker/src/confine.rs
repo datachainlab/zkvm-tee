@@ -11,6 +11,8 @@ use std::io;
 /// - Seccomp kills the process on any system call but the few the executor makes once confined:
 ///   no file, socket, process, signal to another process or executable memory. The executor
 ///   needs threads (a segment thread per execution), so `clone` is allowed for threads only.
+///   It reads the wall clock and the monotonic clock, so `clock_gettime` is allowed for those
+///   two only.
 /// # Errors
 /// A limit or a filter could not be set; the worker must not go on.
 #[cfg(target_os = "linux")]
@@ -66,6 +68,11 @@ pub fn confine(confinement: Confinement) -> io::Result<()> {
 /// outcome and exiting. Mappings never become executable, `clone` only makes threads, and
 /// `tgkill` only reaches this process, so that `abort` (on an allocation failure) ends it with
 /// `SIGABRT`.
+///
+/// The executor reads the wall clock and the monotonic clock. The vDSO answers those two
+/// without a system call where it can read the kernel's clock, and makes the call where it
+/// cannot. Only the two are allowed: a worker runs on either kind of kernel clock, and the
+/// call tells it no other clock, such as the CPU time of another process.
 #[cfg(target_os = "linux")]
 fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::SeccompRule>>> {
     use seccompiler::{SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompRule};
@@ -86,6 +93,7 @@ fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::Seccom
     let not_executable = flags(2, libc::PROT_EXEC, 0)?;
     let thread = flags(0, libc::CLONE_THREAD, libc::CLONE_THREAD)?;
     let this_process = rule(0, SeccompCmpOp::Eq, std::process::id().into())?;
+    let clock = |clock: libc::clockid_t| rule(0, SeccompCmpOp::Eq, clock.unsigned_abs().into());
     let mut rules: std::collections::BTreeMap<_, _> = [
         libc::SYS_read,
         libc::SYS_write,
@@ -115,6 +123,10 @@ fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::Seccom
     rules.insert(libc::SYS_mprotect, vec![not_executable]);
     rules.insert(libc::SYS_clone, vec![thread]);
     rules.insert(libc::SYS_tgkill, vec![this_process]);
+    rules.insert(
+        libc::SYS_clock_gettime,
+        vec![clock(libc::CLOCK_REALTIME)?, clock(libc::CLOCK_MONOTONIC)?],
+    );
     Ok(rules)
 }
 
@@ -131,13 +143,57 @@ pub fn confine(_: Confinement) -> io::Result<()> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use rustix::time::{ClockId, clock_gettime};
+    use seccompiler::{
+        BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+        SeccompRule, TargetArch,
+    };
     use std::{
+        collections::BTreeMap,
         os::unix::process::ExitStatusExt,
         process::{Command, Stdio},
         thread,
     };
 
     const CALL: &str = "ZKVM_TEE_CONFINED_CALL";
+
+    /// A filter of a test's own, which answers `action` to `calls` and allows every other call.
+    fn answer(calls: BTreeMap<i64, Vec<SeccompRule>>, action: SeccompAction) {
+        let arch = TargetArch::try_from(std::env::consts::ARCH).unwrap();
+        let filter: BpfProgram = SeccompFilter::new(calls, SeccompAction::Allow, action, arch)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        seccompiler::apply_filter(&filter).unwrap();
+    }
+
+    /// Makes rustix read every clock by system call, as a process does where the vDSO cannot
+    /// read the kernel's clock. Where it can, the vDSO answers the wall and the monotonic clock
+    /// itself, and such a read does not meet the worker's filter. rustix asks the vDSO only
+    /// where it finds one, in the auxiliary vector, which it reads with `prctl` or from a file.
+    fn clocks_by_system_call() {
+        const PR_GET_AUXV: u32 = 0x4155_5856;
+        #[cfg(target_arch = "x86_64")]
+        const OPEN: [i64; 2] = [libc::SYS_open, libc::SYS_openat];
+        #[cfg(not(target_arch = "x86_64"))]
+        const OPEN: [i64; 1] = [libc::SYS_openat];
+        let auxv = SeccompCondition::new(
+            0,
+            SeccompCmpArgLen::Dword,
+            SeccompCmpOp::Eq,
+            PR_GET_AUXV.into(),
+        )
+        .and_then(|condition| SeccompRule::new(vec![condition]))
+        .unwrap();
+        let calls = OPEN
+            .into_iter()
+            .map(|call| (call, Vec::new()))
+            .chain([(libc::SYS_prctl, vec![auxv])])
+            .collect();
+        answer(calls, SeccompAction::Errno(libc::EPERM.unsigned_abs()));
+        // rustix looks for the vDSO at its first read.
+        let _ = clock_gettime(ClockId::Monotonic);
+    }
 
     /// Confines this test process, makes one call and exits before the test harness goes on.
     /// Runs only as the child of the tests below.
@@ -149,11 +205,23 @@ mod tests {
         let call = call.to_str().unwrap();
         // Before the filter, which refuses `getppid` too: the call it stops must be the one tested.
         let parent = i32::try_from(std::os::unix::process::parent_id()).unwrap();
-        confine(Confinement {
-            cpu_seconds: 30,
-            data_bytes: (call == "limited").then_some(64 << 20),
-        })
-        .unwrap();
+        if call.ends_with("clock") {
+            clocks_by_system_call();
+        }
+        if call == "any-clock" {
+            // The clock tests' control: no confinement, and a filter that refuses the call
+            // whatever the clock.
+            answer(
+                BTreeMap::from([(libc::SYS_clock_gettime, Vec::new())]),
+                SeccompAction::KillProcess,
+            );
+        } else {
+            confine(Confinement {
+                cpu_seconds: 30,
+                data_bytes: (call == "limited").then_some(64 << 20),
+            })
+            .unwrap();
+        }
         let allocate = |bytes: usize| {
             let bytes = std::hint::black_box(bytes);
             std::hint::black_box(Vec::<u8>::with_capacity(bytes)).capacity() >= bytes
@@ -172,6 +240,13 @@ mod tests {
                 rustix::process::test_kill_process(rustix::process::Pid::from_raw(parent).unwrap())
                     .is_ok()
             }
+            // System calls, after `clocks_by_system_call`: the two clocks that the worker's
+            // filter allows, and one that it does not.
+            "any-clock" | "clock" => [ClockId::Realtime, ClockId::Monotonic]
+                .map(clock_gettime)
+                .iter()
+                .all(|time| time.tv_sec >= 0),
+            "cpu-clock" => clock_gettime(ClockId::ProcessCPUTime).tv_sec >= 0,
             other => panic!("unknown call {other}"),
         };
         std::process::exit(i32::from(!made));
@@ -214,8 +289,16 @@ mod tests {
 
     #[test]
     fn forbidden_calls_kill_the_process() {
-        for call in ["open", "socket", "process", "signal"] {
+        for call in ["open", "socket", "process", "signal", "cpu-clock"] {
             assert_eq!(confined(call).signal(), Some(libc::SIGSYS), "{call}");
         }
+    }
+
+    /// The reads are system calls: a filter that refuses the call kills the process that makes
+    /// them. The worker's filter lets the same reads through.
+    #[test]
+    fn wall_and_monotonic_clocks_are_read_by_system_call() {
+        assert_eq!(confined("any-clock").signal(), Some(libc::SIGSYS));
+        assert!(confined("clock").success());
     }
 }

@@ -6,7 +6,7 @@ use zkvm_tee_attest::{
     AdmissionError, ClaimCheckError, Platform, Policy, ReceiptCheckError, Signer,
 };
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_sp1::{
@@ -77,7 +77,7 @@ fn claim_document_binds_vkey_and_public_values() {
             &[],
         )
         .unwrap();
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let policy = Policy {
         measurements: [nsm.measurement().unwrap().digest()].into(),
         max_age_ms: 60_000,

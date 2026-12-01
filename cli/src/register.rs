@@ -200,7 +200,7 @@ pub async fn register_with_nitro_validator<P: Provider>(
     document: &[u8],
     confirmations: u64,
 ) -> Result<Registered> {
-    let key = KeyDocument::verify(document, Root::Aws)?;
+    let key = KeyDocument::verify(document, Root::AWS)?;
     after_issue(key.issued_at_ms).await?;
     let chain = Chain::of(document)?;
     let registry = ZkvmTeeNitroValidatorRegistry::new(registry, provider);

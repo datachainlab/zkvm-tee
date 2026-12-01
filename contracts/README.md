@@ -17,10 +17,11 @@ zkvm-tee is unreleased and has not been independently audited.
 
 Each zkvm-tee verifier requires a TEE receipt and a zkVM proof of the same claim. The receipt is a
 signature from an active registered key; the correctness of the execution it authenticates
-depends on Nitro, the permitted enclave software including its executor, and registry policy.
-The verifier's ZK verifier, the fixed `INNER`, checks the proof. A false claim is rejected if at
-least one factor remains sound for that claim. Acceptance does not establish that both factors
-used identical private inputs or execution traces.
+rests on the security model's
+[trust assumptions](../docs/SECURITY.md#6-trust-assumptions-and-the-worker-boundary) and on
+registry policy. The verifier's ZK verifier, the fixed `INNER`, checks the proof. A false claim
+is rejected if at least one factor remains sound for that claim. Acceptance does not establish
+that both factors used identical private inputs or execution traces.
 
 Call the zkvm-tee verifier directly, not through a `RiscZeroVerifierRouter`: a router picks the
 verifier by the seal's selector, which the submitter chooses, and a router that also routes to
@@ -99,8 +100,8 @@ the AWS Nitro root. Both registries then apply the same [registry policy](#regis
 
 | Registry | `--scheme` | Who can register | Who authenticates the document |
 | --- | --- | --- | --- |
-| [ZkvmTeeTrustedRegistrarRegistry](src/ZkvmTeeTrustedRegistrarRegistry.sol) | `registrar` (default) | A caller with `REGISTRAR_ROLE` | The registry trusts the registrar to verify the signature and certificate chain offchain at the document's issue time. |
-| [ZkvmTeeNitroValidatorRegistry](src/ZkvmTeeNitroValidatorRegistry.sol) | `nitro-validator` | Anyone | `NitroValidator` and `CertManager` verify it onchain. The chain must be valid at the registration block's time. The validator contracts and the certificate manager's administration are trusted. |
+| [ZkvmTeeTrustedRegistrarRegistry](src/ZkvmTeeTrustedRegistrarRegistry.sol) | `registrar` (default) | A caller with `REGISTRAR_ROLE` | The registrar verifies the signature and certificate chain offchain, at the document's issue time. |
+| [ZkvmTeeNitroValidatorRegistry](src/ZkvmTeeNitroValidatorRegistry.sol) | `nitro-validator` | Anyone | `NitroValidator` and `CertManager` verify it onchain. The chain must be valid at the registration block's time. |
 
 Both implement [`register(bytes document, bytes proof) returns (address signer)`](src/ZkvmTeeRegistry.sol).
 A direct caller submits an empty proof to the registrar registry or P-384 signature hints to the
@@ -119,10 +120,9 @@ the current lifetime policy.
 
 Use a registry for each zkVM, and allow in it only the intended images of a
 [supported release](../README.md#supported-zkvm-releases) whose circuit the verifier's `INNER`
-verifies: the registry enforces neither the zkVM nor the circuit, and it trusts every image it
-permits ([receipt acceptance](../docs/SECURITY.md#receipt-acceptance)). Production policy must
-identify reviewed images under the AWS Nitro root; simulation evidence and zero-PCR debug
-enclaves are for development only.
+verifies: the registry enforces neither the zkVM nor the circuit
+([receipt acceptance](../docs/SECURITY.md#receipt-acceptance)). For a production policy, see the
+[security model](../docs/SECURITY.md#9-application-responsibilities-and-limits).
 
 ## Deploy and operate
 
@@ -295,9 +295,8 @@ application's checks or guarantee acceptance in a later transaction.
 ### Development deployments
 
 Simulation and mock options are available in the CLI and take effect only when requested.
-Use `register --simulation` only with the `registrar` scheme on a development registry. The
-simulation root's private key is public. Nitro-validator registration accepts only the AWS Nitro
-root.
+Use `register --simulation` only with the `registrar` scheme on a development registry.
+Nitro-validator registration accepts only the AWS Nitro root.
 `allow-measurement --debug` permits zero PCRs, which admit any debug enclave and expose its
 memory to the host. `--deploy-mock-zk-verifier`, instead of `--zk-verifier`, creates a mock
 ZK verifier whose proofs anyone can construct. These options provide no production assurance.

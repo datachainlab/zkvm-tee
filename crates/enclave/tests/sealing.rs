@@ -19,7 +19,7 @@ use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{BootError, Config, Enclave, PendingInit, await_init};
 use zkvm_tee_host::{Client, ClientError, Stream};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{Booted, KmsRequest, Sealing};
@@ -40,7 +40,7 @@ fn boot(
 ) -> Result<(TestEnclave, Evidence), BootError> {
     Enclave::boot(
         Arc::clone(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
         ToyEngine::default(),
         keys,
         Config::default(),
@@ -86,7 +86,7 @@ fn own(platform: &Arc<SimulatedNsm>, accept_kms_sealed_keys: bool) -> Policy {
 #[test]
 fn generation_document_marks_kms_sealed_keys() {
     let platform = platform("sealing test");
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let admit = |policy: &Policy, document: &Evidence| {
         policy.admit(&verifiers, document, 1_800_000_000_000)
     };

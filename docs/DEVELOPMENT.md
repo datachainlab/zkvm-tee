@@ -1,6 +1,6 @@
 # Development
 
-This guide covers the prerequisites, local simulation, the checks, the builds and the
+This guide covers the prerequisites, an enclave in QEMU, the checks, the builds and the
 repository's structure. The [project overview](../README.md#guides) lists the other guides. Run
 the commands from the repository root.
 
@@ -19,7 +19,7 @@ resolve that revision.
   executor's observations into a report that `crates/core` checks. Of these three, only `exec` uses
   upstream zkVM crates.
 - `enclave/` is the production workspace. The worker executes the Guest and the coordinator
-  validates its report. See [enclave and simulation builds](#enclave-and-simulation-builds).
+  validates its report. See [enclave builds](#enclave-builds).
 - `crates/testkit` supplies fixtures and verifier models. `crates/difftest` compares TEE claims
   with real proofs. The test Guests in `test-guests/` and their builder in `test-guests/builder/`
   have separate workspaces and use the supported crates.io release.
@@ -28,6 +28,8 @@ resolve that revision.
 [host CLI](../cli/Cargo.toml) and [Rust/Anvil tests](../contracts/integration/Cargo.toml)
 have their own Cargo workspaces and use the claim libraries without pulling in upstream zkVM crates.
 [`nitro/`](../nitro/README.md) builds the EIFs and records each image's PCRs.
+[`tools/qemu/`](../tools/qemu/README.md) runs an EIF as an enclave in QEMU, for the end-to-end
+tests and for development; it has a workspace of its own.
 
 ## Prerequisites
 
@@ -37,6 +39,9 @@ have their own Cargo workspaces and use the claim libraries without pulling in u
 - Docker and the RISC Zero Rust toolchain of the Guests' builder image
   (`rzup install rust 1.91.1`), to build the test Guests. They compile in that pinned Docker
   image, but `risc0-build` chooses a compiler flag by the host toolchain's version.
+- For the EIFs, which `make e2e` builds first, Docker with BuildKit and the host tools that
+  [their build](../nitro/README.md#build) names. A builder that their build needs goes in
+  `BUILD_FLAGS`, which `make e2e` passes on (`make e2e BUILD_FLAGS="--builder zkvm-tee"`).
 - Git LFS and Python 3.11 or later, to lint and test the RISC Zero workspace. Its difftest builds
   RISC Zero's prover, whose recursion programs RISC Zero keeps in Git LFS, and Cargo checks out
   a Git dependency without them. `make risc0-prepare`, which `make lint` and `make risc0-test`
@@ -45,6 +50,11 @@ have their own Cargo workspaces and use the claim libraries without pulling in u
   to build its difftest.
 - Foundry: `forge` and the Solidity submodules for the contract checks, and `anvil` for those
   and for the end-to-end runs.
+- QEMU (`qemu-system-x86_64` 8.2, or 10.2 or later, with the `microvm` machine and vhost-user
+  devices; [`tools/qemu`](../tools/qemu/README.md) says why), for the end-to-end runs, which run
+  each zkVM's EIF in it. It needs no root and no kernel module. Where the user cannot open
+  `/dev/kvm`, QEMU emulates the processor. `make qemu-tools` fetches rust-vmm's vhost-device at a
+  pinned revision, with Git.
 - For RISC Zero's differential tests on a GPU, an NVIDIA GPU (8 GB of memory suffices), the CUDA
   toolkit, and `rzup install risc0-groth16 0.2.0` for the Groth16 step of `zk-compare`.
 - For SP1's differential tests, Go 1.24 or later and libclang, to build SP1's Groth16 prover
@@ -54,42 +64,48 @@ have their own Cargo workspaces and use the claim libraries without pulling in u
 [CI](../.github/workflows/ci.yml) names the versions it installs of Taplo, `protoc`, `rzup` and
 its toolchain, and Foundry.
 
-## Local simulation
+## An enclave in QEMU
 
-Simulation documents are signed under a root whose private key is public; they provide no
-TEE assurance. `init` without `--measurement` verifies the document under the selected root
-and reports its identity, but does not admit the key under a measurement policy. `attest`
-checks the returned statement against the receipt and recovers its signer; `--signer` pins
-that check to an expected key. Production callers must authenticate the enclave against an
-independently selected measurement and verify the resulting receipt under their policy.
+[`tools/qemu`](../tools/qemu/README.md) runs a zkVM's EIF, the image that Nitro runs, as an
+enclave in QEMU on this machine, with a simulated NSM, which signs its documents under the
+simulation root ([security model](SECURITY.md#9-application-responsibilities-and-limits)).
+`init` without `--measurement` verifies the document under the selected root and reports its
+identity, but does not admit the key under a measurement policy. `attest` checks the returned
+statement against the receipt and recovers its signer; `--signer` pins that check to an expected
+key. Production callers must authenticate the enclave against an independently selected
+measurement and verify the resulting receipt under their policy.
 
 ```sh
 make test-guests
-make simulation
+make eif
+make qemu-tools
 cargo build --locked --release --manifest-path cli/Cargo.toml
 ```
 
 The CLI built this way has every command; [CLI build profiles](#cli-build-profiles)
-lists the smaller builds. Every command that depends on the zkVM (`nitro attest`,
-`nitro simulate-enclave`, `nitro serve`, `ethereum deploy` and `ethereum verify`) requires it,
-`--zkvm risc0` or `--zkvm sp1`: none has a default, so that no operation goes to the other zkVM
-by omission.
+lists the smaller builds. Every command that depends on the zkVM (`nitro attest`, `nitro serve`,
+`ethereum deploy` and `ethereum verify`) requires it, `--zkvm risc0` or `--zkvm sp1`: none has a
+default, so that no operation goes to the other zkVM by omission.
 
-`make simulation` builds the `sim` feature of `zkvm-tee-risc0-nitro-enclave` into
-`target/risc0-simulation/release/zkvm-tee-risc0-nitro-enclave`. Start it in one terminal:
+Start RISC Zero's enclave in one terminal. It runs in the directory `run`, with its console in
+`run/console.log`:
 
 ```sh
-./cli/target/release/zkvm-tee nitro simulate-enclave --zkvm risc0
+tools/qemu/target/release/zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif run \
+  --listen 127.0.0.1:5005 --vsock tools/qemu/target/vsock/vhost-device-vsock
 ```
 
-In another terminal, initialize it and keep its generation document, the enclave's identity,
-which it does not serve again:
+The enclave takes a few seconds to boot; until then it closes a command's connection. In
+another terminal, initialize it and keep its generation document, the enclave's identity, which
+it does not serve again:
 
 ```sh
 ./cli/target/release/zkvm-tee nitro init 127.0.0.1:5005 --document generation.cbor --simulation
 ```
 
-For this local simulation, replace `DIGEST` below with the measurement printed by `init`:
+`init` prints the image's measurement, the one of
+`./cli/target/release/zkvm-tee nitro measurement nitro/build/risc0/describe-eif.json`. Replace
+`DIGEST` below with it:
 
 ```sh
 ./cli/target/release/zkvm-tee nitro identity generation.cbor --measurement DIGEST --simulation
@@ -100,12 +116,10 @@ printf '00000000000000000000000000000000hello' > input.bin
 
 The [leaf Guest](../risc0/test-guests/leaf/src/main.rs) reads a 32-byte secret followed by a nonempty
 message and commits a 32-byte hash. The example uses a public test secret. `attest` prints
-the image ID, journal, claim digest, and seal. Stop the simulator with Ctrl-C in its terminal.
+the image ID, journal, claim digest, and seal. Stop the enclave with Ctrl-C in its terminal.
 
-`make simulation` also builds SP1's simulator into
-`target/sp1-simulation/release/zkvm-tee-sp1-nitro-enclave`. Run it with
-`nitro simulate-enclave --zkvm sp1`, and attest an SP1 program with `nitro attest --zkvm sp1`:
-the [SP1 leaf Guest](../sp1/test-guests/leaf/src/main.rs)
+SP1's enclave runs the same way from `nitro/build/sp1/zkvm-tee-nitro-enclave.eif`. Attest an SP1
+program with `nitro attest --zkvm sp1`: the [SP1 leaf Guest](../sp1/test-guests/leaf/src/main.rs)
 (`target/sp1-test-guests/zkvm-tee-sp1-test-leaf.elf`) reads one buffer, a nonempty message, and
 commits the message and its FNV-1a hash. `attest` then prints the program's verifying key, the
 public values, the claim digest and the seal.
@@ -117,14 +131,27 @@ Starting with the subject or operation makes related tests easier to find with a
 
 ```sh
 make test-guests   # the test Guests, each built in a pinned Docker image
-make test          # the shared libraries and each zkVM: shared-test, risc0-test and sp1-test
-make e2e           # the command line on simulated enclaves, with their verifiers on Anvil
+make test          # shared-test (the shared libraries, the QEMU tools), risc0-test and sp1-test
+make e2e           # the command line on each zkVM's EIF in QEMU, with their verifiers on Anvil
 make lint          # formatting and Clippy
 
 git submodule update --init
 make lint-contracts
 make test-contracts
 ```
+
+`make e2e` first builds the EIFs and the QEMU tools (the EIFs' build writes their PCRs to
+`nitro/ZKVM/pcrs.json`), and then runs `qemu-system-x86_64`, or the program that
+`ZKVM_TEE_QEMU` names. Besides the command line's flows, it boots RISC Zero's EIF with a
+[fault](../tools/qemu/README.md#faults) around the enclave: an NSM that fails, and a second
+hardware RNG. `make qemu-e2e` runs the tests alone, on what was built before, as CI does.
+`ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` (each with its `describe-eif.json` beside
+it), `ZKVM_TEE_QEMU_TOOL` and `ZKVM_TEE_QEMU_VSOCK` name other files than those that `make eif`
+and `make qemu-tools` build.
+
+Each run of the end-to-end tests keeps its own directory under `cli/target/tmp/e2e/`, with the
+console of each enclave in QEMU. To select a new directory, set `ZKVM_TEE_E2E_RUN_DIR` to its
+absolute path.
 
 Build the Guests first: `make test` and `make e2e` include the tests that need them, from
 `target/risc0-test-guests` and `target/sp1-test-guests` (`ZKVM_TEE_RISC0_TEST_GUESTS` and
@@ -135,10 +162,9 @@ lockfile, with `--locked`. Leave the variables that an executor reads, such as `
 
 `make nitro-e2e` runs the end-to-end tests on a Nitro instance. Its enclaves create KMS keys
 that the tests schedule for deletion unless `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` is set.
-Each run keeps its own directory under `cli/target/tmp/e2e/`. To select a new directory,
-set `ZKVM_TEE_E2E_RUN_DIR` to its absolute path. Each Nitro test records the keys it leaves in
-its own `kms-keys-left.txt`. A missing record leaves the key count unknown. After an interruption,
-wait for the test's commands to end and reconcile its logs before removing the directory.
+Each Nitro test records the keys it leaves in its own `kms-keys-left.txt`. A missing record
+leaves the key count unknown. After an interruption, wait for the test's commands to end and
+reconcile its logs before removing the run's directory.
 See [the Nitro tests](../cli/tests/e2e/nitro.rs) for the required permissions and inputs. On
 Amazon Linux 2023 use Foundry's `alpine` build of `anvil` because the `linux` build needs glibc 2.35.
 
@@ -151,28 +177,25 @@ transaction of its own, which gives a registration as a transaction, and a verif
 its ZK verifier not yet accessed, as a transaction finds it. `FOUNDRY_ISOLATE=false` gives a
 registration's call alone.
 
-## Enclave and simulation builds
+## Enclave builds
 
 ```sh
 make enclave      # each zkVM's coordinator and worker: ZKVM/enclave/target/release
-make simulation   # each zkVM's simulation enclave: target/risc0-simulation, target/sp1-simulation
 make eif          # each zkVM's Nitro image and its PCRs: nitro/README.md
+make qemu-tools   # what runs an EIF in QEMU: tools/qemu/target
 ```
 
 A zkVM's coordinator and worker are built in separate Cargo invocations: a joint build would
 unify the features of their shared dependencies, and give the coordinator the worker's executor.
-Simulation is the coordinator's `sim` feature, chosen at build time, not a mode of the
-production binary: it serves TCP with simulated attestation and executes in its own process,
-unless `nitro simulate-enclave --worker` names a worker binary.
+There is one build of each: an enclave in QEMU runs the EIF's binaries.
 
 ## CLI build profiles
 
 The CLI has its own workspace and two features, both enabled by default: `ethereum`, the
 contract operations of deployers, registrars and the policy roles, and `serve`, `nitro serve`
-for an enclave's parent instance. Every build has the other Nitro operations and simulation,
-which runs only when asked for: a document verifies under the simulation root only with
-`--simulation`. A build with `ethereum` can also deploy a mock ZK verifier, only with
-`--deploy-mock-zk-verifier`.
+for an enclave's parent instance. Every build has the other Nitro operations, and verifies a
+document under the simulation root only with `--simulation`. A build with `ethereum` can also
+deploy a mock ZK verifier, only with `--deploy-mock-zk-verifier`.
 
 | Options of `cargo build --locked --release --manifest-path cli/Cargo.toml` | Commands |
 | --- | --- |

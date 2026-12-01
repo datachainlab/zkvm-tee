@@ -335,7 +335,7 @@ fn model() -> Registry {
         max_age_ms: DAY_MS,
         accept_kms_sealed_keys: false,
     };
-    Registry::new(policy, Verifiers::default().with(NitroVerifier))
+    Registry::new(policy, Verifiers::default().with(NitroVerifier::default()))
         .unwrap()
         .checking_certificates_at_registration()
 }

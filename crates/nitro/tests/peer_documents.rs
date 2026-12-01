@@ -41,7 +41,7 @@ fn policy() -> Policy {
 
 #[test]
 fn parent_document_binds_oldest_peer_evidence_time() {
-    let verifiers = Verifiers::default().with(NitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::default());
     let check = |document: &[u8], claim: &str, peers: PeerTimes, now_ms: u64| {
         verify_claim_document(
             &nitro(document),

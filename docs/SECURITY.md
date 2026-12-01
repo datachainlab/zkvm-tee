@@ -3,9 +3,10 @@
 zkvm-tee authenticates successful execution claims for supported RISC Zero and SP1 programs using
 AWS Nitro Enclaves. After checking an execution, the enclave signs the claim and its oldest peer
 evidence time to issue a TEE receipt. The verifier decides whether to accept the signer.
-Relying on the receipt for correct execution requires trust in Nitro and the measured software,
-including its executor and worker. The application requires both the receipt and a zkVM proof
-of the same statement. See [two-factor verification](#7-what-the-second-factor-adds).
+Relying on the receipt for correct execution rests on the
+[trust assumptions](#6-trust-assumptions-and-the-worker-boundary). The application requires both
+the receipt and a zkVM proof of the same statement. See
+[two-factor verification](#7-what-the-second-factor-adds).
 
 The execution guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
 and [SP1 executions](HOW_IT_WORKS.md#sp1). This document defines the guarantees, trust assumptions
@@ -146,7 +147,9 @@ code. The coordinator does not repeat that computation independently. See the
 
 A peer supplies an NSM claim document, not its receipt-signing key's signature. The receiving
 enclave checks the platform signature and certificate chain, issue time against trusted platform
-time, and binding to the claim and inherited peer time. SP1 additionally checks that the peer's
+time, and binding to the claim and inherited peer time. The chain must start with the root
+certificate of the enclave's own NSM documents: on Nitro, the AWS Nitro root, which the host
+cannot choose. The image names no root. SP1 additionally checks that the peer's
 program key and public-values digest produce the attested claim. Peers must have the same
 measurement as the receiving enclave; a registry permitting several measurements does not
 permit composition between them.
@@ -192,8 +195,8 @@ signer address, issue time, expiry, revocation and prior registration. The regis
 whether it accepts KMS-sealed keys at deployment. It stores the measurement with the key
 and rechecks that measurement's permission whenever a receipt is verified.
 
-`ZkvmTeeTrustedRegistrarRegistry` trusts accounts with `REGISTRAR_ROLE` to verify the document's
-signature and certificate chain under the AWS Nitro root offchain before submitting it.
+`ZkvmTeeTrustedRegistrarRegistry` takes the document from accounts with `REGISTRAR_ROLE`, which
+verify its signature and certificate chain under the AWS Nitro root offchain before submitting it.
 `ZkvmTeeNitroValidatorRegistry` accepts submissions from anyone and authenticates the document
 onchain through the Nitro validator and its certificate manager.
 See [Registration](../contracts/README.md#registration).
@@ -238,10 +241,10 @@ RISC Zero's Groth16 verifiers before 3.1.0 accept forged proofs of arbitrary cla
 Use a registry per zkVM, with only the intended measurements of enclaves whose executor is made
 to agree with the circuit that its verifiers' `INNER` verifies
 ([executor and circuit agreement](#executor-and-circuit-agreement)); the registry checks neither
-the zkVM nor the circuit. A registry trusts every image it
-permits: a compromised key that signs arbitrary digests can forge receipts for every verifier
-using that registry. Sharing a registry expands each verifier's trusted software even though the
-zkVMs have different claim encodings and honest enclaves sign only their own zkVM's claims.
+the zkVM nor the circuit. A compromised key of an image that a registry permits can sign
+arbitrary digests, and so forge receipts for every verifier using that registry. Sharing a
+registry expands each verifier's trusted software even though the zkVMs have different claim
+encodings and honest enclaves sign only their own zkVM's claims.
 
 Offchain verification admits signers or claim documents under the caller's own policy. For a
 cached `Signer`, `verify_receipt` checks the expiry set at admission, the current measurement
@@ -276,7 +279,7 @@ registration submitters may be malicious. Hosts can choose programs and inputs, 
 reorder requests and withhold service. A trusted role deliberately admitting arbitrary code or
 unauthenticated documents violates this model.
 
-On Nitro, each execution runs in a separate worker with resource limits and seccomp restrictions.
+Each execution runs in a separate worker with resource limits and seccomp restrictions.
 The worker holds no receipt-signing key and is separated from the coordinator and other executions.
 This limits the consequences of a Guest escape, but does not authenticate a compromised worker's
 reported computation.
@@ -398,22 +401,26 @@ An execution receipt does not supply:
 - **A history of ZK proof generation.** A receipt does not establish that any proof was
   generated or verified under particular proof parameters.
 
-Simulation has a public attestation signing key, and anyone can forge its documents. Debug Nitro
-enclaves have zero PCRs and do not identify a particular protected implementation. Production
-policy must permit reviewed images under the AWS Nitro root. Selecting simulation or debug
-measurements changes that trust policy; it does not provide production assurance. The CLI selects
-the simulation root only when `--simulation` requests it.
+An enclave that runs in QEMU has a simulated NSM, whose signing key is public: anyone can forge
+its documents, with the PCRs of any image. Debug Nitro enclaves have zero PCRs and do not identify
+a particular protected implementation. Production policy must permit reviewed images under the
+AWS Nitro root. Trusting the simulation root or allowing the debug measurement changes that trust
+policy; it does not provide production assurance. The CLI selects the simulation root only when
+`--simulation` requests it.
 
 ## 10. Verification evidence
 
 The tests cover execution checks, adversarial Guests, Nitro document fixtures, worker confinement
 and Rust/Solidity parity. Differential tests compare TEE-side statements with real proofs.
 The Nitro hardware tests use KMS to check that a sealed signer can be restored on the same
-image and that KMS refuses a different image. Simulations do not exercise hardware isolation.
+image and that KMS refuses a different image, and check that an enclave refuses a peer's claim
+document under the simulation root. The end-to-end tests in QEMU run the same images
+with a simulated NSM; they do not exercise hardware isolation.
 Passing these tests neither proves soundness in general nor constitutes a full security audit.
 See the [development guide](DEVELOPMENT.md#checks) for the test commands.
 
 - [RISC Zero execution tests](../risc0/crates/exec/tests/engine.rs) and [differential tests](../risc0/crates/difftest/src/edge.rs).
 - [SP1 execution tests](../sp1/crates/exec/tests/engine.rs) and [differential tests](../sp1/crates/difftest/src/main.rs).
 - [Registry/verifier parity](../contracts/integration/tests/onchain.rs) and [Nitro-validator tests](../contracts/integration/tests/nitro_validator.rs).
+- [End-to-end tests in QEMU](../cli/tests/e2e/qemu.rs).
 - [Nitro hardware and KMS tests](../cli/tests/e2e/nitro.rs).

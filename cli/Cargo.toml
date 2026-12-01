@@ -1,5 +1,5 @@
 [package]
-description  = "The zkvm-tee command line: Nitro enclaves, their KMS sealing and simulation, and the contracts"
+description  = "The zkvm-tee command line: Nitro enclaves and their KMS sealing, and the contracts"
 edition      = "2024"
 name         = "zkvm-tee-cli"
 publish      = false

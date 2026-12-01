@@ -8,14 +8,21 @@ use std::{
     fs,
     io::{self, Read, Write as _},
     net::TcpStream,
+    os::unix::process::CommandExt as _,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     sync::OnceLock,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use zkvm_tee_attest::Platform as _;
 use zkvm_tee_cli::sealing::{NAMED_KEY as CREATED, SIGNED_CREATION as CREATION};
-use zkvm_tee_protocol::SealedKey;
+use zkvm_tee_nitro::{
+    document,
+    sim::{Clock, SimulatedNsm},
+};
+use zkvm_tee_protocol::{PeerClaim, SealedKey};
+use zkvm_tee_types::ReportData;
 
 /// The private key of Anvil's first account.
 const KEY: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -24,10 +31,10 @@ const TOKEN: &str = "e2e-token";
 /// How long a process or an enclave may take to start, and a command to end.
 pub const STARTUP: Duration = Duration::from_secs(120);
 const COMMAND: Duration = Duration::from_secs(600);
-/// A simulated enclave's clock is the system clock, which a machine's NTP client may step back by
-/// a second or two, and enclaves and hosts refuse a document issued after their now, as they
-/// must. So a document is admitted, and a peer claim composed on, once it is older than such a
-/// step.
+/// The clock of an enclave in QEMU is its simulated NSM's, the system clock, which a machine's
+/// NTP client may step back by a second or two, and enclaves and hosts refuse a document issued
+/// after their now, as they must. So a document is admitted, and a peer claim composed on, once
+/// it is older than such a step.
 const CLOCK_STEP: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug)]
@@ -204,8 +211,9 @@ impl Zkvm {
 /// Where the enclaves run.
 #[derive(Clone, Debug)]
 pub enum Platform {
-    /// Simulated enclaves, whose documents verify under the simulation root.
-    Simulated,
+    /// Enclaves in QEMU, of the EIFs, with a simulated NSM: their documents verify under the
+    /// simulation root.
+    Qemu,
     /// Nitro enclaves, whose documents verify under the AWS Nitro root. Sealing uses this region.
     Nitro { region: String },
 }
@@ -213,14 +221,14 @@ pub enum Platform {
 impl Platform {
     fn name(&self) -> &'static str {
         match self {
-            Self::Simulated => "simulated",
+            Self::Qemu => "qemu",
             Self::Nitro { .. } => "nitro",
         }
     }
 }
 
-/// A running enclave: a simulator, killed when this is dropped, or a Nitro enclave, terminated
-/// by its ID.
+/// A running enclave: one in QEMU, killed with what runs it when this is dropped, or a Nitro
+/// enclave, terminated by its ID.
 pub struct Enclave {
     pub address: String,
     running: Running,
@@ -228,17 +236,17 @@ pub struct Enclave {
 
 enum Running {
     /// Held to be killed when the enclave is dropped.
-    Simulator {
+    Qemu {
         _process: Process,
     },
     Nitro(String),
 }
 
 impl Enclave {
-    pub fn simulated(process: Process) -> Self {
+    pub fn qemu(process: Process) -> Self {
         Self {
             address: process.address.clone(),
-            running: Running::Simulator { _process: process },
+            running: Running::Qemu { _process: process },
         }
     }
 
@@ -476,14 +484,14 @@ impl Run {
     /// Nitro root.
     fn root(&self) -> Vec<&'static str> {
         match self.platform {
-            Platform::Simulated => vec!["--simulation"],
+            Platform::Qemu => vec!["--simulation"],
             Platform::Nitro { .. } => vec![],
         }
     }
 
-    /// Wait, on a simulated platform, until `CLOCK_STEP` has passed since `issued`.
+    /// Wait, where the NSM is simulated, until `CLOCK_STEP` has passed since `issued`.
     fn settled(&self, issued: Instant) {
-        if let Platform::Simulated = self.platform {
+        if let Platform::Qemu = self.platform {
             thread::sleep(CLOCK_STEP.saturating_sub(issued.elapsed()));
         }
     }
@@ -544,7 +552,7 @@ impl Run {
     /// `nitro init` boots the waiting enclave and keeps its generation document in `document`,
     /// which `identity` verifies and admits by its measurement, and the other root refuses; the
     /// measurement and the signer. A Nitro host admits the key at once (`init --measurement`);
-    /// a simulated one, once the document is older than a clock step.
+    /// the host of an enclave in QEMU, once the document is older than a clock step.
     pub fn boot_and_admit(
         &self,
         enclave: &Enclave,
@@ -740,6 +748,18 @@ impl Run {
         self.refused(&args, self.zkvm.unbacked());
         let args = self.attest_args(enclave, "compose", "alone", &stdin, &[]);
         self.refused(&args, self.zkvm.unbacked());
+        if self.nitro() {
+            // An enclave verifies a peer under the root of its own NSM's documents, which on
+            // Nitro is the AWS Nitro root: it refuses the same claim of the same image under
+            // the simulation root, where anyone signs.
+            self.write(
+                "simulated.peer",
+                &under_simulation_root(&self.read("leaf.peer")),
+            );
+            let simulated = ["--peer", "simulated.peer"];
+            let args = self.attest_args(enclave, "compose", "simulated", &stdin, &simulated);
+            self.refused(&args, "the root of this enclave's NSM");
+        }
         compose
     }
 
@@ -1164,6 +1184,8 @@ pub fn host_server(run: &Run, measurement: &str, start: impl Fn(&str) -> Enclave
 /// A process this test started, killed when it is dropped, whose output lines it reads.
 pub struct Process {
     child: Child,
+    /// The process leads a group of its own, which is killed with it.
+    group: bool,
     log: PathBuf,
     /// The length of the log when the process started: what it says comes after.
     before: usize,
@@ -1183,7 +1205,18 @@ fn appended(log: &Path) -> fs::File {
 
 impl Process {
     /// Start `command`, which writes its standard output and error to `log`.
-    pub fn spawn(mut command: Command, log: &Path) -> Self {
+    pub fn spawn(command: Command, log: &Path) -> Self {
+        Self::start(command, log, false)
+    }
+
+    /// [`Self::spawn`], for a command that starts processes of its own and does not outlive
+    /// them: it leads a new process group, and the whole group is killed when this is dropped.
+    pub fn spawn_group(mut command: Command, log: &Path) -> Self {
+        command.process_group(0);
+        Self::start(command, log, true)
+    }
+
+    fn start(mut command: Command, log: &Path, group: bool) -> Self {
         let said = appended(log);
         let before = usize::try_from(said.metadata().unwrap().len()).unwrap();
         let child = command
@@ -1194,6 +1227,7 @@ impl Process {
             .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
         Self {
             child,
+            group,
             log: log.to_owned(),
             before,
             address: String::new(),
@@ -1234,6 +1268,12 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
+        if self.group {
+            // The group's ID is its leader's process ID; `kill` takes a group as a negative ID.
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{}", self.child.id())])
+                .status();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -1342,6 +1382,18 @@ fn dechunked(mut rest: &str) -> String {
         body += &after[..size];
         rest = &after[size + 2..];
     }
+}
+
+/// A peer claim that `--peer-claim` wrote, with its claim document made anew under the
+/// simulation root: the same PCRs and report data. SP1's statement follows the claim.
+fn under_simulation_root(claim: &[u8]) -> Vec<u8> {
+    let (mut claim, statement): (PeerClaim, &[u8]) = postcard::take_from_bytes(claim).unwrap();
+    let real = document::parse(&claim.document.document).unwrap();
+    let nsm = SimulatedNsm::new([0, 1, 2].map(|pcr| real.pcrs[&pcr]), Clock::System);
+    claim.document = nsm
+        .attest(&ReportData(real.user_data.unwrap()), &[])
+        .unwrap();
+    [postcard::to_allocvec(&claim).unwrap(), statement.to_vec()].concat()
 }
 
 /// `VARIABLE` or, without it, the path in the zkvm-tee checkout.

@@ -1,12 +1,13 @@
 //! Nitro attestation documents: `COSE_Sign1` (ES384) over a CBOR payload, signed by a leaf
-//! certificate that chains to the AWS Nitro root, or with the `sim` feature to the simulation
-//! root ([`Root`]).
+//! certificate that chains to a root ([`Root`]): the AWS Nitro root for whoever verifies real
+//! enclaves, and for an enclave the root of its own NSM's documents.
 //!
 //! Parsing is strict about the fields: one of the wrong type or size is an error, never a
 //! default, and a repeated key is refused. The payload's CBOR is read with `ciborium`, which also
 //! takes encodings that the NSM does not write, such as a bignum tag for an integer, an
 //! indefinite-length string and `undefined` for null; `NitroDocument.sol` refuses those.
 use alloc::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
@@ -57,35 +58,82 @@ const BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29
 const KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.15");
 
 /// The certificate that a document's chain must start with, byte for byte.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Root {
+///
+/// Whoever decides which enclaves to trust names the root: [`Root::AWS`] for enclaves on Nitro.
+/// An enclave names none. Its NSM's documents carry their root, which no host chooses, and the
+/// enclave verifies its peers' documents under that one: on Nitro, the AWS Nitro root. No other
+/// code makes a root, of a certificate or of a document.
+#[derive(Clone, Debug)]
+pub struct Root {
+    certificate: Cow<'static, [u8]>,
+    /// What an error calls it.
+    name: &'static str,
+    /// The SHA-256 that the certificate must have, for a root that is published with one.
+    fingerprint: Option<[u8; 32]>,
+}
+
+impl Root {
     /// The AWS Nitro Enclaves root ([`AWS_NITRO_ROOT`]): real enclaves.
-    Aws,
+    pub const AWS: Self = Self {
+        certificate: Cow::Borrowed(AWS_NITRO_ROOT),
+        name: "the AWS Nitro root",
+        fingerprint: Some(AWS_NITRO_ROOT_SHA256),
+    };
     /// The root of simulated enclaves ([`crate::sim`]). Its key is public, so anyone can make a
     /// document under it: never trust it outside development. It exists only with the `sim`
     /// feature, which the Nitro enclave does not enable.
     #[cfg(feature = "sim")]
-    Simulation,
-}
+    pub const SIMULATION: Self = Self {
+        certificate: Cow::Borrowed(crate::sim::ROOT_CERTIFICATE),
+        name: "the simulation root",
+        fingerprint: None,
+    };
 
-impl Root {
-    fn certificate(self) -> &'static [u8] {
-        match self {
-            Self::Aws => AWS_NITRO_ROOT,
-            #[cfg(feature = "sim")]
-            Self::Simulation => crate::sim::ROOT_CERTIFICATE,
-        }
+    /// The root that `document` carries: the first certificate of its CA bundle. A document
+    /// tells nothing about whether to trust its root, so only an enclave's platform takes one
+    /// so, of a document that its own NSM just gave it.
+    /// # Errors
+    /// The structure or a field of `document` is malformed.
+    #[cfg(any(feature = "nsm", all(test, feature = "sim")))]
+    pub(crate) fn of(document: &[u8]) -> Result<Self, DocumentError> {
+        let cose = Cose::parse(document)?;
+        let certificate = Payload::parse(cose.payload)?
+            .cabundle
+            .into_iter()
+            .next()
+            .ok_or_else(|| format_error("`cabundle` is empty"))?;
+        Ok(Self {
+            certificate: Cow::Owned(certificate),
+            name: "the root of this enclave's NSM",
+            fingerprint: None,
+        })
+    }
+
+    /// The certificate, in DER.
+    #[must_use]
+    pub fn certificate(&self) -> &[u8] {
+        &self.certificate
+    }
+
+    /// The SHA-256 of the certificate: how a root is published.
+    #[must_use]
+    pub fn sha256(&self) -> [u8; 32] {
+        Sha256::digest(&self.certificate).into()
     }
 }
 
+/// Roots are equal if their certificates are.
+impl PartialEq for Root {
+    fn eq(&self, other: &Self) -> bool {
+        self.certificate == other.certificate
+    }
+}
+
+impl Eq for Root {}
+
 impl fmt::Display for Root {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Aws => "the AWS Nitro root",
-            #[cfg(feature = "sim")]
-            Self::Simulation => "the simulation root",
-        })
+        f.write_str(self.name)
     }
 }
 
@@ -151,7 +199,7 @@ fn certificate_error(error: impl fmt::Display) -> DocumentError {
 ///    document has one encoding besides its tag, and every parser of it finds the payload where
 ///    this one does, the registry's included.
 /// 2. The payload fields, by type and size; `digest` is `SHA384`.
-/// 3. The CA bundle starts with the AWS Nitro root, byte for byte.
+/// 3. The CA bundle starts with the root, byte for byte: here the AWS Nitro root.
 /// 4. Root, intermediates, leaf: ECDSA P-384 with SHA-384 signatures by the issuer, validity
 ///    at the document's issue time, CA constraints and path lengths, key usages, no unknown
 ///    critical extension.
@@ -166,7 +214,7 @@ fn certificate_error(error: impl fmt::Display) -> DocumentError {
 /// # Errors
 /// The first check that fails.
 pub fn verify(bytes: &[u8]) -> Result<Verified, DocumentError> {
-    verify_under(bytes, Root::Aws)
+    verify_under(bytes, Root::AWS)
 }
 
 /// [`verify`], with the chain starting at `root`.
@@ -438,7 +486,9 @@ impl Chain {
         leaf: &[u8],
         at_ms: u64,
     ) -> Result<Self, DocumentError> {
-        if Sha256::digest(AWS_NITRO_ROOT)[..] != AWS_NITRO_ROOT_SHA256
+        if root
+            .fingerprint
+            .is_some_and(|fingerprint| root.sha256() != fingerprint)
             || cabundle.first().map(Vec::as_slice) != Some(root.certificate())
         {
             return Err(DocumentError::Root(root));
@@ -583,4 +633,97 @@ fn extensions(
 fn unix_ms(time: Time) -> Result<u64, DocumentError> {
     u64::try_from(time.to_unix_duration().as_millis())
         .map_err(|_| certificate_error("a validity time is out of range"))
+}
+
+#[cfg(all(test, feature = "sim"))]
+mod tests {
+    use super::*;
+    use crate::{
+        NitroVerifier,
+        sim::{Clock, SimulatedNsm},
+    };
+    use alloc::vec;
+    use zkvm_tee_attest::{EvidenceError, EvidenceVerifier as _, Platform as _};
+    use zkvm_tee_types::{Evidence, PlatformKind, ReportData};
+
+    /// A real document of a zkvm-tee enclave, under the AWS Nitro root.
+    const GENERATION: &[u8] = include_bytes!("../tests/data/nitro-generation.cbor");
+
+    fn simulated() -> Evidence {
+        SimulatedNsm::new(SimulatedNsm::pcrs("a"), Clock::manual(1_800_000_000_000))
+            .attest(&ReportData(vec![1; 32]), &[])
+            .unwrap()
+    }
+
+    /// `document` with `root` alone as its CA bundle.
+    fn under(document: &[u8], root: &[u8]) -> Vec<u8> {
+        let encode = |value: &Value| {
+            let mut bytes = Vec::new();
+            ciborium::into_writer(value, &mut bytes).unwrap();
+            bytes
+        };
+        let Value::Array(mut cose) = decode(document).unwrap() else {
+            unreachable!()
+        };
+        let Value::Bytes(payload) = &cose[2] else {
+            unreachable!()
+        };
+        let Value::Map(mut fields) = decode(payload).unwrap() else {
+            unreachable!()
+        };
+        let (_, bundle) = fields
+            .iter_mut()
+            .find(|(key, _)| *key == Value::Text("cabundle".into()))
+            .unwrap();
+        *bundle = Value::Array(vec![Value::Bytes(root.to_vec())]);
+        cose[2] = Value::Bytes(encode(&Value::Map(fields)));
+        encode(&Value::Array(cose))
+    }
+
+    #[test]
+    fn root_of_takes_the_first_ca_bundle_certificate() {
+        let simulated = simulated().document;
+        assert_eq!(Root::of(&simulated), Ok(Root::SIMULATION));
+        assert_eq!(Root::of(GENERATION), Ok(Root::AWS));
+        assert_eq!(
+            Root::of(GENERATION).unwrap().sha256(),
+            AWS_NITRO_ROOT_SHA256
+        );
+        assert!(verify_under(&simulated, Root::of(&simulated).unwrap()).is_ok());
+        // The root that a document carries does not make the document one of that root's.
+        let mut forged = simulated.clone();
+        *forged.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            verify_under(&forged, Root::of(&forged).unwrap()),
+            Err(DocumentError::Signature)
+        );
+        // Nor does it make the certificates below it that root's: an enclave whose NSM gave it
+        // such a document would not start.
+        let foreign = under(&simulated, AWS_NITRO_ROOT);
+        assert_eq!(Root::of(&foreign), Ok(Root::AWS));
+        assert!(matches!(
+            verify_under(&foreign, Root::of(&foreign).unwrap()),
+            Err(DocumentError::Certificate(_))
+        ));
+        assert!(Root::of(&simulated[..simulated.len() - 1]).is_err());
+    }
+
+    /// An enclave takes the root from a document of its own NSM, and verifies its peers'
+    /// documents under it: it admits the documents of that root, and of no other.
+    #[test]
+    fn verifier_under_document_root_admits_only_that_root() {
+        let simulated = simulated();
+        let nitro = Evidence {
+            kind: PlatformKind::Nitro,
+            document: GENERATION.to_vec(),
+        };
+        for (own, other) in [(&nitro, &simulated), (&simulated, &nitro)] {
+            let verifier = NitroVerifier::new(Root::of(&own.document).unwrap());
+            assert!(verifier.verify(own).is_ok());
+            assert!(matches!(
+                verifier.verify(other),
+                Err(EvidenceError::Certificate(error)) if error.contains("the root of this enclave's NSM")
+            ));
+        }
+    }
 }

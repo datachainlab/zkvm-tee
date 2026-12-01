@@ -1982,15 +1982,6 @@ checksum = "6fe2267d4ed49bc07b63801559be28c718ea06c4738b7a03c94df7386d2cde46"
 
 [[package]]
 name = "hmac"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
-dependencies = [
- "digest 0.10.7",
-]
-
-[[package]]
-name = "hmac"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
@@ -2420,15 +2411,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "memoffset"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "merlin"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2497,19 +2479,6 @@ dependencies = [
  "portable-atomic-util",
  "rawpointer",
  "rayon",
-]
-
-[[package]]
-name = "nix"
-version = "0.31.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
- "memoffset",
 ]
 
 [[package]]
@@ -3311,7 +3280,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
- "hmac 0.13.0",
+ "hmac",
 ]
 
 [[package]]
@@ -4601,16 +4570,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vsock"
-version = "0.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba782755fc073877e567c2253c0be48e4aa9a254c232d36d3985dfae0bd5205"
-dependencies = [
- "libc",
- "nix",
-]
-
-[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4998,28 +4957,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zkvm-tee-host"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "vsock",
- "zkvm-tee-kms",
- "zkvm-tee-protocol",
- "zkvm-tee-types",
-]
-
-[[package]]
-name = "zkvm-tee-kms"
-version = "0.1.0"
-dependencies = [
- "hex",
- "hmac 0.12.1",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "zkvm-tee-nitro"
 version = "0.1.0"
 dependencies = [
@@ -5112,14 +5049,12 @@ dependencies = [
  "zkvm-tee-attest",
  "zkvm-tee-enclave",
  "zkvm-tee-exec-commons",
- "zkvm-tee-host",
  "zkvm-tee-nitro",
  "zkvm-tee-protocol",
  "zkvm-tee-registry-model",
  "zkvm-tee-risc0",
  "zkvm-tee-risc0-core",
  "zkvm-tee-risc0-testkit",
- "zkvm-tee-test-support",
  "zkvm-tee-types",
  "zkvm-tee-worker",
 ]
@@ -5135,15 +5070,6 @@ dependencies = [
  "zkvm-tee-registry-model",
  "zkvm-tee-risc0",
  "zkvm-tee-types",
-]
-
-[[package]]
-name = "zkvm-tee-test-support"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]

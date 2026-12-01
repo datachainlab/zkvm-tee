@@ -57,7 +57,7 @@ fn policy() -> Policy {
 
 #[test]
 fn generation_document_binds_signer_and_measurement() {
-    let verifiers = Verifiers::default().with(NitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::default());
     let generation = nitro(GENERATION);
     // Judged at its issue time, the document admits the key after its leaf expired, for the
     // key lifetime.
@@ -115,7 +115,7 @@ fn generation_document_binds_signer_and_measurement() {
 
 #[test]
 fn kms_sealed_document_identifies_signer_and_sealing_method() {
-    let verifiers = Verifiers::default().with(NitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::default());
     let sealed = nitro(SEALED_GENERATION);
     // The report data names the signer by its address after the kind of a sealed key's document.
     let verified = document::verify(SEALED_GENERATION).unwrap().document;
@@ -163,7 +163,7 @@ fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
 
         fn verify(&self, evidence: &Evidence) -> Result<VerifiedEvidence, EvidenceError> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            NitroVerifier.verify(evidence)
+            NitroVerifier::default().verify(evidence)
         }
     }
 
@@ -203,7 +203,7 @@ fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
 
 #[test]
 fn debug_enclave_reports_zero_pcrs() {
-    let verifiers = Verifiers::default().with(NitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::default());
     let debug = nitro(DEBUG_GENERATION);
     let verified = verifiers.verify(&debug).unwrap();
     let zero = Measurement::Nitro {

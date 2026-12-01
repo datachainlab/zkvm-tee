@@ -1,16 +1,12 @@
 //! The coordinator process of a zkvm-tee enclave, for any zkVM. A zkVM's coordinator binary is a
-//! `main` that gives this crate its engine:
+//! `main` that gives this crate its engine.
 //!
-//! - [`nitro::run`]: the enclave on AWS Nitro, the image's entry point: the NSM platform, a
-//!   confined worker process per execution, vsock to the parent instance, and KMS sealing through
-//!   the parent. [`startup::harden`] comes first.
-//! - `sim::run` (feature `sim`): the development simulator, the runtime on a simulated NSM over
-//!   TCP. Its documents are under a simulation root whose key is public, so they prove nothing.
+//! [`nitro::run`] is the enclave on AWS Nitro, the image's entry point: the NSM platform, a
+//! confined worker process per execution, vsock to the parent instance, and KMS sealing through
+//! the parent. [`startup::harden`] comes first.
 //!
 //! The engine decides what may be signed; this crate only runs it.
 pub mod nitro;
-#[cfg(feature = "sim")]
-pub mod sim;
 pub mod startup;
 
 /// Send the boot result before returning either the running enclave or its original error.

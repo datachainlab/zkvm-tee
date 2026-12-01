@@ -15,7 +15,7 @@ use zkvm_tee_enclave::server::Config as ServerConfig;
 use zkvm_tee_enclave::{Config, Enclave, await_init, serve};
 use zkvm_tee_host::{Client, ClientError, Stream};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{Booted, ErrorCode, PROTOCOL_VERSION, read_frame, write_frame};
@@ -34,7 +34,7 @@ fn platform() -> Arc<SimulatedNsm> {
 fn boot(platform: &Arc<SimulatedNsm>, config: Config) -> (TestEnclave, Evidence) {
     Enclave::boot(
         Arc::clone(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
         ToyEngine::default(),
         &mut Ephemeral,
         config,
@@ -51,7 +51,7 @@ fn policy(platform: &SimulatedNsm) -> Policy {
 }
 
 fn verifiers() -> Verifiers {
-    Verifiers::default().with(SimulatedNitroVerifier)
+    Verifiers::default().with(NitroVerifier::simulated())
 }
 
 /// Serve `enclave` on an ephemeral local port.

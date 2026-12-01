@@ -1,6 +1,6 @@
 [package]
 build                  = false
-description            = "zkvm-tee platform abstraction, admission policy, simulation platform and verifier models"
+description            = "zkvm-tee platform abstraction, evidence verifiers, admission policy, key providers and offchain receipt checks"
 edition.workspace      = true
 name                   = "zkvm-tee-attest"
 publish.workspace      = true

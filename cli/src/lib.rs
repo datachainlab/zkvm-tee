@@ -1,7 +1,6 @@
 //! Command-line tools for enclave operations and onchain receipt verification:
-//! - [`nitro`]: zkvm-tee enclaves on AWS Nitro Enclaves, from their parent instance, and simulated
-//!   ones on any machine (`nitro simulate-enclave`); the measurement of an EIF; and the KMS key
-//!   that seals enclave keys.
+//! - [`nitro`]: zkvm-tee enclaves on AWS Nitro Enclaves, from their parent instance; the
+//!   measurement of an EIF; and the KMS key that seals enclave keys.
 //! - `ethereum` (default feature, for deployers, registrars and the policy roles): deployment,
 //!   key registration, registry policy, and seals verified onchain.
 //! - `nitro serve` (default feature `serve`, for an enclave's parent instance): the host server.
@@ -12,11 +11,11 @@
 //! requires it, `--zkvm risc0` or `--zkvm sp1` ([`Zkvm`]): no command picks one by default.
 //! Each zkVM's verifier is deployed on a registry of its own.
 //!
-//! A simulated enclave makes Nitro documents under a simulation root whose key is public, so they
-//! prove nothing: anyone can make one, with any PCRs. Only `--simulation` verifies documents
-//! under that root for development. In production, `--scheme registrar` trusts the registrar to
-//! verify every document under the AWS Nitro root. Likewise, only
-//! `--deploy-mock-zk-verifier` deploys a mock ZK verifier.
+//! An enclave with a simulated NSM, as a test runs one in QEMU, makes Nitro documents under a
+//! simulation root whose key is public, so they prove nothing: anyone can make one, with any
+//! PCRs. Only `--simulation` verifies documents under that root, for development. In
+//! production, `--scheme registrar` trusts the registrar to verify every document under the AWS
+//! Nitro root. Likewise, only `--deploy-mock-zk-verifier` deploys a mock ZK verifier.
 #[allow(clippy::all, clippy::pedantic)]
 #[cfg(feature = "ethereum")]
 #[path = "bindings.rs"]
@@ -37,7 +36,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zkvm_tee_attest::Verifiers;
-use zkvm_tee_nitro::{NitroVerifier, SimulatedNitroVerifier, document::Root};
+use zkvm_tee_nitro::{NitroVerifier, document::Root};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -52,7 +51,7 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// zkvm-tee enclaves on AWS Nitro Enclaves, or simulated, and their KMS sealing.
+    /// zkvm-tee enclaves on AWS Nitro Enclaves and their KMS sealing, and enclaves in QEMU.
     #[command(subcommand)]
     Nitro(nitro::NitroCommand),
     /// The registry and verifier contracts.
@@ -100,19 +99,15 @@ pub enum Zkvm {
 /// simulation root.
 pub(crate) const fn root(simulation: bool) -> Root {
     if simulation {
-        Root::Simulation
+        Root::SIMULATION
     } else {
-        Root::Aws
+        Root::AWS
     }
 }
 
 /// The verifier of Nitro documents under [`root`].
 pub(crate) fn verifiers(simulation: bool) -> Verifiers {
-    if root(simulation) == Root::Simulation {
-        Verifiers::default().with(SimulatedNitroVerifier)
-    } else {
-        Verifiers::default().with(NitroVerifier)
-    }
+    Verifiers::default().with(NitroVerifier::new(root(simulation)))
 }
 
 /// The time (Unix milliseconds).
@@ -146,9 +141,6 @@ mod tests {
             "00".repeat(32)
         );
         for line in [
-            "nitro simulate-enclave --zkvm risc0",
-            "nitro simulate-enclave --zkvm sp1",
-            "nitro simulate-enclave --zkvm risc0 --boot --document D",
             simulated.as_str(),
             "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --proxy-port 8001",
             "nitro init vsock:16:5005 --document D --kms REGION --sealed FILE --external-proxy",
@@ -298,8 +290,6 @@ mod tests {
             "nitro init 127.0.0.1:5005",
             "nitro identity",
             "nitro identity document.cbor --sealed sealed.bin",
-            "nitro simulate-enclave --zkvm risc0 --boot",
-            "nitro simulate-enclave --zkvm risc0 --document D",
             "nitro attest --zkvm risc0 127.0.0.1:5005 guest.elf --signer 0x01",
             "ethereum allow-measurement --private-key=01 --registry=0x0000000000000000000000000000000000000001 --eif F --simulation",
             "ethereum deploy --private-key=01 --zkvm risc0 --zk-verifier=0x0000000000000000000000000000000000000001 --deploy-mock-zk-verifier",
@@ -346,7 +336,6 @@ mod tests {
         let word = "00".repeat(32);
         for (command, rest, enabled) in [
             ("nitro attest", "127.0.0.1:5005 guest.elf".to_owned(), true),
-            ("nitro simulate-enclave", String::new(), true),
             (
                 "ethereum deploy",
                 "--private-key=01 --deploy-mock-zk-verifier".to_owned(),
@@ -489,31 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn each_zkvm_simulates_its_own_enclave() {
-        let binary = |line: &str| {
-            let command = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' ')));
-            let Command::Nitro(crate::nitro::NitroCommand::SimulateEnclave(simulate)) =
-                command.unwrap().command
-            else {
-                panic!("expected simulate-enclave");
-            };
-            simulate.binary()
-        };
-        assert_eq!(
-            binary("nitro simulate-enclave --zkvm risc0"),
-            std::path::Path::new("target/risc0-simulation/release/zkvm-tee-risc0-nitro-enclave")
-        );
-        assert_eq!(
-            binary("nitro simulate-enclave --zkvm sp1"),
-            std::path::Path::new("target/sp1-simulation/release/zkvm-tee-sp1-nitro-enclave")
-        );
-        assert_eq!(
-            binary("nitro simulate-enclave --zkvm sp1 --enclave-binary enclave"),
-            std::path::Path::new("enclave")
-        );
-    }
-
-    #[test]
     fn measurement_parser_requires_exactly_32_hex_bytes() {
         for digest in [
             "a1".repeat(32),
@@ -560,7 +524,7 @@ mod tests {
         };
         assert!(!simulation("nitro identity document.cbor"));
         assert!(simulation("nitro identity document.cbor --simulation"));
-        assert!(matches!(root(false), Root::Aws));
-        assert!(matches!(root(true), Root::Simulation));
+        assert_eq!(root(false), Root::AWS);
+        assert_eq!(root(true), Root::SIMULATION);
     }
 }

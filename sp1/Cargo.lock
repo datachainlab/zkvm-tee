@@ -2188,15 +2188,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "memoffset"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2243,19 +2234,6 @@ name = "multimap"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
-
-[[package]]
-name = "nix"
-version = "0.31.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
-dependencies = [
- "bitflags",
- "cfg-if",
- "cfg_aliases",
- "libc",
- "memoffset",
-]
 
 [[package]]
 name = "nom"
@@ -5439,16 +5417,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vsock"
-version = "0.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba782755fc073877e567c2253c0be48e4aa9a254c232d36d3985dfae0bd5205"
-dependencies = [
- "libc",
- "nix",
-]
-
-[[package]]
 name = "want"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6005,28 +5973,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zkvm-tee-host"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "vsock",
- "zkvm-tee-kms",
- "zkvm-tee-protocol",
- "zkvm-tee-types",
-]
-
-[[package]]
-name = "zkvm-tee-kms"
-version = "0.1.0"
-dependencies = [
- "hex",
- "hmac 0.12.1",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "zkvm-tee-nitro"
 version = "0.1.0"
 dependencies = [
@@ -6136,15 +6082,11 @@ dependencies = [
  "sp1-primitives",
  "sp1-verifier",
  "tokio",
- "zkvm-tee-attest",
  "zkvm-tee-exec-commons",
- "zkvm-tee-host",
- "zkvm-tee-nitro",
  "zkvm-tee-protocol",
  "zkvm-tee-sp1",
  "zkvm-tee-sp1-core",
  "zkvm-tee-sp1-testkit",
- "zkvm-tee-test-support",
  "zkvm-tee-types",
  "zkvm-tee-worker",
 ]
@@ -6162,15 +6104,6 @@ dependencies = [
  "zkvm-tee-registry-model",
  "zkvm-tee-sp1",
  "zkvm-tee-types",
-]
-
-[[package]]
-name = "zkvm-tee-test-support"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]

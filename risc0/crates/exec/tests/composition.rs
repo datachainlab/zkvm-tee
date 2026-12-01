@@ -7,7 +7,7 @@ use std::sync::Arc;
 use zkvm_tee_attest::{AdmissionError, Ephemeral, EvidenceError, Platform, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
-    NitroVerifier, SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::{ErrorCode, ErrorReport};
@@ -41,7 +41,7 @@ fn simulated(build: &str) -> Sim {
 fn boot(platform: &Sim) -> (TestEnclave, Evidence) {
     Enclave::boot(
         Arc::clone(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
         Engine::new(ReleaseAdapter(InProcess), Limits::default()),
         &mut Ephemeral,
         Config::default(),
@@ -76,7 +76,7 @@ fn policy(platform: &Sim) -> Policy {
 fn registered(platform: &Sim, documents: &[&Evidence]) -> Registry {
     let mut registry = Registry::new(
         policy(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
     )
     .unwrap();
     for document in documents {
@@ -213,7 +213,7 @@ fn root_claim_document_verifies_without_signing_key() {
     let (enclave, _) = boot(&platform);
     let attested = attest_for_peer(&enclave, &leaf(&guests, "leaf", 1, b"a"));
     let document = attested.claim_document.as_ref().unwrap();
-    let verifiers = Verifiers::default().with(SimulatedNitroVerifier);
+    let verifiers = Verifiers::default().with(NitroVerifier::simulated());
     let policy = policy(&platform);
     let check = |journal: &[u8]| {
         verify_claim_document(
@@ -400,7 +400,7 @@ fn verifier_requires_both_factors_over_the_same_claim() {
 
     // Verifiers of real enclaves trust the AWS Nitro root only, not the simulation root.
     assert!(matches!(
-        Registry::new(policy(&platform), Verifiers::default().with(NitroVerifier))
+        Registry::new(policy(&platform), Verifiers::default().with(NitroVerifier::default()))
             .unwrap()
             .register(&a_document, now),
         Err(RegisterError::Admission(AdmissionError::Evidence(EvidenceError::Certificate(error))))

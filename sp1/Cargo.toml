@@ -20,7 +20,6 @@ version      = "0.1.0"
 zkvm-tee-attest         = { path = "../crates/attest" }
 zkvm-tee-enclave        = { path = "../crates/enclave" }
 zkvm-tee-exec-commons   = { path = "../crates/exec-commons" }
-zkvm-tee-host           = { path = "../crates/host" }
 zkvm-tee-nitro          = { path = "../crates/nitro" }
 zkvm-tee-protocol       = { path = "../crates/protocol" }
 zkvm-tee-registry-model = { path = "../crates/registry-model" }
@@ -28,7 +27,6 @@ zkvm-tee-sp1            = { path = "crates/sp1" }
 zkvm-tee-sp1-core       = { path = "crates/core" }
 zkvm-tee-sp1-exec       = { path = "crates/exec" }
 zkvm-tee-sp1-testkit    = { path = "crates/testkit" }
-zkvm-tee-test-support   = { path = "../crates/test-support" }
 zkvm-tee-types          = { path = "../crates/types" }
 zkvm-tee-worker         = { path = "../crates/worker" }
 

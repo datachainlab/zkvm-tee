@@ -21,7 +21,7 @@ use zk::{Proven, Stage};
 use zkvm_tee_attest::{Ephemeral, Platform, Policy, Verifiers};
 use zkvm_tee_enclave::{Config, Enclave};
 use zkvm_tee_nitro::{
-    SimulatedNitroVerifier,
+    NitroVerifier,
     sim::{Clock, SimulatedNsm},
 };
 use zkvm_tee_protocol::ErrorCode;
@@ -86,7 +86,7 @@ fn short(digest: &impl AsRef<[u8]>) -> String {
 fn boot(platform: &Arc<SimulatedNsm>) -> Result<(SimEnclave, Evidence)> {
     Ok(Enclave::boot(
         Arc::clone(platform),
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
         Engine::new(ReleaseAdapter(InProcess), Limits::default()),
         &mut Ephemeral,
         Config::default(),
@@ -160,7 +160,7 @@ fn zk_compare(guests: &Guests) -> Result<()> {
             max_age_ms: 24 * 60 * 60 * 1_000,
             accept_kms_sealed_keys: false,
         },
-        Verifiers::default().with(SimulatedNitroVerifier),
+        Verifiers::default().with(NitroVerifier::simulated()),
     )?;
     for document in [&a_document, &b_document] {
         registry.register(document, platform.now_ms())?;

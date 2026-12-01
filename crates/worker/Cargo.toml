@@ -16,6 +16,10 @@ libc        = { workspace = true, optional = true }
 rustix      = { workspace = true, optional = true }
 seccompiler = { workspace = true, optional = true }
 
+# The tests read clocks by system call.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["time"] }
+
 [features]
 default = []
 runtime = ["dep:libc", "dep:rustix", "dep:seccompiler"]

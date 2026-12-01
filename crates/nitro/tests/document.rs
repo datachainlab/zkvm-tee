@@ -91,7 +91,7 @@ fn another_root_is_refused_before_anything_is_trusted() {
     });
     assert_eq!(
         document::verify(&changed),
-        Err(DocumentError::Root(Root::Aws))
+        Err(DocumentError::Root(Root::AWS))
     );
 }
 
