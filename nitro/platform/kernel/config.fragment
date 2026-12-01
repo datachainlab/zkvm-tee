@@ -1,0 +1,202 @@
+# The enclave kernel's settings, applied to allnoconfig: what this file does not turn on is off.
+# check-config.sh holds the result to every line here, and stops the build if allnoconfig turns
+# off a CPU mitigation that this file does not.
+
+# Lets this file turn off system calls and features that are otherwise always built.
+CONFIG_EXPERT=y
+
+# The enclave's machine: a 64-bit KVM guest with several CPUs, found by the MP table, its time
+# from kvm-clock and the TSC, the virtio-mmio devices that the command line names (the vsock and
+# the NSM), and a serial console for debug enclaves, on the first of the four legacy ports that
+# Nitro answers on.
+CONFIG_64BIT=y
+CONFIG_SMP=y
+CONFIG_NR_CPUS=128
+CONFIG_X86_MPPARSE=y
+CONFIG_X86_X2APIC=y
+CONFIG_HYPERVISOR_GUEST=y
+CONFIG_PARAVIRT=y
+CONFIG_KVM_GUEST=y
+CONFIG_PARAVIRT_CLOCK=y
+CONFIG_PRINTK=y
+CONFIG_TTY=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_NR_UARTS=1
+CONFIG_SERIAL_8250_RUNTIME_UARTS=1
+CONFIG_VIRTIO_MENU=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y
+CONFIG_NET=y
+CONFIG_VSOCKETS=y
+CONFIG_VIRTIO_VSOCKETS=y
+CONFIG_NSM=y
+CONFIG_HW_RANDOM=y
+CONFIG_BLK_DEV_INITRD=y
+# CONFIG_ACPI is not set
+# CONFIG_PCI is not set
+
+# Where the kernel runs. Nitro's loader leaves the room that the kernel asks for (init_size), from
+# the kernel's alignment up, and puts the ramdisk above it; but a kernel unpacks itself at 16 MiB
+# or higher, so aligned to less it would overwrite the ramdisk. Aligned to 16 MiB, as AWS's kernels
+# are, it runs in the room left for it, and needs no KASLR to boot.
+CONFIG_RELOCATABLE=y
+CONFIG_PHYSICAL_ALIGN=0x1000000
+
+# The enclave's programs (the coordinator and the worker, on Rust's standard library and glibc)
+# and AWS's init, which reads /proc/cgroups and mounts devpts.
+CONFIG_BINFMT_ELF=y
+CONFIG_MULTIUSER=y
+CONFIG_PROC_FS=y
+CONFIG_PROC_SYSCTL=y
+CONFIG_SYSFS=y
+CONFIG_DEVTMPFS=y
+CONFIG_SHMEM=y
+CONFIG_TMPFS=y
+CONFIG_FUTEX=y
+CONFIG_EPOLL=y
+CONFIG_SIGNALFD=y
+CONFIG_TIMERFD=y
+CONFIG_EVENTFD=y
+CONFIG_POSIX_TIMERS=y
+CONFIG_HIGH_RES_TIMERS=y
+CONFIG_ADVISE_SYSCALLS=y
+CONFIG_FILE_LOCKING=y
+CONFIG_RSEQ=y
+CONFIG_MEMBARRIER=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_CGROUPS=y
+CONFIG_UNIX98_PTYS=y
+
+# Diagnosis: times on the console, symbols in an oops, an audit line for a process that seccomp
+# stops, the kernel's name and its configuration in /proc/config.gz.
+CONFIG_PRINTK_TIME=y
+CONFIG_BUG=y
+CONFIG_KALLSYMS=y
+CONFIG_AUDIT=y
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+CONFIG_LOCALVERSION="-zkvm-tee"
+# CONFIG_LOCALVERSION_AUTO is not set
+
+# Hardening against a worker that escapes its executor, and against wrong values from outside.
+# An oops or a panic ends the enclave at once.
+CONFIG_STACKPROTECTOR=y
+CONFIG_STACKPROTECTOR_STRONG=y
+CONFIG_STRICT_KERNEL_RWX=y
+CONFIG_VMAP_STACK=y
+CONFIG_FORTIFY_SOURCE=y
+CONFIG_HARDENED_USERCOPY=y
+CONFIG_INIT_STACK_ALL_ZERO=y
+CONFIG_INIT_ON_ALLOC_DEFAULT_ON=y
+CONFIG_SLAB_FREELIST_RANDOM=y
+CONFIG_SLAB_FREELIST_HARDENED=y
+CONFIG_LIST_HARDENED=y
+CONFIG_DEBUG_KERNEL=y
+CONFIG_BUG_ON_DATA_CORRUPTION=y
+CONFIG_SCHED_STACK_END_CHECK=y
+CONFIG_RANDOMIZE_KSTACK_OFFSET=y
+CONFIG_RANDOMIZE_KSTACK_OFFSET_DEFAULT=y
+CONFIG_ZERO_CALL_USED_REGS=y
+CONFIG_SECURITY_DMESG_RESTRICT=y
+CONFIG_STATIC_USERMODEHELPER=y
+CONFIG_STATIC_USERMODEHELPER_PATH=""
+CONFIG_X86_UMIP=y
+CONFIG_X86_KERNEL_IBT=y
+CONFIG_RANDOMIZE_BASE=y
+CONFIG_RANDOMIZE_MEMORY=y
+CONFIG_PANIC_ON_OOPS=y
+CONFIG_PANIC_TIMEOUT=-1
+
+# CPU mitigations, as a default configuration has them. Straight-line speculation stays off, as by
+# default.
+CONFIG_CPU_MITIGATIONS=y
+CONFIG_MITIGATION_PAGE_TABLE_ISOLATION=y
+CONFIG_MITIGATION_RETPOLINE=y
+CONFIG_MITIGATION_RETHUNK=y
+CONFIG_MITIGATION_UNRET_ENTRY=y
+CONFIG_MITIGATION_CALL_DEPTH_TRACKING=y
+CONFIG_MITIGATION_IBPB_ENTRY=y
+CONFIG_MITIGATION_IBRS_ENTRY=y
+CONFIG_MITIGATION_SRSO=y
+CONFIG_MITIGATION_GDS=y
+CONFIG_MITIGATION_RFDS=y
+CONFIG_MITIGATION_SPECTRE_BHI=y
+CONFIG_MITIGATION_MDS=y
+CONFIG_MITIGATION_TAA=y
+CONFIG_MITIGATION_MMIO_STALE_DATA=y
+CONFIG_MITIGATION_L1TF=y
+CONFIG_MITIGATION_RETBLEED=y
+CONFIG_MITIGATION_SPECTRE_V1=y
+CONFIG_MITIGATION_SPECTRE_V2=y
+CONFIG_MITIGATION_SRBDS=y
+CONFIG_MITIGATION_SSB=y
+CONFIG_MITIGATION_ITS=y
+CONFIG_MITIGATION_TSA=y
+# CONFIG_MITIGATION_SLS is not set
+
+# Off on purpose: ways to load or replace the kernel's code; interfaces that the enclave's
+# programs do not use and that often were the way to escalate; reading or writing the kernel and
+# the processor's registers; 32-bit entry points; devices and networks that a Nitro enclave does
+# not have; RNG drivers other than the NSM's.
+# CONFIG_MODULES is not set
+# CONFIG_KEXEC is not set
+# CONFIG_KEXEC_FILE is not set
+# CONFIG_CRASH_DUMP is not set
+# CONFIG_HIBERNATION is not set
+# CONFIG_SUSPEND is not set
+# CONFIG_BPF_SYSCALL is not set
+# CONFIG_IO_URING is not set
+# CONFIG_AIO is not set
+# CONFIG_USERFAULTFD is not set
+# CONFIG_NAMESPACES is not set
+# CONFIG_CHECKPOINT_RESTORE is not set
+# CONFIG_FHANDLE is not set
+# CONFIG_SYSVIPC is not set
+# CONFIG_POSIX_MQUEUE is not set
+# CONFIG_CROSS_MEMORY_ATTACH is not set
+# CONFIG_ELF_CORE is not set
+# CONFIG_COREDUMP is not set
+# CONFIG_BINFMT_SCRIPT is not set
+# CONFIG_BINFMT_MISC is not set
+# CONFIG_KEYS is not set
+# CONFIG_SECURITY is not set
+# CONFIG_X86_MSR is not set
+# CONFIG_X86_CPUID is not set
+# CONFIG_DEVMEM is not set
+# CONFIG_DEVPORT is not set
+# CONFIG_PROC_KCORE is not set
+# CONFIG_DEBUG_FS is not set
+# CONFIG_KPROBES is not set
+# CONFIG_FTRACE is not set
+# CONFIG_PROFILING is not set
+# CONFIG_IA32_EMULATION is not set
+# CONFIG_X86_X32_ABI is not set
+# CONFIG_MODIFY_LDT_SYSCALL is not set
+# CONFIG_X86_VSYSCALL_EMULATION is not set
+# CONFIG_X86_IOPL_IOPERM is not set
+# CONFIG_X86_16BIT is not set
+# CONFIG_INET is not set
+# CONFIG_PACKET is not set
+# CONFIG_UNIX is not set
+# CONFIG_NETFILTER is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_NETDEVICES is not set
+# CONFIG_VSOCKETS_LOOPBACK is not set
+# CONFIG_VSOCKETS_DIAG is not set
+# CONFIG_BLOCK is not set
+# CONFIG_INPUT is not set
+# CONFIG_SERIO is not set
+# CONFIG_VT is not set
+# CONFIG_USB_SUPPORT is not set
+# CONFIG_SOUND is not set
+# CONFIG_DRM is not set
+# CONFIG_FB is not set
+# CONFIG_HW_RANDOM_VIRTIO is not set
+# CONFIG_SWAP is not set
+# CONFIG_HUGETLBFS is not set
+# CONFIG_NUMA is not set
+# CONFIG_RTC_CLASS is not set
+# CONFIG_PTP_1588_CLOCK is not set
+# CONFIG_GCC_PLUGINS is not set
