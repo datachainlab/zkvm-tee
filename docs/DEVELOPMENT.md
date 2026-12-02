@@ -325,8 +325,11 @@ To update the kernel:
 2. Write the configuration anew with `make -C nitro kernel-config`, and read the diff of
    `nitro/platform/kernel/config`. A setting that the release adds or changes, a CPU mitigation
    above all, may need a decision in `config.fragment`, which says why each setting is there. The
-   build stops while the fragment makes another configuration than the committed one, and while
-   a CPU mitigation is off that the fragment does not turn off.
+   build stops while the fragment makes another configuration than the committed one, while a
+   line of it names a setting that the release does not declare, and while a CPU mitigation that
+   the release declares, even one whose dependencies are off, or a setting such as a hardening that
+   the release turns on by default where the fragment's other settings let it be on, is off without
+   a line of it that turns it off.
 3. For a new series, or a release that changes the kernel's unpacker of ramdisks
    (`init/initramfs.c`, and `fs/init.c`, through which it creates directories and links), read
    what the unpacker leaves out: it must create every entry of the ramdisks, which hold

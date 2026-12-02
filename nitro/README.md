@@ -78,7 +78,8 @@ zkVMs' EIFs; so is PCR1.
   modules. Its configuration, [`platform/kernel/config`](platform/kernel/config), is what
   `allnoconfig` makes with the settings of
   [`platform/kernel/config.fragment`](platform/kernel/config.fragment), which says why each is
-  there. The build stops if the fragment makes another configuration, so that a change to the
+  there, and why each CPU mitigation and each setting that the release turns on by default is off
+  where it is. The build stops if the fragment makes another configuration, so that a change to the
   fragment, the release or the compiler shows in the committed one: after such a change,
   `make -C nitro kernel-config` writes it anew.
 - The kernel has the NSM's driver built in, and no other hardware RNG driver: the NSM is the
@@ -121,8 +122,8 @@ admitting it by its measurement, Guest execution, KMS sealing and teardown. The
 
 | zkVM release | Measurement digest | PCR0–2 |
 | --- | --- | --- |
-| RISC Zero 3.1.0 | `e8d72622b466ae1627c3081d890b7c59aad818b44037e68664642810d598987c` | [`risc0/pcrs.json`](risc0/pcrs.json) |
-| SP1 6.10.0 | `4959aa83448e499901ee451cea4e4e9afbd09d1194d6c5f935a6eb44c14e3f38` | [`sp1/pcrs.json`](sp1/pcrs.json) |
+| RISC Zero 3.1.0 | `2deec3a46d3fdf11212975235f4f0be5f958d321775ed8026cf9bc7835d4d886` | [`risc0/pcrs.json`](risc0/pcrs.json) |
+| SP1 6.10.0 | `929ab360f2509ee4b03e3a48b7b1f9b18db075565712c9ccd3ccb9157b078098` | [`sp1/pcrs.json`](sp1/pcrs.json) |
 
 The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
