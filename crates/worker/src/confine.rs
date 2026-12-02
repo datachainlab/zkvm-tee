@@ -3,6 +3,17 @@
 use crate::Confinement;
 use std::io;
 
+/// Mark the calling process for the kernel's OOM killer, which, when the machine's RAM runs out,
+/// ends a marked process before any unmarked one, the coordinator among them, whatever their
+/// sizes, and of marked processes the largest first (`oom_score_adj` 1000). A worker calls this
+/// before it confines itself, while it can open a file.
+/// # Errors
+/// The score could not be set; the worker must not go on.
+#[cfg(target_os = "linux")]
+pub fn prefer_for_oom_killer() -> io::Result<()> {
+    std::fs::write("/proc/self/oom_score_adj", "1000")
+}
+
 /// Confine the calling process for good. A worker calls this before it reads its job, while it
 /// has a single thread, so later threads inherit the filters.
 ///
@@ -131,6 +142,16 @@ fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::Seccom
 }
 
 /// # Errors
+/// Always: marking a process for the OOM killer needs Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn prefer_for_oom_killer() -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "marking a process for the OOM killer needs Linux",
+    ))
+}
+
+/// # Errors
 /// Always: confinement needs Linux.
 #[cfg(not(target_os = "linux"))]
 pub fn confine(_: Confinement) -> io::Result<()> {
@@ -208,6 +229,9 @@ mod tests {
         if call.ends_with("clock") {
             clocks_by_system_call();
         }
+        if call == "wait" {
+            prefer_for_oom_killer().unwrap();
+        }
         if call == "any-clock" {
             // The clock tests' control: no confinement, and a filter that refuses the call
             // whatever the clock.
@@ -247,6 +271,8 @@ mod tests {
                 .iter()
                 .all(|time| time.tv_sec >= 0),
             "cpu-clock" => clock_gettime(ClockId::ProcessCPUTime).tv_sec >= 0,
+            // Waits for its input to close, while the test reads its OOM score.
+            "wait" => std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new()).is_ok(),
             other => panic!("unknown call {other}"),
         };
         std::process::exit(i32::from(!made));
@@ -292,6 +318,39 @@ mod tests {
         for call in ["open", "socket", "process", "signal", "cpu-clock"] {
             assert_eq!(confined(call).signal(), Some(libc::SIGSYS), "{call}");
         }
+    }
+
+    /// When the RAM runs out, the kernel's OOM killer ends a worker before the process that
+    /// started it, whatever their sizes: a worker marks itself for it before it confines itself.
+    #[test]
+    fn worker_marks_itself_for_oom_killer() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "confine::tests::confined_call",
+                "--test-threads=1",
+            ])
+            .env_clear()
+            .env(CALL, "wait")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // The child sets its score and confines itself, as a worker does, then waits; until it
+        // sets its score, the score is this process's.
+        let score = format!("/proc/{}/oom_score_adj", child.id());
+        let mut adjusted = false;
+        for _ in 0..500 {
+            if std::fs::read_to_string(&score).is_ok_and(|value| value.trim() == "1000") {
+                adjusted = true;
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert!(adjusted);
     }
 
     /// The reads are system calls: a filter that refuses the call kills the process that makes

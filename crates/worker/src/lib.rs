@@ -248,10 +248,10 @@ where
 
 /// The worker binary's `main`. `args` follow the program name, as [`Worker`] passes them.
 ///
-/// The process confines itself, reads one job from stdin, executes it with `execute` and
-/// writes the outcome to stdout. Any other exit code than success means no outcome was
-/// written: 2 for bad arguments, 3 when confinement failed, 4 for an unreadable job and 5 when
-/// the outcome could not be written.
+/// The process marks itself for the OOM killer, confines itself, reads one job from stdin,
+/// executes it with `execute` and writes the outcome to stdout. Any other exit code than success
+/// means no outcome was written: 2 for bad arguments, 3 when marking itself for the OOM killer or
+/// confining itself failed, 4 for an unreadable job and 5 when the outcome could not be written.
 #[cfg(feature = "runtime")]
 pub fn run<J, O>(args: &[String], execute: impl FnOnce(J) -> Result<O, String>) -> ExitCode
 where
@@ -261,7 +261,7 @@ where
     let Some(confinement) = Confinement::parse(args) else {
         return ExitCode::from(2);
     };
-    if confine(confinement).is_err() {
+    if confine::prefer_for_oom_killer().is_err() || confine(confinement).is_err() {
         return ExitCode::from(3);
     }
     let Ok(Some(job)) = read_frame::<_, J>(&mut io::stdin().lock(), DEFAULT_MAX_FRAME) else {
