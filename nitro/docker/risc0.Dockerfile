@@ -3,8 +3,8 @@
 #
 # Built offline from RISC Zero's enclave workspace and its vendored dependencies. Every input is pinned:
 # base images by digest, the toolchain by version, the dependencies by Cargo.lock. With a fixed
-# SOURCE_DATE_EPOCH and rewritten layer timestamps, the same sources give the same image, and
-# nitro-cli the same PCRs.
+# SOURCE_DATE_EPOCH and rewritten layer timestamps, the same sources give the same image, and the
+# EIF's build the same PCRs.
 
 FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS builder
 ARG SOURCE_DATE_EPOCH
@@ -30,7 +30,7 @@ RUN --network=none \
       risc0/enclave/target/release/zkvm-tee-risc0-worker \
  && find /out -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 # The context's files keep their checkout's modes, which the umask decides. The image copies this
-# one, so it gets a fixed mode here: the image, and so the PCRs, are then the same on every machine.
+# one, so it gets a fixed mode here: the image is then the same on every machine.
 RUN --network=none chmod 0644 crates/kms/amazon_roots.LICENSE
 
 # Rust unwinding needs libgcc_s; the other C++ and TLS libraries in cc are unused.

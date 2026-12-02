@@ -134,6 +134,7 @@ make test-guests   # the test Guests, each built in a pinned Docker image
 make test          # shared-test (the shared libraries, the QEMU tools), risc0-test and sp1-test
 make e2e           # the command line on each zkVM's EIF in QEMU, with their verifiers on Anvil
 make lint          # formatting and Clippy
+make -C nitro platform-check   # what of the EIFs' platform builds no EIF: nitro/README.md
 
 git submodule update --init
 make lint-contracts

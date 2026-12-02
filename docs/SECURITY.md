@@ -166,10 +166,10 @@ Peer authentication does not remove the software trust assumptions.
 
 ### Enclave identity and keys
 
-Nitro PCR0–2 identify the enclave image, kernel/bootstrap and application. zkvm-tee hashes those
-PCRs with a platform domain tag. A reproducible [EIF build](../nitro/README.md) connects reviewed
-source and dependencies to the measurement a relying party permits. A matching measurement
-establishes identity, not software correctness or freedom from runtime compromise.
+Nitro PCR0–2 identify the enclave image: its kernel and bootstrap, and its application. zkvm-tee
+hashes those PCRs with a platform domain tag. A reproducible [EIF build](../nitro/README.md)
+connects reviewed source and dependencies to the measurement a relying party permits. A matching
+measurement establishes identity, not software correctness or freedom from runtime compromise.
 
 During initialization, the enclave generates a receipt-signing key or restores a sealed key with
 its original generation document. The Nitro key document binds the key's address to the

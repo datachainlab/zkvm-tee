@@ -1,9 +1,6 @@
-# Builds the enclave's kernel. Its configuration is allnoconfig with the settings of the fragments,
-# which check-config.sh holds the result to. A fixed build time, user, host and version keep the
-# image a function of the sources and the configuration. As nixpkgs' own kernels, the image is
-# compiled and linked with the unwrapped compiler and linker, and only the host's tools with the
-# wrapped ones: the wrappers add flags of their own, such as a run path into this derivation's
-# output on the vDSO, a shared object inside the image.
+# Builds the enclave's kernel of a complete configuration (config.nix makes one), which the build
+# must leave as it is. A fixed build time, user, host and version keep the image a function of the
+# sources and the configuration.
 {
   lib,
   stdenv,
@@ -15,24 +12,10 @@
   perl,
   src,
   version,
-  configFragments,
+  configFile,
 }:
 let
-  makeFlags = lib.escapeShellArgs [
-    "ARCH=x86_64"
-    "CC=${lib.getExe stdenv.cc.cc}"
-    "LD=${lib.getExe' stdenv.cc.bintools.bintools "ld"}"
-    "AR=${lib.getExe' stdenv.cc "ar"}"
-    "NM=${lib.getExe' stdenv.cc "nm"}"
-    "OBJCOPY=${lib.getExe' stdenv.cc "objcopy"}"
-    "OBJDUMP=${lib.getExe' stdenv.cc "objdump"}"
-    "READELF=${lib.getExe' stdenv.cc "readelf"}"
-    "STRIP=${lib.getExe' stdenv.cc.bintools.bintools "strip"}"
-    "HOSTCC=${lib.getExe' stdenv.cc "cc"}"
-    "HOSTCXX=${lib.getExe' stdenv.cc "c++"}"
-    "HOSTAR=${lib.getExe' stdenv.cc.bintools "ar"}"
-    "HOSTLD=${lib.getExe' stdenv.cc.bintools "ld"}"
-  ];
+  makeFlags = import ./make-flags.nix { inherit lib stdenv; };
 in
 stdenv.mkDerivation {
   pname = "zkvm-tee-enclave-kernel";
@@ -52,10 +35,13 @@ stdenv.mkDerivation {
   configurePhase = ''
     runHook preConfigure
     patchShebangs scripts
-    scripts/kconfig/merge_config.sh -m ${lib.escapeShellArgs configFragments}
-    mv .config .config.fragments
-    make ${makeFlags} KCONFIG_ALLCONFIG=.config.fragments allnoconfig
-    bash ${./check-config.sh} .config ${lib.escapeShellArgs configFragments}
+    install -m 0644 ${configFile} .config
+    make ${makeFlags} olddefconfig
+    if ! cmp -s .config ${configFile}; then
+      diff -u ${configFile} .config >&2 || true
+      echo "the configuration is not complete for this release and compiler: make it anew" >&2
+      exit 1
+    fi
     runHook postConfigure
   '';
 

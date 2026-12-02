@@ -1,44 +1,115 @@
 # zkvm-tee-nitro: the zkvm-tee enclave images for AWS Nitro Enclaves
 
 This directory builds a Nitro enclave image (EIF) for each zkVM: its coordinator and worker, on
-`distroless/base-nossl`. The build is reproducible, so anyone can rebuild an image from the
-sources and compare its PCRs with the [published measurement](#current-measurements).
+`distroless/base-nossl`, with a Linux kernel and an init that it also builds from source. The
+build is reproducible, so anyone can rebuild an image from the sources and compare its PCRs with
+the [published measurement](#current-measurements).
 
 ## Build
 
 ```sh
-make -C nitro eif ZKVM=risc0   # build/risc0/zkvm-tee-nitro-enclave.eif, build/risc0/describe-eif.json, risc0/pcrs.json
-make -C nitro eif ZKVM=sp1     # build/sp1/zkvm-tee-nitro-enclave.eif, build/sp1/describe-eif.json, sp1/pcrs.json
+make -C nitro eif ZKVM=risc0   # build/risc0/zkvm-tee-nitro-enclave.eif and describe-eif.json, risc0/pcrs.json and eif.sha256
+make -C nitro eif ZKVM=sp1     # build/sp1/zkvm-tee-nitro-enclave.eif and describe-eif.json, sp1/pcrs.json and eif.sha256
+make -C nitro platform-check   # the diagnostic EIF evaluates, and the image's ramdisk and platform/image-config.jq pass their tests
 ```
 
-`ZKVM` is required; `make eif` from the repository root runs both commands.
+`eif` requires `ZKVM`, and `make eif` from the repository root runs it for both zkVMs;
+`platform-check` and `kernel-config` work on the [platform](#the-platform), which both EIFs share.
 
-Every input is pinned: the base images by digest, the Nitro CLI (`NITRO_CLI` in the
-[Makefile](Makefile)) and the toolchain by version, and the dependencies by the enclave
-workspace's lockfile. The build vendors the dependencies and pulls the base images first; the Rust
-build in the container then runs without network, with fixed file times and modes, so the same
-sources give the same container image and the same PCR0–2, whatever the checkout's umask. The EIF
-file itself can differ between builds: compare the PCRs, not the file's SHA-256. The image holds
-the zkVM's executor and no prover, and the command that starts the coordinator is part of it, so
-PCR2 measures that command with the binaries.
+The build has two stages. Docker builds the application's container image
+([`docker/ZKVM.Dockerfile`](docker)) and writes it, and its file system with its layers applied, as
+two tarballs. Nix then builds the [platform](#the-platform) and packs it with the image into the
+EIF ([`eif.nix`](eif.nix)). Nix runs in a container of the `nixos/nix` image (`NIX` in the
+[Makefile](Makefile)) and keeps its store in a Docker volume named after the image's digest,
+`zkvm-tee-nix-DIGEST`. The store caches what builds fetch or make, each build's image among them,
+and nothing removes it: `docker volume rm` does, and the next build fetches or makes what it needs
+again. Nix builds the platform from source, with tools, such as the compilers, that it fetches
+prebuilt from nixpkgs' binary cache, `cache.nixos.org`, under the cache's signing key.
+
+Every input is pinned: the base images and the Nix image by digest, the toolchain by version, the
+enclave's dependencies by its workspace's lockfile, and every tool and source of the platform by
+the hash of a [nixpkgs](platform/nixpkgs.nix) release and their own hashes. The image's build
+vendors the dependencies and pulls the base images first; the Rust build in the container then
+runs without network, with fixed file times and modes. The same sources give the same EIF, byte
+for byte, and so the same PCR0–2, whatever the checkout's umask. The image holds the zkVM's
+executor and no prover, and the command that starts the coordinator is part of it, so PCR2
+measures that command with the binaries.
+
+The EIF has two ramdisks, as AWS's init expects them. The first holds the init. The second holds
+the image's file system under `rootfs/`, and the image's command (`CMD`) and environment, which the
+init starts there ([`platform/image-config.jq`](platform/image-config.jq)). Every file of both is
+owned by root and has one time, and of its mode keeps only whether it is executable, as Nix's store
+does: a regular file has mode 0644 or 0755, a directory 0755, and a symbolic link 0777. The build
+stops at an image that the init would not start as its configuration says: one with an
+entrypoint, another user than root, another directory than `/`, no command, or an entry of its
+command or environment that is not one line. It also stops at a file that is not a directory, a
+regular file or a symbolic link, such as a device or a FIFO; at a file of 4 GiB or more, which the
+ramdisk's format cannot hold; at a name or link target that is not ASCII; at a link target that
+starts with `./` and goes on, which the ramdisk's writer would shorten; and at anything but a
+directory where the init mounts (`/dev`, `/proc`, `/run`, `/sys` and `/tmp`).
 
 An image's build takes the shared libraries that an enclave is built from, the zkVM's own
 libraries (`ZKVM/crates/ZKVM`, `core` and `exec`) and its enclave workspace, without their
 `tests` directories. It takes neither the host's libraries nor the zkVM's test tools, and
 compiles none of the unit tests among the sources it takes.
 
-`risc0/pcrs.json` and `sp1/pcrs.json` are committed with the sources they were built from, so a
-change to the PCRs shows in `git diff`. CI ([`nitro-eif.yml`](../.github/workflows/nitro-eif.yml))
-rebuilds both EIFs when their inputs change and fails if the PCRs differ from `ZKVM/pcrs.json`.
+Each EIF's PCRs, `ZKVM/pcrs.json`, and its SHA-256, `ZKVM/eif.sha256`, which also covers the
+metadata that no PCR measures, are committed with the sources they were built from, so that a
+change to either shows in `git diff`. CI ([`nitro-eif.yml`](../.github/workflows/nitro-eif.yml))
+rebuilds both EIFs when their inputs change and fails if either differs from the committed one.
 
 The build needs Docker with BuildKit 0.13 or later (Docker 26 or later) and the containerd image
 store, and on the host Cargo (`cargo vendor`), GNU coreutils (`cp --parents`, `sha256sum`) and
-`jq`. With another Docker, create a `docker-container` builder and name it:
+`jq`; it needs no Nix on the host. With another Docker, create a `docker-container` builder and
+name it:
 
 ```sh
 docker buildx create --name zkvm-tee --driver docker-container --driver-opt image=moby/buildkit:v0.25.2@sha256:0f63d66f8d2de0bd16438284831a3e9ee6ca7cd57b6eb3ed6e38a7a456590fa7
 make -C nitro eif ZKVM=risc0 BUILD_FLAGS="--builder zkvm-tee"
 ```
+
+## The platform
+
+PCR1 measures the kernel, its command line and the first ramdisk, which are the same in both
+zkVMs' EIFs; so is PCR1.
+
+- The kernel is a release of Linux's 6.18 longterm series, from kernel.org's tarball, by version
+  and SHA-256 ([`platform/kernel/source.nix`](platform/kernel/source.nix)), without patches or
+  modules. Its configuration, [`platform/kernel/config`](platform/kernel/config), is what
+  `allnoconfig` makes with the settings of
+  [`platform/kernel/config.fragment`](platform/kernel/config.fragment), which says why each is
+  there. The build stops if the fragment makes another configuration, so that a change to the
+  fragment, the release or the compiler shows in the committed one: after such a change,
+  `make -C nitro kernel-config` writes it anew.
+- The kernel has the NSM's driver built in, and no other hardware RNG driver: the NSM is the
+  hardware RNG that feeds the kernel's random number generator, and the coordinator checks that
+  it is the kernel's current one (`rng_current`) before it draws a key. The command line,
+  [`platform/kernel/cmdline`](platform/kernel/cmdline), credits neither the processor's random
+  numbers nor a boot loader's.
+- The init is AWS's `init.c` of
+  [aws-nitro-enclaves-sdk-bootstrap](https://github.com/aws/aws-nitro-enclaves-sdk-bootstrap),
+  unchanged ([`platform/init`](platform/init/default.nix)), linked statically with musl.
+- `eif_build`, which writes the EIF and computes its PCRs, is that of
+  [aws-nitro-enclaves-image-format](https://github.com/aws/aws-nitro-enclaves-image-format)
+  v0.8.1 ([`platform/eif-build`](platform/eif-build/default.nix)).
+
+[`diag/`](diag/default.nix) builds an EIF that prints what a Nitro enclave's machine offers the
+platform's kernel, to run as a debug enclave when the platform changes. It is never registered.
+
+## Files
+
+This directory keeps two kinds of file:
+
+- The repository's own: the [Makefile](Makefile), the Dockerfiles ([`docker/`](docker)), the Nix
+  files, the kernel's settings ([`config.fragment`](platform/kernel/config.fragment)) with their
+  check ([`check-config.sh`](platform/kernel/check-config.sh)) and its command line
+  ([`cmdline`](platform/kernel/cmdline)), `image-config.jq`, and `diag/`.
+- Generated: the kernel's configuration, `platform/kernel/config`; `eif_build`'s lockfile,
+  `platform/eif-build/Cargo.lock`, which fixes its dependencies, since its repository has none;
+  and each EIF's PCRs and SHA-256, `ZKVM/pcrs.json` and `ZKVM/eif.sha256`.
+
+Nix fetches the other sources by their hashes, and no copy of them is kept: Linux's tarball,
+AWS's `init.c`, `eif_build` and nixpkgs, which holds every tool of the build.
 
 ## Run
 
@@ -50,8 +121,8 @@ admitting it by its measurement, Guest execution, KMS sealing and teardown. The
 
 | zkVM release | Measurement digest | PCR0–2 |
 | --- | --- | --- |
-| RISC Zero 3.1.0 | `391dadb74d7cf939b1d2cf6a6de5fe8a5ceabc7eaaf27ba65b4520a271ddd4fe` | [`risc0/pcrs.json`](risc0/pcrs.json) |
-| SP1 6.10.0 | `2cf504f184e866942ad3476e9e77127ba0a9fcb5e02476d5a23440fd70f1d1d8` | [`sp1/pcrs.json`](sp1/pcrs.json) |
+| RISC Zero 3.1.0 | `57db998939a12626dcba16cfc751a7d28c77451fae771a0b37acd04c45a85a92` | [`risc0/pcrs.json`](risc0/pcrs.json) |
+| SP1 6.10.0 | `e58d964ed94facaa670086b21c74b735618ad8bb87249bb5e236377685b5dffd` | [`sp1/pcrs.json`](sp1/pcrs.json) |
 
 The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
