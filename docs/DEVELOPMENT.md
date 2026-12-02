@@ -27,7 +27,8 @@ resolve that revision.
 [`contracts/`](../contracts/README.md) holds the Solidity registries and verifiers. The
 [host CLI](../cli/Cargo.toml) and [Rust/Anvil tests](../contracts/integration/Cargo.toml)
 have their own Cargo workspaces and use the claim libraries without pulling in upstream zkVM crates.
-[`nitro/`](../nitro/README.md) builds the EIFs and records each image's PCRs.
+[`nitro/`](../nitro/README.md) builds the EIFs, with the enclave's kernel and init, and records each
+image's PCRs.
 [`tools/qemu/`](../tools/qemu/README.md) runs an EIF as an enclave in QEMU, for the end-to-end
 tests and for development; it has a workspace of its own.
 
@@ -306,3 +307,34 @@ To move a zkVM to another release:
 5. Rebuild the EIF ([EIF builds](../nitro/README.md)), and update its measurement, the supported
    releases and the documents that name the release. For running deployments, follow the
    [image and verifier migration procedure](NITRO.md#when-the-image-changes).
+
+## Kernel updates
+
+The enclave's kernel ([the platform](../nitro/README.md#the-platform)) follows one Linux longterm
+series. Move it to the series' latest stable release whenever another input of the EIFs changes,
+since their measurement changes anyway, and at once when a stable release fixes what an enclave
+reaches: virtio and vsock, the NSM's driver, the random number generator, the clock, the x86
+entry and the CPU mitigations, the system calls that the worker's filter allows, and initramfs and
+tmpfs. Move to the next longterm series about a year before the current one's end of life. A new
+nixpkgs changes the compiler, and is an update of the same kind.
+
+To update the kernel:
+
+1. Check the release's tarball against kernel.org's signed `sha256sums.asc`, and write its version
+   and SHA-256 into [`nitro/platform/kernel/source.nix`](../nitro/platform/kernel/source.nix).
+2. Write the configuration anew with `make -C nitro kernel-config`, and read the diff of
+   `nitro/platform/kernel/config`. A setting that the release adds or changes, a CPU mitigation
+   above all, may need a decision in `config.fragment`, which says why each setting is there. The
+   build stops while the fragment makes another configuration than the committed one, and while
+   a CPU mitigation is off that the fragment does not turn off.
+3. For a new series, or a release that changes the kernel's unpacker of ramdisks
+   (`init/initramfs.c`, and `fs/init.c`, through which it creates directories and links), read
+   what the unpacker leaves out: it must create every entry of the ramdisks, which hold
+   directories, regular files and symbolic links, with paths and link targets shorter than
+   `PATH_MAX` and names of at most 255 bytes.
+4. Rebuild both EIFs, and run the end-to-end tests in QEMU and on Nitro. When the kernel's view of
+   the machine may change (a new series, or another setting of the machine in the fragment), also
+   boot the [diagnostic EIF](../nitro/diag/default.nix) as a debug enclave on Nitro, and compare
+   its console with the current release's.
+5. Update the measurement as for any change to an EIF's inputs, and for running deployments follow
+   the [image migration procedure](NITRO.md#when-the-image-changes).
