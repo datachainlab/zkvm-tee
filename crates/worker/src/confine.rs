@@ -19,6 +19,8 @@ pub fn prefer_for_oom_killer() -> io::Result<()> {
 ///
 /// - Limits: `confinement`'s CPU time and data size, if it has one; no file growth, no core
 ///   dump, no file descriptor beyond stdin, stdout and stderr.
+/// - The kernel keeps its indirect branch predictions apart from other processes' for good, each
+///   protection where the processor gives it the means and the kernel leaves it to the process.
 /// - Seccomp kills the process on any system call but the few the executor makes once confined:
 ///   no file, socket, process, signal to another process or executable memory. The executor
 ///   needs threads (a segment thread per execution), so `clone` is allowed for threads only.
@@ -49,6 +51,8 @@ pub fn confine(confinement: Confinement) -> io::Result<()> {
             },
         )?;
     }
+    // Before the filters, which refuse `prctl`.
+    disable_indirect_branch_speculation()?;
     let arch = TargetArch::try_from(std::env::consts::ARCH).map_err(io::Error::other)?;
     // `clone3` passes its flags behind a pointer, which a filter cannot read. It fails with
     // ENOSYS instead, and glibc falls back to `clone`, whose flags the allowlist checks. The
@@ -72,6 +76,31 @@ pub fn confine(confinement: Confinement) -> io::Result<()> {
         seccompiler::apply_filter(&filter).map_err(io::Error::other)?;
     }
     Ok(())
+}
+
+/// Disable the calling thread's indirect branch speculation for good where the kernel leaves it
+/// to the process (`PR_SPEC_FORCE_DISABLE`), as it does by default: the kernel then flushes the
+/// branch predictors when it switches between this process and another, and keeps the sibling
+/// hardware thread from steering this one's predictions while it runs, each where the processor
+/// gives it the means. A worker taken over by its Guest then cannot steer the indirect branches of
+/// another process, such as another worker (Spectre v2 between processes). The coordinator
+/// disables its own, which its workers inherit; a worker disables its own all the same, whatever
+/// process started it. A kernel that applies neither protection answers `EPERM` (for each: not
+/// needed, no means of it, or off in the kernel's configuration or command line), one without the
+/// control `ENODEV` or `EINVAL`, and the worker goes on as the kernel runs it.
+#[cfg(target_os = "linux")]
+fn disable_indirect_branch_speculation() -> io::Result<()> {
+    use rustix::{
+        io::Errno,
+        process::{SpeculationFeature, SpeculationFeatureControl, control_speculative_feature},
+    };
+    match control_speculative_feature(
+        SpeculationFeature::IndirectBranchSpeculation,
+        SpeculationFeatureControl::FORCE_DISABLE,
+    ) {
+        Ok(()) | Err(Errno::PERM | Errno::NODEV | Errno::INVAL) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// The system calls a confined worker makes, found by tracing it on the test Guests and on an
@@ -224,13 +253,17 @@ mod tests {
             return;
         };
         let call = call.to_str().unwrap();
+        if call == "run" {
+            // A worker's `main`, as a worker binary runs it. The tests close its input without
+            // a job.
+            let code = crate::run::<Vec<u8>, Vec<u8>>(&["--cpu-seconds".into(), "30".into()], Ok);
+            let code = (0..=u8::MAX).find(|&value| code == std::process::ExitCode::from(value));
+            std::process::exit(code.map_or(-1, i32::from));
+        }
         // Before the filter, which refuses `getppid` too: the call it stops must be the one tested.
         let parent = i32::try_from(std::os::unix::process::parent_id()).unwrap();
         if call.ends_with("clock") {
             clocks_by_system_call();
-        }
-        if call == "wait" {
-            prefer_for_oom_killer().unwrap();
         }
         if call == "any-clock" {
             // The clock tests' control: no confinement, and a filter that refuses the call
@@ -271,8 +304,6 @@ mod tests {
                 .iter()
                 .all(|time| time.tv_sec >= 0),
             "cpu-clock" => clock_gettime(ClockId::ProcessCPUTime).tv_sec >= 0,
-            // Waits for its input to close, while the test reads its OOM score.
-            "wait" => std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new()).is_ok(),
             other => panic!("unknown call {other}"),
         };
         std::process::exit(i32::from(!made));
@@ -320,10 +351,48 @@ mod tests {
         }
     }
 
-    /// When the RAM runs out, the kernel's OOM killer ends a worker before the process that
-    /// started it, whatever their sizes: a worker marks itself for it before it confines itself.
-    #[test]
-    fn worker_marks_itself_for_oom_killer() {
+    /// A file of `/proc/PID`, without its line end.
+    fn process_file(pid: u32, name: &str) -> String {
+        std::fs::read_to_string(format!("/proc/{pid}/{name}"))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// A field of a `status`, which it must have.
+    fn field<'a>(status: &'a str, name: &str) -> &'a str {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
+            .unwrap_or_else(|| panic!("no {name} in the status"))
+            .trim()
+    }
+
+    /// The `status` of the calling thread, whose filters and speculation control a process that it
+    /// starts inherits.
+    fn own_status() -> String {
+        std::fs::read_to_string("/proc/thread-self/status").unwrap()
+    }
+
+    /// The `status` of the thread of process `pid` that has confined itself, if one has: the one
+    /// with the two filters of `confine` beyond the `inherited` ones. The test harness runs a
+    /// test on a thread of its own, and the filters and the speculation control are a thread's,
+    /// so the process's own `status`, its first thread's, shows neither.
+    fn confined_thread(pid: u32, inherited: usize) -> Option<String> {
+        std::fs::read_dir(format!("/proc/{pid}/task"))
+            .ok()?
+            .find_map(|task| {
+                let status = std::fs::read_to_string(task.ok()?.path().join("status")).ok()?;
+                let filters: usize = field(&status, "Seccomp_filters").parse().unwrap();
+                (filters == inherited + 2).then_some(status)
+            })
+    }
+
+    /// A worker that runs as a worker binary does, and the `status` of its thread once it has
+    /// confined itself (the filters are its last step) and waits for a job. It ends once its
+    /// input closes.
+    fn confined_worker() -> (std::process::Child, String) {
+        let inherited = field(&own_status(), "Seccomp_filters").parse().unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -331,26 +400,70 @@ mod tests {
                 "--test-threads=1",
             ])
             .env_clear()
-            .env(CALL, "wait")
+            .env(CALL, "run")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        // The child sets its score and confines itself, as a worker does, then waits; until it
-        // sets its score, the score is this process's.
-        let score = format!("/proc/{}/oom_score_adj", child.id());
-        let mut adjusted = false;
-        for _ in 0..500 {
-            if std::fs::read_to_string(&score).is_ok_and(|value| value.trim() == "1000") {
-                adjusted = true;
-                break;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
+            if let Some(status) = confined_thread(child.id(), inherited) {
+                return (child, status);
             }
             thread::sleep(std::time::Duration::from_millis(10));
         }
-        drop(child.stdin.take());
-        assert!(child.wait().unwrap().success());
-        assert!(adjusted);
+        let _ = child.kill();
+        let exit = child.wait();
+        panic!("the worker did not confine itself: {exit:?}");
+    }
+
+    /// Ends a worker of `confined_worker`: with no job, `run` returns 4, which it reaches only once
+    /// it has set its OOM score and confined itself (3 otherwise).
+    fn end(mut worker: std::process::Child) {
+        drop(worker.stdin.take());
+        assert_eq!(worker.wait().unwrap().code(), Some(4));
+    }
+
+    /// When the RAM runs out, the kernel's OOM killer ends a worker before the process that
+    /// started it, whatever their sizes: a worker's `run` marks it for the OOM killer before it
+    /// confines itself and reads its job.
+    #[test]
+    fn run_marks_worker_for_oom_killer() {
+        let parent = std::process::id();
+        assert_ne!(
+            process_file(parent, "oom_score_adj"),
+            "1000",
+            "a worker would inherit the score: the test cannot tell"
+        );
+        let (worker, _) = confined_worker();
+        let adjusted = process_file(worker.id(), "oom_score_adj");
+        let scores = [worker.id(), parent].map(|pid| process_file(pid, "oom_score"));
+        end(worker);
+        assert_eq!(adjusted, "1000");
+        let [worker, parent] = scores.map(|score| score.parse::<u32>().unwrap());
+        assert!(
+            worker > parent,
+            "OOM scores: worker {worker}, parent {parent}"
+        );
+    }
+
+    /// Where the kernel leaves indirect branch speculation to the process ("conditional"), a
+    /// confined worker has turned it off for good.
+    #[test]
+    fn confine_disables_indirect_branch_speculation() {
+        assert_ne!(
+            field(&own_status(), "SpeculationIndirectBranch"),
+            "conditional force disabled",
+            "a worker would inherit the control: the test cannot tell"
+        );
+        let (worker, status) = confined_worker();
+        end(worker);
+        let speculation = field(&status, "SpeculationIndirectBranch");
+        assert!(
+            !speculation.starts_with("conditional") || speculation == "conditional force disabled",
+            "{speculation}"
+        );
     }
 
     /// The reads are system calls: a filter that refuses the call kills the process that makes
