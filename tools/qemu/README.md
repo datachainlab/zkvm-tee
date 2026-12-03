@@ -15,11 +15,43 @@ The EIF is not changed. What differs from Nitro is outside it:
 | a parent that answers the heartbeat of the enclave's init | `zkvm-tee-qemu` |
 | a parent that reaches the enclave's port over vsock | a TCP address that `zkvm-tee-qemu` gives the enclave's port |
 
-It needs Linux and QEMU 8.2, or 10.2 or later, with the `microvm` machine and vhost-user devices:
-QEMU 9.0 to 10.1 do not let a user create the generic vhost-user device, which carries the NSM.
-It needs no root and no kernel module.
-
 ## Running an enclave
+
+The tools run in their image, `zkvm-tee-qemu` ([`Dockerfile`](Dockerfile)), with a QEMU that they
+support. Its entry point runs `zkvm-tee-qemu`, which finds the vsock backend and QEMU on its path.
+The image holds no EIF: the EIF and the enclave's directory are mounted into the container, which
+runs as the user who owns the directory, under a Docker daemon that runs as root. `zkvm-tee-qemu`
+gives the enclave's port an address on the container's network, which Docker publishes on this
+machine's loopback:
+
+```sh
+make eif qemu-image
+docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:$PWD" --workdir "$PWD" \
+  --publish 127.0.0.1:5005:5005 \
+  zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif RUN --listen 0.0.0.0:5005
+```
+
+`zkvm-tee-qemu` says `listening on 0.0.0.0:5005` when the address takes connections, which the
+enclave answers once it has booted, and runs until QEMU ends. The enclave's console goes to
+`RUN/console.log`. A host then uses the enclave at `127.0.0.1:5005` as it uses any other, with
+the measurement of the EIF:
+
+```sh
+zkvm-tee nitro init 127.0.0.1:5005 --document generation.cbor --simulation \
+  --measurement "$(zkvm-tee nitro measurement nitro/build/risc0/describe-eif.json)"
+```
+
+For KVM, add `--device /dev/kvm --group-add "$(stat -c %g /dev/kvm)"` to `docker run`. To stop
+the enclave, interrupt `docker run` (Ctrl-C in its terminal), or stop the container: its init
+passes the signal on to the process group of `zkvm-tee-qemu`, which holds QEMU and the vsock
+backend.
+
+### On the tools built here
+
+`make qemu-tools` builds the tools into `tools/qemu/target`, for QEMU 10.2 or later on Linux, with
+the `microvm` machine and the vhost-user devices `vhost-user-vsock-device` and
+`vhost-user-test-device`, the device of any virtio ID, which carries the NSM. Some distributions
+build QEMU without them. The tools need no root and no kernel module:
 
 ```sh
 make eif qemu-tools
@@ -27,19 +59,9 @@ tools/qemu/target/release/zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enc
   --listen 127.0.0.1:5005 --vsock tools/qemu/target/vsock/vhost-device-vsock
 ```
 
-It says `listening on 127.0.0.1:5005` when the address takes connections, which the enclave
-answers once it has booted, and runs until QEMU ends. The enclave's console goes to
-`RUN/console.log`. A host then uses the enclave as it uses any other, with the measurement of
-the EIF:
-
-```sh
-zkvm-tee nitro init 127.0.0.1:5005 --document generation.cbor --simulation \
-  --measurement "$(zkvm-tee nitro measurement nitro/build/risc0/describe-eif.json)"
-```
-
 To stop the enclave, interrupt `zkvm-tee-qemu` (Ctrl-C in its terminal), or signal its process
-group, which holds QEMU and the vsock backend. QEMU can take some seconds to end after its
-backends; `SIGKILL` to the group ends all three at once.
+group. QEMU can take some seconds to end after its backends; `SIGKILL` to the group ends all of it
+at once.
 
 ## Faults
 

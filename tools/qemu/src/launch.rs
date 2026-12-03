@@ -44,6 +44,9 @@ const ENCLAVE_CID: u32 = 16;
 const VSOCK: &str = "vm.sock";
 /// The vhost-user socket of the vsock device. The NSM's has a name for each boot.
 const VSOCK_DEVICE: &str = "vhost.sock";
+/// QEMU's vhost-user device of any virtio ID, which carries the NSM. QEMU lets a user create it,
+/// under this name, from 10.2.
+const NSM_DEVICE: &str = "vhost-user-test-device";
 const CONSOLE: &str = "console.log";
 /// How long the devices' sockets may take to appear.
 const STARTUP: Duration = Duration::from_secs(10);
@@ -188,7 +191,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     }
     let cmdline = String::from_utf8(eif.cmdline.clone())
         .map_err(|error| failed("the EIF's command line", &error))?;
-    let nsm_device = generic_device(&options.qemu)?;
+    supported(&options.qemu)?;
 
     let heartbeat =
         UnixListener::bind(&heartbeat_socket).map_err(|error| failed(&heartbeat_socket, &error))?;
@@ -208,7 +211,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     let unmeasured = "the enclave's kernel could not measure its TSC";
     for boots in 1.. {
-        if boot(options, &eif, &cmdline, nsm_device, boots)? {
+        if boot(options, &eif, &cmdline, boots)? {
             break;
         }
         if boots == BOOTS {
@@ -236,13 +239,7 @@ fn removed(files: &[&str]) -> Result<(), String> {
 
 /// The boot of this number of the enclave, with its devices, until QEMU ends. It is false, and
 /// QEMU is stopped, if the enclave's kernel says that it could not measure its TSC.
-fn boot(
-    options: &Options,
-    eif: &Eif,
-    cmdline: &str,
-    nsm_device: &str,
-    number: usize,
-) -> Result<bool, String> {
+fn boot(options: &Options, eif: &Eif, cmdline: &str, number: usize) -> Result<bool, String> {
     let failed =
         |what: &Path, error: &dyn std::fmt::Display| format!("{}: {error}", what.display());
     // The NSM of a boot removes its socket once its QEMU has gone, which can be after the next
@@ -278,14 +275,11 @@ fn boot(
     }
 
     let mut qemu = Command::new(&options.qemu)
-        .args(machine(options, cmdline, nsm_device, &nsm_socket))
-        .stdin(Stdio::piped())
+        .args(machine(options, cmdline, &nsm_socket))
+        .stdin(Stdio::null())
         .spawn()
         .map(Stopped)
         .map_err(|error| failed(&options.qemu, &error))?;
-    // QEMU reads nothing from its input. The pipe closes when this boot or this process ends,
-    // however it ends: a program that runs QEMU elsewhere, as in a container, can stop it then.
-    let _open = qemu.0.stdin.take();
     let status = loop {
         if let Some(status) = qemu
             .0
@@ -326,23 +320,28 @@ fn measured(console: &[u8]) -> Option<bool> {
     }
 }
 
-/// QEMU's vhost-user device that takes any virtio device ID. QEMU has renamed it.
-fn generic_device(qemu: &Path) -> Result<&'static str, String> {
+/// Refuse a QEMU that cannot create [`NSM_DEVICE`], before the enclave's address takes
+/// connections.
+fn supported(qemu: &Path) -> Result<(), String> {
     let output = Command::new(qemu)
         .args(["-device", "help"])
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("{}: {error}", qemu.display()))?;
-    let devices = String::from_utf8_lossy(&output.stdout);
-    ["vhost-user-test-device", "vhost-user-device"]
-        .into_iter()
-        .find(|name| devices.contains(&format!("name \"{name}\"")))
-        .ok_or_else(|| format!("{} has no vhost-user device of any ID", qemu.display()))
+    if String::from_utf8_lossy(&output.stdout).contains(&format!("name \"{NSM_DEVICE}\"")) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} cannot create {NSM_DEVICE}, which carries the NSM: the tools need QEMU 10.2 or \
+             later, built with it",
+            qemu.display()
+        ))
+    }
 }
 
 /// QEMU's arguments: a microvm, whose devices are virtio-mmio devices as a Nitro enclave's are,
 /// with the NSM and the vsock, and the memory shared with their vhost-user backends.
-fn machine(options: &Options, cmdline: &str, nsm_device: &str, nsm_socket: &str) -> Vec<String> {
+fn machine(options: &Options, cmdline: &str, nsm_socket: &str) -> Vec<String> {
     let (memory, cpus) = (options.memory_mib, options.cpus);
     // Without KVM's clock, the enclave's kernel takes the TSC for unstable and keeps its time
     // in jiffies, which fall behind while the emulated processor is busy. The enclave's clock
@@ -369,7 +368,7 @@ fn machine(options: &Options, cmdline: &str, nsm_device: &str, nsm_socket: &str)
     add(&[
         "-device",
         &format!(
-            "{nsm_device},chardev=nsm,virtio-id={},num_vqs=1",
+            "{NSM_DEVICE},chardev=nsm,virtio-id={},num_vqs=1",
             device::VIRTIO_ID
         ),
     ]);
@@ -447,12 +446,7 @@ mod tests {
             (options.listen.as_str(), options.cpus),
             ("127.0.0.1:5005", 4)
         );
-        let arguments = machine(
-            &options,
-            "console=ttyS0",
-            "vhost-user-test-device",
-            "nsm.1.sock",
-        );
+        let arguments = machine(&options, "console=ttyS0", "nsm.1.sock");
         assert!(arguments.contains(&"console=ttyS0 tsc=reliable".to_owned()));
         assert!(arguments.contains(&"socket,id=nsm,path=nsm.1.sock".to_owned()));
         assert!(
@@ -472,7 +466,7 @@ mod tests {
         ] {
             let failing = Options::parse("image.eif", "run", &["--fault", name]).unwrap();
             assert_eq!(failing.fault, Some(fault));
-            let arguments = machine(&failing, "", "vhost-user-test-device", "nsm.1.sock");
+            let arguments = machine(&failing, "", "nsm.1.sock");
             assert_eq!(arguments.contains(&rng), fault == Fault::VirtioRng);
         }
         for refused in [
