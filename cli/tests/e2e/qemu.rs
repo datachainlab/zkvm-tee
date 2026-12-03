@@ -3,10 +3,10 @@
 //! simulation root only. `make e2e` builds the EIFs and the tools and runs these tests; CI runs
 //! them after `make test`.
 //!
-//! An enclave of RISC Zero's EIF also meets failures around it (`zkvm-tee-qemu run --fault`):
-//! it stops when its NSM fails, and makes no key when its kernel's RNG is not its NSM's. Both
-//! zkVMs' enclaves take their NSM with the same code (`zkvm_tee_nitro::NsmPlatform`), so one
-//! image serves.
+//! An enclave of RISC Zero's EIF also meets faults around it (`zkvm-tee-qemu run --fault`): it
+//! stops when its NSM fails, and its kernel takes no hardware RNG but its NSM's. Both zkVMs'
+//! enclaves take their NSM with the same code (`zkvm_tee_nitro::NsmPlatform`) and have the same
+//! kernel, so one image serves.
 use crate::support::{
     Enclave, Platform, Process, Run, STARTUP, Zkvm, enclaves, host_server, located,
 };
@@ -59,21 +59,22 @@ fn risc0_enclave_stops_when_its_nsm_fails() {
     }
 }
 
+/// The kernel has no driver for a second hardware RNG, so the enclave, which makes no key unless
+/// the kernel's RNG is the NSM's, makes its key as without it.
 #[test]
 #[ignore = "needs RISC Zero's EIF, QEMU and its tools: make e2e"]
-fn risc0_enclave_makes_no_key_beside_another_rng() {
+fn risc0_enclave_takes_no_rng_but_its_nsm() {
     let (run, image) = Image::new(Zkvm::Risc0, "virtio-rng");
     let enclave = image.start_with(&run, "enclave", Some("virtio-rng"));
-    let init = [
+    run.ok(&[
         "nitro",
         "init",
         enclave.address.as_str(),
         "--document",
         "generation.cbor",
         "--simulation",
-    ];
-    run.refused(&init, "the kernel RNG is \"virtio_rng.0\", not nsm-hwrng");
-    assert!(!run.dir.join("generation.cbor").exists());
+    ]);
+    assert!(run.dir.join("generation.cbor").exists());
 }
 
 fn enclaves_of(zkvm: Zkvm) {

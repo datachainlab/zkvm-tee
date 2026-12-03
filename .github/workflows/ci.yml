@@ -1,5 +1,5 @@
 # Runs what a developer runs before committing: `make lint`, `make test` and `make e2e`, whose
-# parts run in separate jobs, and the contract checks.
+# parts run in separate jobs, the contract checks and the Nitro platform's checks.
 name: CI
 
 on:
@@ -239,7 +239,16 @@ jobs:
           key: >-
             eif-${{ matrix.zkvm }}-${{ hashFiles('Cargo.toml', 'rust-toolchain.toml', 'crates/**',
             format('{0}/Cargo.toml', matrix.zkvm), format('{0}/crates/**', matrix.zkvm),
-            format('{0}/enclave/**', matrix.zkvm), 'nitro/Makefile', 'nitro/docker/**') }}
+            format('{0}/enclave/**', matrix.zkvm), 'nitro/Makefile', 'nitro/docker/**', 'nitro/eif.nix',
+            'nitro/platform/**') }}
+
+      # The runner's image holds toolchains that no step here uses, and building an EIF with its
+      # platform from an empty Nix store needs their disk.
+      - name: Free the runner's disk
+        if: steps.eif.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Create a BuildKit builder
         if: steps.eif.outputs.cache-hit != 'true'
@@ -247,12 +256,14 @@ jobs:
 
       - name: Build the EIF
         if: steps.eif.outputs.cache-hit != 'true'
-        run: make -C nitro eif ZKVM=${{ matrix.zkvm }} BUILD_FLAGS="--builder zkvm-tee"
+        run: make -C nitro eif ZKVM=${{ matrix.zkvm }} BUILD_FLAGS="--builder zkvm-tee" NIX_STORE=zkvm-tee-nix
 
-      # Its cache holds the enclave's build, and the tests need the disk.
-      - name: Remove the BuildKit builder
+      # Their caches hold the enclave's build and the platform's, and the tests need the disk.
+      - name: Remove the BuildKit builder and the Nix store
         if: steps.eif.outputs.cache-hit != 'true'
-        run: docker buildx rm zkvm-tee
+        run: |
+          docker buildx rm zkvm-tee
+          docker volume rm zkvm-tee-nix
 
       - name: Build the QEMU tools
         run: make qemu-tools
@@ -275,6 +286,19 @@ jobs:
       - name: Show the free disk and memory
         if: always()
         run: df -h / && free -m
+
+  # What of the Nitro platform builds no EIF: the diagnostic EIF evaluates, and the image's ramdisk
+  # and image-config.jq pass their tests.
+  platform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the platform
+        run: make -C nitro platform-check
 
   contracts:
     runs-on: ubuntu-24.04

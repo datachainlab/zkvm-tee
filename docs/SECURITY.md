@@ -166,10 +166,10 @@ Peer authentication does not remove the software trust assumptions.
 
 ### Enclave identity and keys
 
-Nitro PCR0–2 identify the enclave image, kernel/bootstrap and application. zkvm-tee hashes those
-PCRs with a platform domain tag. A reproducible [EIF build](../nitro/README.md) connects reviewed
-source and dependencies to the measurement a relying party permits. A matching measurement
-establishes identity, not software correctness or freedom from runtime compromise.
+Nitro PCR0–2 identify the enclave image: its kernel and bootstrap, and its application. zkvm-tee
+hashes those PCRs with a platform domain tag. A reproducible [EIF build](../nitro/README.md)
+connects reviewed source and dependencies to the measurement a relying party permits. A matching
+measurement establishes identity, not software correctness or freedom from runtime compromise.
 
 During initialization, the enclave generates a receipt-signing key or restores a sealed key with
 its original generation document. The Nitro key document binds the key's address to the
@@ -293,8 +293,12 @@ verification, a sound ZK factor rejects the false claim.
 
 The production coordinator disables core dumping before obtaining secrets and fails startup if
 that protection cannot be applied. Its panic hook emits only `enclave panic`; ordinary logs and
-errors are not redacted. These controls do not protect against arbitrary coordinator/OS compromise
-and do not guarantee availability.
+errors are not redacted. The coordinator and each worker have the kernel keep their indirect
+branch predictions apart from other processes' (Spectre v2), so that a worker cannot steer the
+coordinator's: the kernel flushes the predictors when it switches between one of them and another
+process, and keeps a sibling hardware thread from steering one while it runs, each where the
+processor gives it the means, as on Nitro. These controls do not protect against arbitrary
+coordinator/OS compromise and do not guarantee availability.
 
 ## 7. What the second factor adds
 

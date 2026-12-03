@@ -1,5 +1,5 @@
-# Rebuilds each zkVM's Nitro enclave image and checks that its PCRs equal the committed
-# nitro/ZKVM/pcrs.json.
+# Rebuilds each zkVM's Nitro enclave image and checks that its PCRs and SHA-256 equal the committed
+# nitro/ZKVM/pcrs.json and nitro/ZKVM/eif.sha256.
 name: Nitro EIF
 
 on:
@@ -18,6 +18,8 @@ on:
       - "crates/**"
       - "nitro/**"
       - "!nitro/README.md"
+      - "!nitro/diag/**"
+      - "!nitro/platform/tests.nix"
       - ".github/workflows/nitro-eif.yml"
   pull_request:
     paths:
@@ -32,6 +34,8 @@ on:
       - "crates/**"
       - "nitro/**"
       - "!nitro/README.md"
+      - "!nitro/diag/**"
+      - "!nitro/platform/tests.nix"
       - ".github/workflows/nitro-eif.yml"
   workflow_dispatch:
 
@@ -42,7 +46,8 @@ permissions:
 jobs:
   eif:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The image and, with no store to start from, the platform: the kernel, the init and eif_build.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +56,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # The runner's image holds toolchains that no step here uses, and building an EIF with its
+      # platform from an empty Nix store needs their disk.
+      - name: Free the runner's disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
 
       # `cargo vendor` runs with the toolchain that rust-toolchain.toml names.
       - name: Install the toolchain
@@ -64,9 +76,13 @@ jobs:
       - name: Build the EIF
         run: make -C nitro eif ZKVM=${{ matrix.zkvm }} BUILD_FLAGS="--builder zkvm-tee"
 
-      # The build writes the file anew, and `git diff` passes over a file that is not tracked: the
-      # PCRs must be committed to be compared.
-      - name: Check the committed PCRs
+      # The build writes the files anew, and `git diff` passes over a file that is not tracked: the
+      # PCRs and the digest must be committed to be compared.
+      - name: Check the committed PCRs and digest
         run: |
-          git ls-files --error-unmatch -- nitro/${{ matrix.zkvm }}/pcrs.json
-          git diff --exit-code -- nitro/${{ matrix.zkvm }}/pcrs.json
+          git ls-files --error-unmatch -- nitro/${{ matrix.zkvm }}/pcrs.json nitro/${{ matrix.zkvm }}/eif.sha256
+          git diff --exit-code -- nitro/${{ matrix.zkvm }}/pcrs.json nitro/${{ matrix.zkvm }}/eif.sha256
+
+      - name: Show the free disk
+        if: always()
+        run: df -h /

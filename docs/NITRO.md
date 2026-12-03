@@ -391,11 +391,12 @@ work on a request stays within the enclave's fixed [request limits](#execution-l
 
 - SP1's Guest memory bound (1 GiB) counts the words a Guest writes, not the memory that SP1's
   executor allocates for them, which can be far more.
-- When the enclave runs out of RAM, its kernel refuses the allocation that would exceed it, and
-  the process that asked aborts. That is usually the worker whose execution grew: its request
-  fails without a receipt, and the coordinator serves the next one. A coordinator whose own
-  allocation is refused aborts as well, and the enclave stops serving.
-- A 4096 MiB enclave leaves one worker about 3.6 GiB; workers that run at once share it.
+- When the enclave runs out of RAM, its kernel ends workers before the coordinator, whatever
+  their sizes, the one that holds the most memory first; a worker marks itself for this as it
+  starts, before it reads its request. The request of an ended worker fails without a receipt,
+  and the coordinator goes on. Only when the RAM runs out and no marked worker is left to end
+  can the kernel end the coordinator; the enclave then stops serving.
+- A 4096 MiB enclave leaves one worker about 3.7 GiB; workers that run at once share it.
 - A worker takes more than its Guest's memory: RISC Zero's worker for 64 MiB of Guest memory
   needs a data limit above 64 MiB, and 256 MiB suffices.
 

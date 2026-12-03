@@ -60,8 +60,7 @@ const FIRST_LINES: usize = 1 << 16;
 pub enum Fault {
     /// Its NSM fails so.
     Nsm(nsm::Fault),
-    /// A second hardware RNG, a virtio device. The enclave's kernel has its driver, and takes it
-    /// as it boots, before init loads the NSM's driver.
+    /// A second hardware RNG, a virtio device, which the enclave's kernel must leave alone.
     VirtioRng,
 }
 

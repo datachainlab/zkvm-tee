@@ -188,14 +188,32 @@ impl Platform for NsmPlatform {
     }
 
     fn check_entropy(&self) -> Result<(), PlatformError> {
-        let source = std::fs::read_to_string(RNG_CURRENT)
+        let current = std::fs::read_to_string(RNG_CURRENT)
             .map_err(|read| error(format!("{RNG_CURRENT}: {read}")))?;
-        if source.trim() != NSM_RNG {
-            return Err(error(format!(
-                "the kernel RNG is {:?}, not {NSM_RNG}",
-                source.trim()
-            )));
+        check_rng(&current)
+    }
+}
+
+/// Refuses a hardware RNG other than the NSM's, as the kernel names its current one.
+fn check_rng(current: &str) -> Result<(), PlatformError> {
+    let current = current.trim();
+    if current != NSM_RNG {
+        return Err(error(format!(
+            "the kernel RNG is {current:?}, not {NSM_RNG}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rng_check_accepts_only_nsm_rng() {
+        assert!(check_rng("nsm-hwrng\n").is_ok());
+        for other in ["virtio_rng.0\n", "none\n", "", "nsm-hwrng.0\n"] {
+            assert!(check_rng(other).is_err(), "{other:?}");
         }
-        Ok(())
     }
 }

@@ -2,8 +2,8 @@
 #
 # Built offline from SP1's enclave workspace and its vendored dependencies. Every input is pinned:
 # base images by digest, the toolchain by version, the dependencies by Cargo.lock. With a fixed
-# SOURCE_DATE_EPOCH and rewritten layer timestamps, the same sources give the same image, and
-# nitro-cli the same PCRs.
+# SOURCE_DATE_EPOCH and rewritten layer timestamps, the same sources give the same image, and the
+# EIF's build the same PCRs.
 
 FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS builder
 ARG SOURCE_DATE_EPOCH
@@ -28,9 +28,6 @@ RUN --network=none \
       sp1/enclave/target/release/zkvm-tee-sp1-nitro-enclave \
       sp1/enclave/target/release/zkvm-tee-sp1-worker \
  && find /out -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-# The context's files keep their checkout's modes, which the umask decides. The image copies this
-# one, so it gets a fixed mode here: the image, and so the PCRs, are then the same on every machine.
-RUN --network=none chmod 0644 crates/kms/amazon_roots.LICENSE
 
 # Rust unwinding needs libgcc_s; the other C++ and TLS libraries in cc are unused.
 FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa AS runtime-libs
@@ -38,7 +35,9 @@ FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67d
 FROM gcr.io/distroless/base-nossl-debian12@sha256:e35893f8ca1cabfbd60394af94899c20930c4615355adf97c5da660a51b61bca
 COPY --from=runtime-libs /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libgcc_s.so.1
 COPY --from=runtime-libs /usr/share/doc/gcc-12-base/copyright /usr/share/doc/gcc-12-base/copyright
+# The image takes from the build context only what the builder makes, with modes that it sets: a
+# file of the context has its checkout's mode, which git, the umask and the file system decide, and
+# the EIF keeps whether a file is executable.
 COPY --from=builder /out/ /
-COPY --from=builder /build/crates/kms/amazon_roots.LICENSE /usr/share/doc/zkvm-tee-kms/copyright
 # The command is measured with the image (PCR2): the vsock port and the worker are fixed here.
 CMD ["/usr/local/bin/zkvm-tee-sp1-nitro-enclave", "--port", "5005", "--worker", "/usr/local/bin/zkvm-tee-sp1-worker"]

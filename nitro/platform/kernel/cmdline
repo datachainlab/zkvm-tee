@@ -1,0 +1,1 @@
+console=ttyS0 reboot=k random.trust_cpu=off random.trust_bootloader=off page_alloc.shuffle=1

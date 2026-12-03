@@ -43,16 +43,17 @@ backends; `SIGKILL` to the group ends all three at once.
 
 ## Faults
 
-`--fault` makes something around the enclave fail, for the end-to-end tests of what the enclave
-does then. The faults are failures that the enclave can tell, not wrong answers that look right:
-the enclave must stop, and answer nothing that its NSM has not given it.
+`--fault` puts a fault around the enclave, for the end-to-end tests of what the enclave does
+then. The faults are failures that the enclave can tell, not wrong answers that look right, and a
+device that its kernel must not take: the enclave must stop, and answer nothing that its NSM has
+not given it, or go on without the device.
 
 | `--fault` | What the enclave finds | What it does |
 | --- | --- | --- |
 | `nsm-errors` | an NSM that answers every request with an error | it stops before it waits for `Init` |
 | `unlocked-pcrs` | an NSM that has locked no PCR | it stops before it waits for `Init` |
 | `broken-signatures` | an NSM whose documents do not verify under the root that they carry | it stops before it waits for `Init` |
-| `virtio-rng` | a second hardware RNG, a virtio device, which its kernel takes as it boots, before init loads the NSM's driver | it refuses `Init` before it makes a key |
+| `virtio-rng` | a second hardware RNG, a virtio device, for which its kernel has no driver | it makes its key from its NSM's randomness, as without the device |
 
 ## What differs from an enclave on Nitro
 
