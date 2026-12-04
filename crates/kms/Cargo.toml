@@ -27,7 +27,8 @@ rsa             = { workspace = true, optional = true }
 rustls          = { workspace = true, optional = true }
 
 [dev-dependencies]
-webpki-roots = { workspace = true }
+webpki-roots   = { workspace = true }
+zkvm-tee-nitro = { workspace = true, features = ["sim"] }
 
 [features]
 enclave = [

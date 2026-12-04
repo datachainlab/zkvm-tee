@@ -53,11 +53,10 @@ impl<S: Signer, C: Connect> KmsKeys<S, C> {
         &mut self,
         key: &KeyArn,
         recipient: &Recipient,
-        now_ms: u64,
     ) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>), KmsError> {
         let mut tries = 1;
         loop {
-            match self.kms.generate_data_key(key, recipient, now_ms) {
+            match self.kms.generate_data_key(key, recipient) {
                 Err(error) if error.of_a_new_key() && tries < NEW_KEY_TRIES => {
                     tries += 1;
                     thread::sleep(NEW_KEY_WAIT);
@@ -74,7 +73,6 @@ impl<S: Signer, C: Connect> KmsKeys<S, C> {
         else {
             return Err("KMS sealing needs a Nitro enclave".into());
         };
-        let now_ms = platform.trusted_time().map_err(|e| error(&e))?;
         let recipient = Recipient::new(platform).map_err(|e| error(&e))?;
         match &self.sealed {
             None => {
@@ -84,11 +82,10 @@ impl<S: Signer, C: Connect> KmsKeys<S, C> {
                 let description = key_description(&signer);
                 let arn = self
                     .kms
-                    .create_key(&policy, &description, now_ms)
+                    .create_key(&policy, &description)
                     .map_err(|e| error(&e))?;
-                let (data_key, plain) = self
-                    .new_data_key(&arn, &recipient, now_ms)
-                    .map_err(|e| error(&e))?;
+                let (data_key, plain) =
+                    self.new_data_key(&arn, &recipient).map_err(|e| error(&e))?;
                 let mut secret = Zeroizing::new([0_u8; 32]);
                 secret.copy_from_slice(&key.to_bytes());
                 let sealed = seal(&plain, &secret).map_err(|e| error(&e))?;
@@ -99,7 +96,7 @@ impl<S: Signer, C: Connect> KmsKeys<S, C> {
                 let arn = KeyArn::parse(&sealed.key_arn).map_err(|e| error(&e))?;
                 let plain = self
                     .kms
-                    .decrypt(&arn, &sealed.data_key, &recipient, now_ms)
+                    .decrypt(&arn, &sealed.data_key, &recipient)
                     .map_err(|e| error(&e))?;
                 let secret = unseal(&plain, &sealed.key).map_err(|e| error(&e))?;
                 let key = SigningKey::from_slice(&secret[..])
