@@ -30,7 +30,7 @@ have their own Cargo workspaces and use the claim libraries without pulling in u
 [`nitro/`](../nitro/README.md) builds the EIFs, with the enclave's kernel and init, and records each
 image's PCRs.
 [`tools/qemu/`](../tools/qemu/README.md) runs an EIF as an enclave in QEMU, for the end-to-end
-tests and for development; it has a workspace of its own.
+tests and for development; it has a workspace of its own, and an image with a QEMU.
 
 ## Prerequisites
 
@@ -40,9 +40,11 @@ tests and for development; it has a workspace of its own.
 - Docker and the RISC Zero Rust toolchain of the Guests' builder image
   (`rzup install rust 1.91.1`), to build the test Guests. They compile in that pinned Docker
   image, but `risc0-build` chooses a compiler flag by the host toolchain's version.
-- For the EIFs, which `make e2e` builds first, Docker with BuildKit and the host tools that
-  [their build](../nitro/README.md#build) names. A builder that their build needs goes in
-  `BUILD_FLAGS`, which `make e2e` passes on (`make e2e BUILD_FLAGS="--builder zkvm-tee"`).
+- For the EIFs and the QEMU tools' image, Docker with BuildKit and the host tools that
+  [the EIFs' build](../nitro/README.md#build) names. Docker's daemon must run as root for
+  [the image's containers](../tools/qemu/README.md#running-an-enclave). A builder that the EIFs'
+  build needs goes in `BUILD_FLAGS`, which `make e2e` passes on
+  (`make e2e BUILD_FLAGS="--builder zkvm-tee"`).
 - Git LFS and Python 3.11 or later, to lint and test the RISC Zero workspace. Its difftest builds
   RISC Zero's prover, whose recursion programs RISC Zero keeps in Git LFS, and Cargo checks out
   a Git dependency without them. `make risc0-prepare`, which `make lint` and `make risc0-test`
@@ -51,11 +53,9 @@ tests and for development; it has a workspace of its own.
   to build its difftest.
 - Foundry: `forge` and the Solidity submodules for the contract checks, and `anvil` for those
   and for the end-to-end runs.
-- QEMU (`qemu-system-x86_64` 8.2, or 10.2 or later, with the `microvm` machine and vhost-user
-  devices; [`tools/qemu`](../tools/qemu/README.md) says why), for the end-to-end runs, which run
-  each zkVM's EIF in it. It needs no root and no kernel module. Where the user cannot open
-  `/dev/kvm`, QEMU emulates the processor. `make qemu-tools` fetches rust-vmm's vhost-device at a
-  pinned revision, with Git.
+- To run the QEMU tools on this machine rather than in their image, a QEMU that they support
+  ([`tools/qemu`](../tools/qemu/README.md#on-the-tools-built-here)), and Git, with which
+  `make qemu-tools` fetches rust-vmm's vhost-device at a pinned revision.
 - For RISC Zero's differential tests on a GPU, an NVIDIA GPU (8 GB of memory suffices), the CUDA
   toolkit, and `rzup install risc0-groth16 0.2.0` for the Groth16 step of `zk-compare`.
 - For SP1's differential tests, Go 1.24 or later and libclang, to build SP1's Groth16 prover
@@ -79,7 +79,7 @@ measurement and verify the resulting receipt under their policy.
 ```sh
 make test-guests
 make eif
-make qemu-tools
+make qemu-image
 cargo build --locked --release --manifest-path cli/Cargo.toml
 ```
 
@@ -88,12 +88,15 @@ lists the smaller builds. Every command that depends on the zkVM (`nitro attest`
 `ethereum deploy` and `ethereum verify`) requires it, `--zkvm risc0` or `--zkvm sp1`: none has a
 default, so that no operation goes to the other zkVM by omission.
 
-Start RISC Zero's enclave in one terminal. It runs in the directory `run`, with its console in
-`run/console.log`:
+Start RISC Zero's enclave in one terminal, in a container of the QEMU tools' image. It runs in
+the directory `run`, with its console in `run/console.log`.
+[`tools/qemu`](../tools/qemu/README.md#running-an-enclave) says how to give it KVM, or to run it
+on the tools built here.
 
 ```sh
-tools/qemu/target/release/zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif run \
-  --listen 127.0.0.1:5005 --vsock tools/qemu/target/vsock/vhost-device-vsock
+docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:$PWD" --workdir "$PWD" \
+  --publish 127.0.0.1:5005:5005 \
+  zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif run --listen 0.0.0.0:5005
 ```
 
 The enclave takes a few seconds to boot; until then it closes a command's connection. In
@@ -142,14 +145,17 @@ make lint-contracts
 make test-contracts
 ```
 
-`make e2e` first builds the EIFs and the QEMU tools (the EIFs' build writes their PCRs to
-`nitro/ZKVM/pcrs.json`), and then runs `qemu-system-x86_64`, or the program that
-`ZKVM_TEE_QEMU` names. Besides the command line's flows, it boots RISC Zero's EIF with a
+`make e2e` first builds the EIFs and the QEMU tools' image (the EIFs' build writes their PCRs to
+`nitro/ZKVM/pcrs.json`), and then runs each enclave in a container of the image, with KVM where
+this user can open `/dev/kvm`. Besides the command line's flows, it boots RISC Zero's EIF with a
 [fault](../tools/qemu/README.md#faults) around the enclave: an NSM that fails, and a second
-hardware RNG. `make qemu-e2e` runs the tests alone, on what was built before, as CI does.
-`ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` (each with its `describe-eif.json` beside
-it), `ZKVM_TEE_QEMU_TOOL` and `ZKVM_TEE_QEMU_VSOCK` name other files than those that `make eif`
-and `make qemu-tools` build.
+hardware RNG. `make qemu-e2e` runs the tests alone, on what was built before.
+`ZKVM_TEE_QEMU_IMAGE` gives the image another name, for its build and for the tests, and
+`ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` name other EIFs (each with its
+`describe-eif.json` beside it). With `ZKVM_TEE_QEMU_IMAGE` empty (`make e2e ZKVM_TEE_QEMU_IMAGE=`),
+the enclaves run on the QEMU tools built here instead, and on `qemu-system-x86_64`;
+`ZKVM_TEE_QEMU_TOOL`, `ZKVM_TEE_QEMU_VSOCK` and `ZKVM_TEE_QEMU` then name other tools and another
+QEMU, which the tests refuse beside an image.
 
 Each run of the end-to-end tests keeps its own directory under `cli/target/tmp/e2e/`, with the
 console of each enclave in QEMU. To select a new directory, set `ZKVM_TEE_E2E_RUN_DIR` to its
@@ -184,7 +190,8 @@ registration's call alone.
 ```sh
 make enclave      # each zkVM's coordinator and worker: ZKVM/enclave/target/release
 make eif          # each zkVM's Nitro image and its PCRs: nitro/README.md
-make qemu-tools   # what runs an EIF in QEMU: tools/qemu/target
+make qemu-image   # what runs an EIF in QEMU, and a QEMU, in the image zkvm-tee-qemu
+make qemu-tools   # the same tools built here, without QEMU: tools/qemu/target
 ```
 
 A zkVM's coordinator and worker are built in separate Cargo invocations: a joint build would

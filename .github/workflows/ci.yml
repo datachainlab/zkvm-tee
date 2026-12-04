@@ -223,11 +223,6 @@ jobs:
         with:
           version: v1.9.0
 
-      - name: Install QEMU
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-system-x86
-
       # An EIF's PCRs are a function of its inputs, so one built from the same files serves.
       - name: Cache the EIF
         id: eif
@@ -265,8 +260,32 @@ jobs:
           docker buildx rm zkvm-tee
           docker volume rm zkvm-tee-nix
 
-      - name: Build the QEMU tools
-        run: make qemu-tools
+      # The image's build compiles the tools and fetches Ubuntu's packages from its snapshot
+      # service: a job builds the image only when the cache holds none built from the same inputs,
+      # and saves it at once, whatever the tests do.
+      - name: Restore the QEMU tools' image
+        id: qemu-image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: qemu-image.tar
+          key: >-
+            qemu-image-${{ hashFiles('Cargo.toml', 'crates/**', 'tools/qemu/Dockerfile',
+            'tools/qemu/Cargo.*', 'tools/qemu/src/**', 'tools/qemu/vsock/**') }}
+
+      - name: Build the QEMU tools' image
+        if: steps.qemu-image.outputs.cache-hit != 'true'
+        run: make qemu-image && docker save --output qemu-image.tar zkvm-tee-qemu
+
+      - name: Save the QEMU tools' image
+        if: steps.qemu-image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: qemu-image.tar
+          key: ${{ steps.qemu-image.outputs.cache-primary-key }}
+
+      - name: Load the QEMU tools' image
+        if: steps.qemu-image.outputs.cache-hit == 'true'
+        run: docker load --input qemu-image.tar
 
       # Each test runs an enclave of 4 GiB, and a private repository's standard runner has 2 CPUs
       # and about 8 GB: one test at a time.

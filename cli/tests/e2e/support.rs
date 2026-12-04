@@ -1186,6 +1186,8 @@ pub struct Process {
     child: Child,
     /// The process leads a group of its own, which is killed with it.
     group: bool,
+    /// The container that the process runs, which is removed with it.
+    container: Option<String>,
     log: PathBuf,
     /// The length of the log when the process started: what it says comes after.
     before: usize,
@@ -1216,6 +1218,14 @@ impl Process {
         Self::start(command, log, true)
     }
 
+    /// [`Self::spawn`], for `docker run` of the container `name`, which does not end with
+    /// `docker run`: the container is removed when this is dropped.
+    pub fn spawn_container(command: Command, log: &Path, name: &str) -> Self {
+        let mut process = Self::start(command, log, false);
+        process.container = Some(name.to_owned());
+        process
+    }
+
     fn start(mut command: Command, log: &Path, group: bool) -> Self {
         let said = appended(log);
         let before = usize::try_from(said.metadata().unwrap().len()).unwrap();
@@ -1228,6 +1238,7 @@ impl Process {
         Self {
             child,
             group,
+            container: None,
             log: log.to_owned(),
             before,
             address: String::new(),
@@ -1268,6 +1279,14 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
+        if let Some(container) = &self.container {
+            // `--force` kills a container that runs.
+            let _ = Command::new("docker")
+                .args(["rm", "--force", container])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         if self.group {
             // The group's ID is its leader's process ID; `kill` takes a group as a negative ID.
             let _ = Command::new("kill")

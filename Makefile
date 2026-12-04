@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := lint
 .PHONY: fmt fmt-check taplo taplo-check lint clippy risc0-prepare clippy-groth16 test \
 	test-guests shared-test risc0-test sp1-test test-binaries risc0-test-binaries sp1-test-binaries \
-	e2e qemu-tools qemu-e2e nitro-e2e risc0-test-guests sp1-test-guests enclave eif contracts \
-	lint-contracts test-contracts bind
+	e2e qemu-tools qemu-image qemu-e2e nitro-e2e risc0-test-guests sp1-test-guests enclave eif \
+	contracts lint-contracts test-contracts bind
 # Keep formatter writes and manifest reads sequential, even with make -j.
 .NOTPARALLEL:
 
@@ -107,13 +107,19 @@ sp1-test: sp1-test-binaries
 		--locked $(CARGO_FLAGS) --features "$(SP1_TEST_FEATURES)" -- --include-ignored
 
 # The command line end to end (cli/tests/e2e/qemu.rs): enclaves of both zkVMs' EIFs in QEMU, with
-# a simulated NSM, `nitro serve` in front of them, and their verifiers on Anvil. It needs QEMU
-# (qemu-system-x86_64, or the program that ZKVM_TEE_QEMU names), Docker for the EIFs, the test
-# Guest records (`make test-guests`) and Foundry's anvil; `.NOTPARALLEL` keeps the builds before
-# the run.
-e2e: eif qemu-tools qemu-e2e
+# a simulated NSM, `nitro serve` in front of them, and their verifiers on Anvil. It needs Docker,
+# the test Guest records (`make test-guests`) and Foundry's anvil; `.NOTPARALLEL` keeps the builds
+# before the run. The enclaves run in containers of the QEMU tools' image, or, with
+# ZKVM_TEE_QEMU_IMAGE empty, on the tools built here and this machine's QEMU.
+ZKVM_TEE_QEMU_IMAGE ?= zkvm-tee-qemu
+e2e: eif $(if $(ZKVM_TEE_QEMU_IMAGE),qemu-image,qemu-tools) qemu-e2e
 
-# What runs an EIF in QEMU (tools/qemu): its launcher, and rust-vmm's vhost-device-vsock with the
+# The QEMU tools (tools/qemu) and a QEMU that they support, in one image.
+qemu-image:
+	docker buildx build --load --tag $(or $(ZKVM_TEE_QEMU_IMAGE),zkvm-tee-qemu) \
+		--file tools/qemu/Dockerfile .
+
+# The same tools built here: the launcher, and rust-vmm's vhost-device-vsock with the
 # repository's change.
 VSOCK := tools/qemu/target/vsock/vhost-device-vsock
 qemu-tools: $(VSOCK)
@@ -124,13 +130,15 @@ qemu-tools: $(VSOCK)
 $(VSOCK): tools/qemu/vsock/build.sh tools/qemu/vsock/vhost-device-vsock.patch
 	sh tools/qemu/vsock/build.sh $(dir $@)
 
-# The same on EIFs and tools built before, as CI's end-to-end jobs run it, each for one zkVM
-# (E2E_TESTS=qemu::risc0_). E2E_THREADS tests at a time, each with an enclave of 4096 MiB.
+# The tests alone, on the EIFs and the image (or the tools) built before, as CI's end-to-end jobs
+# run them, each for one zkVM (E2E_TESTS=qemu::risc0_). E2E_THREADS tests at a time, each with an
+# enclave of 4096 MiB.
 E2E_TESTS ?= qemu::
 E2E_THREADS ?= 2
 qemu-e2e:
-	$(CARGO) test --manifest-path cli/Cargo.toml --locked $(CARGO_FLAGS) --test e2e \
-		-- --include-ignored --test-threads $(E2E_THREADS) $(E2E_TESTS)
+	ZKVM_TEE_QEMU_IMAGE=$(ZKVM_TEE_QEMU_IMAGE) $(CARGO) test --manifest-path cli/Cargo.toml \
+		--locked $(CARGO_FLAGS) --test e2e -- --include-ignored --test-threads $(E2E_THREADS) \
+		$(E2E_TESTS)
 
 # The same flows on a Nitro instance, and what needs one (cli/tests/e2e/nitro.rs): each zkVM's EIF
 # in enclaves that nitro-cli runs one at a time, the AWS Nitro root, KMS sealing through the command
