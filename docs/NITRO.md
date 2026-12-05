@@ -64,7 +64,7 @@ nitro-cli run-enclave --eif-path zkvm-tee-nitro-enclave.eif \
 
 Keep the enclave ID from `run-enclave` for teardown. The CLI connects to
 the chosen CID on port 5005. Wait until `zkvm-tee nitro status vsock:16:5005` reports
-`the enclave waits for Init` (a nonzero exit status).
+`the enclave is waiting for Init` (a nonzero exit status).
 
 To keep the same signer across boots, use [KMS sealing and restoration](#seal-a-signing-key-with-kms).
 For a key that lasts only for this enclave's lifetime, initialize the enclave with this command:

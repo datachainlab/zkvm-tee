@@ -342,9 +342,10 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
                     "protocol {protocol} is not supported; this enclave speaks {PROTOCOL_VERSION}"
                 ),
             )),
-            Request::Init { .. } => {
-                Response::Error(report(ErrorCode::Protocol, "the enclave runs already"))
-            }
+            Request::Init { .. } => Response::Error(report(
+                ErrorCode::Protocol,
+                "the enclave is already running",
+            )),
             Request::Signed { .. } => Response::Error(report(
                 ErrorCode::Protocol,
                 "no KMS request is waiting for a signature",

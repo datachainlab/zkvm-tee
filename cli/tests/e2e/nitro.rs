@@ -273,7 +273,7 @@ impl Image {
         (run, image)
     }
 
-    /// A new enclave of the image, once it waits for `init`.
+    /// A new enclave of the image, once it is waiting for `Init`.
     fn start(&self, run: &Run, label: &str) -> Enclave {
         let [cid, memory, cpus] = [
             ("ZKVM_TEE_NITRO_CID", "16"),
@@ -305,7 +305,7 @@ impl Image {
         loop {
             let status = run.cli(&["nitro", "status", &enclave.address]);
             let stderr = String::from_utf8_lossy(&status.stderr);
-            if stderr.contains("waits for Init") {
+            if stderr.contains("waiting for Init") {
                 return enclave;
             }
             assert!(

@@ -48,7 +48,7 @@ impl fmt::Display for RequestError {
                 len,
                 max,
             } => {
-                write!(f, "{what} {index} has {len} bytes, more than {max}")
+                write!(f, "{what} {index}: {len} bytes, more than {max}")
             }
             Self::Index { what, at, index } => write!(
                 f,

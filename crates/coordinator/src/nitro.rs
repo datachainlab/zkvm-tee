@@ -28,7 +28,7 @@ fn usage(name: &str) -> String {
     format!(
         "usage: {name} --port PORT --worker PATH
   --port    vsock port to listen on
-  --worker  the worker binary: each execution runs in a new, confined process of it"
+  --worker  the worker binary, run in a new, confined process for each execution"
     )
 }
 

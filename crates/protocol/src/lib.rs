@@ -164,10 +164,10 @@ pub trait Engine: Send + Sync {
 #[serde(bound = "")]
 pub enum Request<Z: Zkvm> {
     /// The protocol check, then the enclave's load and counters. Before `Init`, the enclave
-    /// refuses it: it waits for `Init`.
+    /// refuses it: it is waiting for `Init`.
     Status { protocol: u16 },
     /// The first request to a booting enclave: how to seal its key, if at all. The enclave
-    /// answers with [`Response::Booted`], after any [`Response::Sign`]. Refused once it runs,
+    /// answers with [`Response::Booted`], after any [`Response::Sign`]. Refused once it is running,
     /// and refused before it obtains a key if `protocol` is not the enclave's.
     Init {
         protocol: u16,

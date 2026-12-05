@@ -17,7 +17,7 @@ use std::io::{self, Write};
 /// A protection could not be installed.
 pub fn harden() -> Result<()> {
     set_dumpable_behavior(DumpableBehavior::NotDumpable)
-        .context("disable coordinator core dumps")?;
+        .context("disable the coordinator's core dumps")?;
     setrlimit(
         Resource::Core,
         Rlimit {
@@ -25,7 +25,7 @@ pub fn harden() -> Result<()> {
             maximum: Some(0),
         },
     )
-    .context("disable the coordinator core-file limit")?;
+    .context("set the coordinator's core-file limit to zero")?;
     disable_indirect_branch_speculation()
         .context("disable the coordinator's indirect branch speculation")?;
     std::panic::set_hook(Box::new(|_| {

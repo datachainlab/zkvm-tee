@@ -87,7 +87,7 @@ impl fmt::Display for KmsError {
             Self::Io(error) => write!(f, "KMS connection: {error}"),
             Self::Tls(error) => write!(f, "KMS TLS: {error}"),
             Self::Api { status, message } => write!(f, "KMS refused ({status}): {message}"),
-            Self::Response(error) => write!(f, "KMS answer: {error}"),
+            Self::Response(error) => write!(f, "KMS response: {error}"),
             Self::Recipient(error) => write!(f, "KMS recipient: {error}"),
             Self::Platform(error) => write!(f, "{error}"),
         }

@@ -68,7 +68,7 @@ impl Verifiers {
         let checked = verifier.verify(evidence)?;
         if checked.kind != evidence.kind || checked.measurement.kind() != evidence.kind {
             return Err(EvidenceError::Format(
-                "verifier returned another platform".into(),
+                "verifier returned another platform's evidence".into(),
             ));
         }
         Ok(checked)

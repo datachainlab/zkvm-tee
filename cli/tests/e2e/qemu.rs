@@ -119,7 +119,7 @@ impl Image {
         (run, image)
     }
 
-    /// A new enclave of the image, in a directory of its own, once it waits for `init`.
+    /// A new enclave of the image, in a directory of its own, once it is waiting for `Init`.
     fn start(&self, run: &Run, label: &str) -> Enclave {
         self.start_with(run, label, None)
     }
@@ -132,7 +132,7 @@ impl Image {
         loop {
             let status = run.cli(&["nitro", "status", &enclave.address]);
             let stderr = String::from_utf8_lossy(&status.stderr);
-            if stderr.contains("waits for Init") {
+            if stderr.contains("waiting for Init") {
                 return enclave;
             }
             assert!(

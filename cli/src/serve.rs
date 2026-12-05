@@ -179,7 +179,7 @@ impl Serve {
         let mut client = Client::open(&self.address)?;
         match client.status() {
             Ok(_) => self.kept(now_ms()?),
-            Err(ClientError::Enclave(report)) if report.message.contains("waits for Init") => {
+            Err(ClientError::Enclave(report)) if report.message.contains("waiting for Init") => {
                 let mut out = Output::new(false);
                 let document = if self.sealing.kms.is_some() {
                     self.sealing.init(

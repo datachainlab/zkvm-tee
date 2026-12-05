@@ -157,7 +157,7 @@ fn parse(envelope: &[u8]) -> Result<Envelope, String> {
         .skip(1)
         .filter(|field| field.tag != CONSTRUCTED | CONTEXT_0);
     let (Some(recipients), Some(encrypted)) = (fields.next(), fields.next()) else {
-        return Err(error("EnvelopedData misses its recipients or its content"));
+        return Err(error("EnvelopedData lacks its recipients or its content"));
     };
     let [recipient] = recipients.expect(SET, "recipientInfos")?.children(3)?[..] else {
         return Err(error("not one recipient"));

@@ -560,7 +560,10 @@ impl Run {
         measurement: Option<&str>,
     ) -> (String, String) {
         let address = enclave.address.as_str();
-        self.refused(&["nitro", "status", address], "the enclave waits for Init");
+        self.refused(
+            &["nitro", "status", address],
+            "the enclave is waiting for Init",
+        );
         let mut init = vec!["nitro", "init", address, "--document", document, "--json"];
         init.extend(self.root());
         if let (true, Some(measurement)) = (self.nitro(), measurement) {
@@ -577,7 +580,7 @@ impl Run {
         }
         self.refused(
             &["nitro", "init", address, "--document", "again.cbor"],
-            "the enclave runs already",
+            "the enclave is already running",
         );
         self.settled(issued);
         let mut identity = vec![

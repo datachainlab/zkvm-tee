@@ -195,7 +195,7 @@ pub fn await_init<Z: Zkvm, L: Listener>(
                 Ok(Some(_)) => Response::Error(ErrorReport::new(
                     ErrorCode::Protocol,
                     None,
-                    "the enclave waits for Init",
+                    "the enclave is waiting for Init",
                 )),
                 Ok(None) | Err(FrameError::Io(_)) => break,
                 Err(error) => {
