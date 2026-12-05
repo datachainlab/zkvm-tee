@@ -1,5 +1,6 @@
 # Rebuilds each zkVM's Nitro enclave image and checks that its PCRs and SHA-256 equal the committed
-# nitro/ZKVM/pcrs.json and nitro/ZKVM/eif.sha256.
+# nitro/ZKVM/pcrs.json and nitro/ZKVM/eif.sha256. The release workflow calls it with `upload`, and
+# tests and publishes the images that it uploads.
 name: Nitro EIF
 
 on:
@@ -38,6 +39,11 @@ on:
       - "!nitro/platform/tests.nix"
       - ".github/workflows/nitro-eif.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload:
+        description: Upload each EIF, with its describe-eif.json, as the artifact eif-ZKVM.
+        type: boolean
 
 # The jobs only read the repository.
 permissions:
@@ -82,6 +88,17 @@ jobs:
         run: |
           git ls-files --error-unmatch -- nitro/${{ matrix.zkvm }}/pcrs.json nitro/${{ matrix.zkvm }}/eif.sha256
           git diff --exit-code -- nitro/${{ matrix.zkvm }}/pcrs.json nitro/${{ matrix.zkvm }}/eif.sha256
+
+      - name: Upload the EIF
+        if: inputs.upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eif-${{ matrix.zkvm }}
+          path: |
+            nitro/build/${{ matrix.zkvm }}/zkvm-tee-nitro-enclave.eif
+            nitro/build/${{ matrix.zkvm }}/describe-eif.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Show free disk space
         if: always()

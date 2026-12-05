@@ -21,8 +21,10 @@ RUN cargo build --manifest-path tools/qemu/Cargo.toml --locked --release \
       tools/qemu/target/release/zkvm-tee-qemu vsock/vhost-device-vsock
 
 FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+# GHCR links a package to the repository that `source` names, whose workflows can then push to it.
 LABEL org.opencontainers.image.title="zkvm-tee-qemu" \
-      org.opencontainers.image.description="Runs a zkvm-tee EIF as an enclave in QEMU, with an NSM that signs under the simulation root: its documents prove nothing."
+      org.opencontainers.image.description="Runs a zkvm-tee EIF as an enclave in QEMU, with an NSM that signs under the simulation root: its documents prove nothing." \
+      org.opencontainers.image.source="https://github.com/datachainlab/zkvm-tee"
 # Ubuntu 26.04's QEMU, 10.2, which has the vhost-user device that carries the NSM (README.md).
 # tini passes signals on to the launcher's process group, which holds QEMU and the vsock backend.
 ARG DEBIAN_FRONTEND=noninteractive

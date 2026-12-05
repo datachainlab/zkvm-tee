@@ -93,3 +93,11 @@ Guests and proofs of other releases may work, but are untested and unsupported.
 
 Select the [measurements](nitro/README.md#current-measurements) that you trust independently of
 the host serving the enclave.
+
+## Releases
+
+Each [release](https://github.com/datachainlab/zkvm-tee/releases) carries both zkVMs' EIFs,
+built from its tag with the PCRs and SHA-256 committed there, and names the image of the
+[QEMU test tools](tools/qemu/README.md) on GHCR. Use them with the command line and the contracts
+of the same tag. Until v0.1.0, the releases are pre-releases, `v0.1.0-beta.N`, and a format or a
+domain tag, such as `zkvm-tee.measurement.nitro.v1`, can change between them and keep its version.

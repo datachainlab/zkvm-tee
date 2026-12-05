@@ -46,6 +46,13 @@ the enclave, interrupt `docker run` (Ctrl-C in its terminal), or stop the contai
 passes the signal on to the process group of `zkvm-tee-qemu`, which holds QEMU and the vsock
 backend.
 
+A [release](https://github.com/datachainlab/zkvm-tee/releases) names its image,
+`ghcr.io/datachainlab/zkvm-tee-qemu:TAG`, with its digest. To run one of the release's EIFs,
+download it into the directory that the container mounts, and give its path there in place of
+`nitro/build/risc0/zkvm-tee-nitro-enclave.eif` and the release's image in place of
+`zkvm-tee-qemu`. Use the command line of the same tag, and give `--measurement` the measurement
+that `nitro/README.md` gives at the tag.
+
 ### On locally built tools
 
 `make qemu-tools` builds the tools into `tools/qemu/target`, for QEMU 10.2 or later on Linux, with
