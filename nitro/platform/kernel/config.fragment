@@ -1,6 +1,6 @@
 # The enclave kernel's settings, applied to allnoconfig: what this file does not turn on is off.
-# check-config.sh holds the result to every line here, and to the release's defaults: a setting
-# that they turn on is off only where a line here turns it off, for the reason above it.
+# check-config.sh checks the result against every line here and against the release's defaults: a
+# setting that they turn on is off only where a line here turns it off, for the reason above it.
 
 # Lets this file turn off system calls and features that are otherwise always built.
 CONFIG_EXPERT=y
@@ -130,9 +130,9 @@ CONFIG_PANIC_TIMEOUT=-1
 # CONFIG_PROC_PAGE_MONITOR is not set
 # CONFIG_COMPAT_BRK is not set
 
-# CPU mitigations, as a default configuration has them. Straight-line speculation stays off, as by
-# default; VMSCAPE's, which protects a host's hypervisor from its guests, is not built, for the
-# host's virtualization is not (below).
+# CPU mitigations, as a default configuration has them. The one for straight-line speculation
+# stays off, as by default; VMSCAPE's, which protects a host's hypervisor from its guests, is not
+# built, since the host's virtualization is not (below).
 CONFIG_CPU_MITIGATIONS=y
 CONFIG_MITIGATION_PAGE_TABLE_ISOLATION=y
 CONFIG_MITIGATION_RETPOLINE=y
@@ -160,7 +160,7 @@ CONFIG_MITIGATION_TSA=y
 # CONFIG_MITIGATION_VMSCAPE is not set
 
 # On as by default, which allnoconfig would undo: memory compaction, without which the page
-# allocator cannot reliably form a block of several pages, and can end a process for want of one
+# allocator cannot reliably form a block of several pages, and can kill a process for want of one
 # while the memory is free in smaller pieces; and what the enclave has no reason to change: the
 # ramdisk's file times, which are one fixed time, network devices' per-CPU reference counts, and
 # the scheduler's single-depth wait channels.
@@ -169,10 +169,10 @@ CONFIG_INITRAMFS_PRESERVE_MTIME=y
 CONFIG_PCPU_DEV_REFCNT=y
 CONFIG_SCHED_OMIT_FRAME_POINTER=y
 
-# Off on purpose: ways to load or replace the kernel's code; interfaces that the enclave's
-# programs do not use and that often were the way to escalate; reading or writing the kernel and
-# the processor's registers; 32-bit entry points; devices and networks that a Nitro enclave does
-# not have; RNG drivers other than the NSM's.
+# Off on purpose: ways to load or replace the kernel's code; unused interfaces with a history of
+# privilege escalation; reading, writing or tracing the kernel, CPU registers or I/O ports; 32-bit
+# and legacy entry points; devices, networks, clocks, sleep states and memory features that the
+# enclave does not have or use; RNG drivers other than the NSM's; GCC plugins, for reproducibility.
 # CONFIG_MODULES is not set
 # CONFIG_KEXEC is not set
 # CONFIG_KEXEC_FILE is not set
@@ -238,7 +238,7 @@ CONFIG_SCHED_OMIT_FRAME_POINTER=y
 # Off as well, though the release's defaults turn them on: what drives hardware that the enclave
 # does not have or use (other platforms, firmware, frequencies, sensors, memory types, DMA zones
 # and IOMMUs, protection keys, split lock detection); machine checks, as in AWS's enclave kernels,
-# though with them the kernel could end only the process that meets an uncorrected memory error
+# though with them the kernel could kill only the process that hits an uncorrected memory error
 # rather than the enclave; a host's virtualization; networking's queues and device statistics;
 # file systems and notifications that the enclave's programs do not use, and system calls that they
 # do not make; decompressors, for the ramdisks are not compressed, and the processor's own CRC

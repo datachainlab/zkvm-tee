@@ -39,9 +39,9 @@ pub enum NitroCommand {
     /// Boot a waiting enclave and save its generation document. With `--kms`, restore the
     /// sealed key, or create one with `--create-sealed-key`.
     Init(Init),
-    /// An enclave's identity, from its generation document: its measurement, its key, and
-    /// whether the enclave sealed the key with AWS KMS, verified under the AWS Nitro root, and
-    /// with `--measurement` admitted. It needs no enclave.
+    /// An enclave's identity, from its generation document, verified under the AWS Nitro root: its
+    /// measurement, its key, and whether the enclave sealed the key with AWS KMS. With
+    /// `--measurement`, it also admits the key. It needs no enclave.
     Identity(Identity),
     /// A running enclave's status.
     Status {
@@ -210,13 +210,13 @@ impl Init {
             None
         };
         self.sealing.check_document(&self.document)?;
-        // With `--json` the files' names are part of the output: found unfit before the
-        // enclave boots, not after.
+        // With `--json` the files' names are part of the output: check them before the enclave
+        // boots, not after.
         let named = [Some(&self.document), self.sealing.sealed.as_ref()];
         for file in named.into_iter().flatten() {
             ensure!(
                 !self.check.json || file.to_str().is_some(),
-                "{} is not UTF-8, which --json prints",
+                "{} is not UTF-8, so --json cannot print it",
                 file.display()
             );
         }

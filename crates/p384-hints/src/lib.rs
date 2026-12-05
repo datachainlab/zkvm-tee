@@ -2,7 +2,7 @@
 //! verification of a signature takes, in the order it takes them, each 48 bytes big-endian. They
 //! are what nitro-validator's reference generator (`tools/p384_hints.js`) and its Solidity
 //! collector compute, which `contracts/integration` checks; the functions below follow the
-//! reference's of the names in parentheses. The verifier checks each inverse before it uses it,
+//! reference functions named in parentheses. The verifier checks each inverse before it uses it,
 //! so a wrong hint makes the call revert: hints decide whether a call lands, never what it
 //! accepts.
 use core::fmt;

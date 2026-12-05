@@ -18,8 +18,8 @@ const NEW_KEY_WAIT: Duration = Duration::from_secs(1);
 /// Signing keys sealed under KMS keys that the enclave creates.
 /// For a fresh signing key the provider creates a KMS key whose policy is [`key_policy`] for the
 /// account and this enclave's PCR0–2 from the key's creation on, and never seals under a key
-/// that the host names: such a key could have had another policy until just before, by which
-/// KMS still decides for a while. It receives the new key's data key through `GenerateDataKey`
+/// that the host names: such a key could have had another policy until just before, which
+/// KMS still applies for a while. It receives the new key's data key through `GenerateDataKey`
 /// inside the enclave, by an attested one-time RSA key; the host stores the result from
 /// [`Self::take_generated`]. Restoration uses `Decrypt` on the KMS key that the sealed key names,
 /// and returns the original generation document for the enclave runtime to validate, without

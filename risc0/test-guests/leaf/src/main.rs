@@ -1,4 +1,4 @@
-//! Leaf Guest: a keyed predicate that uses the keccak accelerator.
+//! Leaf Guest: a keyed hash that uses the keccak accelerator.
 //!
 //! Input is `secret32 || message`. The message must be non-empty. The 32-byte journal is
 //! `keccak256(keccak256(secret) || message)`, so the journal does not reveal the secret.

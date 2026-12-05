@@ -20,7 +20,7 @@ use zkvm_tee_protocol::{DEFAULT_MAX_FRAME, KmsRequest, read_frame, write_frame};
 const IMDS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(169, 254, 169, 254), 80));
 const IMDS_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// One IMDS request; the body of a 200 answer.
+/// One IMDS request; the body of a 200 response.
 fn imds(
     address: SocketAddr,
     method: &str,
@@ -46,7 +46,7 @@ fn imds(
         .map_err(|error| format!("IMDS {path}: {error}"))?;
     let (head, body) = response
         .split_once("\r\n\r\n")
-        .ok_or_else(|| format!("IMDS {path}: a malformed answer"))?;
+        .ok_or_else(|| format!("IMDS {path}: a malformed response"))?;
     if !head.starts_with("HTTP/1.1 200 ") {
         return Err(format!(
             "IMDS {path}: {}",
@@ -148,14 +148,14 @@ pub enum Subject {
     /// image whose enclaves alone obtain the key's data keys.
     Image([[u8; 48]; 3]),
     /// A data key: the recipient's attestation document, in base64 as the request carries it.
-    /// KMS encrypts its answer to the key in that document, whatever the enclave.
+    /// KMS encrypts the data key to the key in that document, whatever the enclave.
     Recipient(String),
 }
 
 /// Sign a sealing request for `location`. The caller's `allow` must verify any recipient
 /// document and enforce the credential holder's image allowlist before the headers are issued.
 /// # Errors
-/// The request is not one of those, `allow` refuses it, or the clock is before 1970.
+/// The request is not a sealing request, `allow` refuses it, or the clock is before 1970.
 pub fn sign<T>(
     credentials: &Credentials,
     location: &Location,

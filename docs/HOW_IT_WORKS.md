@@ -13,8 +13,7 @@ together with a zkVM proof of the same statement.
 
 A program running in a zkVM is called a **Guest**. Its **public output** is the byte string it
 chooses to expose: the *journal* in RISC Zero or *public values* in SP1. A **claim** identifies
-the program and that output under the VM's execution rules. It does not identify a unique
-private input, nor establish that the program is appropriate for an application.
+the program and that output under the VM's execution rules.
 
 | zkVM | Statement authenticated by a TEE receipt |
 | --- | --- |
@@ -33,7 +32,7 @@ claim. Interpreting this as correct execution also rests on the security model's
 not prove the VM's constraints independently of the enclave's software.
 
 For supported executions, the aim is to authenticate the same public statement as the zkVM
-proof. How far the executor agrees with the proof system belongs to the security model
+proof. The security model covers how far the executor agrees with the proof system
 ([executor and circuit agreement](SECURITY.md#executor-and-circuit-agreement)).
 
 ## From execution to a receipt
@@ -64,7 +63,7 @@ flowchart LR
 3. The VM-specific engine checks those observations and resolves the node's declared dependencies
    using checked child executions or admitted peer claims. A failed check produces no receipt.
 4. After the root passes, the coordinator signs its claim and the oldest evidence time carried from
-   peer dependencies. The receipt does not sign every diagnostic field or the supplied graph.
+   peer dependencies.
 
 The signing key has a Nitro generation document binding it to the enclave **measurement**, which
 identifies the enclave software and boot environment. A verifier admits that identity under its
@@ -72,9 +71,7 @@ policy and checks the receipt with the admitted key. Onchain, this admission and
 current status are managed by a [registry](../contracts/README.md#registration).
 
 The measurement identifies the trusted execution environment; the Guest image ID or program
-verifying key identifies the program being executed. Applications must select both appropriately.
-Worker isolation protects the signing key, but the coordinator's consistency checks cannot
-independently prove that a compromised worker executed the program correctly.
+verifying key identifies the program being executed.
 
 ## RISC Zero
 
@@ -88,8 +85,6 @@ program's initial machine state.
 
 zkvm-tee loads the program and derives its image ID, then compares that identity with the executed
 pre-state. It accepts only successful `Halted(0)` executions with a zero claim input digest.
-Guests may still receive private stdin, arguments and environment variables; those inputs are
-not automatically bound as public inputs.
 
 The executor records journal writes, but the Guest separately commits an output digest when it
 halts. That commitment includes the journal digest and declared assumptions. zkvm-tee's
@@ -97,7 +92,7 @@ halts. That commitment includes the journal digest and declared assumptions. zkv
 record. The [coordinator's checks](../risc0/crates/core/src/check.rs) require it to match the
 Guest's commitment before signing.
 
-Once dependencies are closed, the resulting claim must equal the canonical successful claim:
+Once dependencies are resolved, the resulting claim must equal the canonical successful claim:
 
 ```text
 claim = ReceiptClaim::ok(image_id, Pruned(SHA256(journal))).digest()
@@ -123,7 +118,7 @@ every remaining assumption has a matching child claim in the supported verificat
 RISC Zero's **control root** identifies a proof-verification domain; it is distinct from both
 the Guest image ID and the Nitro measurement. zkvm-tee supports self-composition and computes
 accelerated Keccak operations inside the enclave, checking their batch commitments. It does not
-use external ZK proofs to discharge TEE-side assumptions or admit arbitrary external proof domains.
+use external ZK proofs to discharge TEE-side assumptions or accept arbitrary external proof domains.
 Host-answered `env::send_recv_slice` callbacks are also unsupported.
 
 ### The RISC Zero fork
@@ -149,7 +144,7 @@ knows of:
 - a bigint2 call whose values do not satisfy its verify program, such as `modsub_256` with
   `rhs > lhs + modulus`;
 - a `JALR` to an odd address;
-- a word that the ISA reserves and the circuit refuses, which v3.1.0's executor ran as an
+- a word that the ISA reserves and the circuit refuses, which v3.1.0's executor runs as an
   instruction: a `JALR` whose funct3 is not zero, and an `ECALL` or an `MRET` whose other fields
   are not zero;
 - a host write whose file descriptor does not fit in 16 bits (in machine mode);
@@ -159,10 +154,10 @@ knows of:
 - a trap that the kernel handles, and a return from machine mode to an address that is not word
   aligned (the v1compat kernel does neither).
 
-Such an execution fails in the enclave, as proving it fails.
+Such an execution fails in the enclave, just as proving it fails.
 
 In RISC Zero, a bigint2 call names two programs of the Guest: a host program that computes
-values, and a verify program that says which calls hold and what they write. v3.1.0's executor
+values, and a verify program that says which calls are valid and what they write. v3.1.0's executor
 runs the first only, and the fork's runs both. It does so to execute the call as the Guest
 defines it, not to check its own arithmetic: the host program returns a value even for a call
 that the verify program refuses.
@@ -173,20 +168,20 @@ Two calls prove only with a prover built from the fork. They concern a developer
 and no one else:
 
 - **The Poseidon2 ecall (`sys_poseidon2`).** v3.1.0's executor reads the call's three addresses
-  in words and its circuit reads them in bytes, so a v3.1.0 prover proves no program that makes
-  the call. The fork reads them in bytes, in the executor and in its Guest library, as RISC
-  Zero does after v3.1.0. Such a program has to pass the addresses in bytes, which the fork's
-  Guest library does and which gives it another image ID than the upstream library would, and
-  it has to be proven with a prover built from the fork. A program that makes the call through
-  the upstream v3.1.0 Guest library is unsupported: zkvm-tee reads its addresses as the circuit
-  does, not as that library meant them. RISC Zero's Guest library makes this call nowhere
-  itself. The fork's executor refuses a call with a count of zero.
+  as word addresses and its circuit as byte addresses, so a v3.1.0 prover proves no program that
+  makes the call. The fork reads them as byte addresses, in the executor and in its Guest library,
+  as RISC Zero does after v3.1.0. Such a program has to pass byte addresses, which the fork's
+  Guest library does, giving the program an image ID other than the one that the upstream library
+  would give it, and it has to be proven with a prover built from the fork. A program that makes
+  the call through the upstream v3.1.0 Guest library is unsupported: zkvm-tee reads its addresses
+  as the circuit does, not as that library meant them. RISC Zero's Guest library itself never
+  makes this call. The fork's executor refuses a call with a count of zero.
 - **The bigint2 ecall with a blob that is not one of the `risc0-bigint2` library's.** Such a
   blob is supported: the fork's executor runs the verify program of every bigint2 call by the
-  rules of the circuit, whatever the blob, and completes the call only if the program holds.
-  v3.1.0's executor does not run a blob's verify program, and its prover does. For some blobs
-  the two read and write different memory, and the call proves only with a prover built from
-  the fork, where both run the verify program. The library's own blobs are not concerned.
+  rules of the circuit, whatever the blob, and completes the call only if its values satisfy that
+  verify program. v3.1.0's executor does not run a blob's verify program, but its prover does. For
+  some blobs the two read and write different memory, and the call proves only with a prover built
+  from the fork, where both run the verify program. The library's own blobs are not affected.
 
   In places the fork's executor is narrower than the circuit and refuses a call that the
   circuit could prove: for example a verify program that runs past the size its blob declares,
@@ -198,7 +193,7 @@ and no one else:
 
 The execution path uses the portable executor of a
 [supported SP1 release](../README.md#supported-zkvm-releases), in [a fork](#the-sp1-fork) whose
-executor refuses some precompile calls that SP1's circuit cannot prove. SP1 identifies a program
+executor refuses some executions that SP1's circuit cannot prove. SP1 identifies a program
 through a **program verifying key**, and exposes its public output as **public values**.
 
 ### Program and public values
@@ -248,18 +243,18 @@ The portable executor used by zkvm-tee does not verify a ZK proof at the `VERIFY
 zkvm-tee recomputes the deferred-proofs digest from the node's checked children using
 [SP1's hash step](../sp1/crates/exec/src/adapter.rs) and requires it to match the Guest's
 commitment. Child order and repeated children matter and are preserved.
-For a peer child, its supplied program key and public-values digest must also match the claim
-in the authenticated peer document.
+For a peer child, its supplied program verifying key and public-values digest must also match
+the claim in the authenticated peer document.
 
 A matching digest binds the declared children; their validity comes from their checked executions
-or admitted peer evidence. The digest alone does not prove those children correct.
+or admitted peer evidence.
 
 ### The SP1 fork
 
 zkvm-tee executes with a
 [fork of SP1 v6.10.0](https://github.com/bluele/sp1/compare/d83ed91f96701209613720708f36ffce0e98ed33...8ee2bdc1904c7fd6af2eec1e2ec3c97a38f0640c).
 The fork changes the executor and how it is built: the executor records the Guest's commitment
-syscalls, which the checks above read, takes an instruction limit, and refuses the calls below.
+syscalls, which the checks above read, takes an instruction limit, and refuses the operations below.
 The Guest library and the derivation of verifying keys are v6.10.0's, and the circuits and the
 verifier are those of circuit v6.1.0, with which v6.10.0 proves. A Guest built with the SP1 SDK
 v6.10.0 therefore has the verifying key that v6.10.0 computes for it, the same program serves
@@ -273,7 +268,7 @@ enclave completes only executions that SP1's circuit can prove
 executor completes some executions that the circuit cannot prove and that such a Guest can make
 with a requester's input: some precompile calls, and accesses below the guard that the circuit
 keeps under the stack, which the stack of a Guest reaches when its input deepens a recursion.
-To refuse them, the fork's executor refuses:
+The fork's executor therefore refuses:
 
 - a load, a store, a precompile's operand or a hint written below 2^16;
 - a Poseidon2 permutation of an input word at or above the field modulus;

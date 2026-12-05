@@ -1,5 +1,5 @@
 //! The worker backend on SP1's test Guests: the confined worker binary of SP1's enclave workspace
-//! observes what the in-process executor does, under the worker's resource limits and seccomp
+//! observes what the in-process executor observes, under the worker's resource limits and seccomp
 //! filters, and its limits stop what they should. Requires the Guest build records (see
 //! `zkvm-tee-sp1-testkit`) and the separately built worker:
 //! `cargo build --manifest-path sp1/enclave/Cargo.toml -p zkvm-tee-sp1-worker-bin`.

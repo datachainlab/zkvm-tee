@@ -1,16 +1,16 @@
 //! The `ethereum` commands on Anvil, parsed from their command lines:
-//! - a simulated enclave's key registers by a registrar, in a registry for development, and its
-//!   seals verify until its measurement is disallowed, the registry pauses, or its key is revoked;
-//!   a simulated document registers only under the simulation root, and only by a registrar;
+//! - a simulated enclave's key registers via a registrar, in a registry for development, and its
+//!   seals verify until its measurement is disallowed, the registry paused, or its key revoked;
+//!   a simulated document registers only under the simulation root, and only via a registrar;
 //! - KMS-sealed keys register unless the registry was deployed with `--no-kms-sealed-keys`;
-//! - SP1's zkvm-tee verifier, deployed on a registry of its own, takes the seals of SP1's
+//! - SP1's zkvm-tee verifier, deployed with a registry of its own, takes the seals of SP1's
 //!   simulated enclave and not of RISC Zero's, whose verifier does not take SP1's; it takes only
 //!   SP1's Groth16 verifier as its ZK verifier, and then the difftest's real Groth16 proofs;
 //! - RISC Zero's zkvm-tee verifier takes only RISC Zero's Groth16 verifier 3.1.0 as its ZK
 //!   verifier, and then the difftest's real Groth16 proof;
 //! - zkvm-tee's own generation document registers in a `ZkvmTeeNitroValidatorRegistry` over
-//!   base/nitro-validator's contracts (scheme C), and in a `ZkvmTeeTrustedRegistrarRegistry`
-//!   (scheme D). In scheme C, no certificate is cached for a key that the registry would refuse.
+//!   base/nitro-validator's contracts, and in a `ZkvmTeeTrustedRegistrarRegistry`. In the
+//!   former, no certificate is cached for a key that the registry would refuse.
 use alloy::{
     network::TransactionBuilder as _,
     node_bindings::{Anvil, AnvilInstance},
@@ -157,7 +157,7 @@ struct Simulated {
     document: PathBuf,
 }
 
-/// A RISC Zero enclave's, with a `Risc0ZkvmTeeVerifier` on a mock ZK verifier.
+/// A RISC Zero enclave's, with a `Risc0ZkvmTeeVerifier` whose ZK verifier is a mock.
 async fn simulated(anvil: &AnvilInstance) -> Simulated {
     simulated_with(
         anvil,
@@ -290,7 +290,7 @@ async fn registrar_applies_kms_sealed_key_policy() {
 }
 
 #[tokio::test]
-async fn simulated_documents_register_only_under_the_simulation_root_by_a_registrar() {
+async fn simulated_documents_register_only_under_the_simulation_root_via_a_registrar() {
     let anvil = anvil(None);
     let Simulated {
         deployment,
@@ -319,7 +319,7 @@ async fn simulated_documents_register_only_under_the_simulation_root_by_a_regist
         assert!(format!("{refused:#}").contains(error), "{refused:#}");
     }
 
-    // A debug enclave's PCRs of zeros are allowed only with `--debug`.
+    // A debug enclave's all-zero PCRs are allowed only with `--debug`.
     let debug = SimulatedNsm::new(SimulatedNsm::pcrs("zkvm-tee-cli test"), Clock::System)
         .with_debug(true)
         .attest(&ReportData::key_document(address(key.verifying_key())), &[])
@@ -478,8 +478,8 @@ async fn verify_refuses_a_verifier_of_the_tee_receipt_alone() {
 }
 
 /// A transaction to an address without code succeeds and changes nothing: the commands that
-/// change a registry refuse an address that does not answer as one, and an endpoint of another
-/// chain than `--chain-id`.
+/// change a registry refuse an address that does not answer as one, and an endpoint of a chain
+/// other than `--chain-id`.
 #[tokio::test]
 async fn registry_commands_refuse_another_address_or_chain() {
     let anvil = anvil(None);
@@ -537,7 +537,7 @@ fn sp1_seal(key: &SigningKey, program_vkey: ProgramVKey, public_values: &[u8]) -
     TeeReceipt::sign(key, claim, PeerTimes::NONE).seal(&[])
 }
 
-/// `error`'s message contains `expected`.
+/// `result` is an error whose message contains `expected`.
 fn refused<T: std::fmt::Debug>(result: anyhow::Result<T>, expected: &str) {
     let error = result.unwrap_err();
     assert!(format!("{error:#}").contains(expected), "{error:#}");
@@ -921,7 +921,7 @@ async fn nitro_validator_registration_caches_the_certificate_chain() {
     // Again: the key is known, so nothing is sent.
     let error = register(&anvil, 1, &args).await.unwrap_err();
     assert!(
-        format!("{error:#}").contains("registered already"),
+        format!("{error:#}").contains("already registered"),
         "{error:#}"
     );
 }

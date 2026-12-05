@@ -174,7 +174,7 @@ impl KmsOpts {
         if let Some(sealed) = &sealed {
             ensure!(
                 KeyArn::parse(&sealed.key_arn)?.location() == &location,
-                "the KMS key of {} is of another account or region than the KMS requests are \
+                "the KMS key of {} is not in the account and region that the KMS requests are \
                  signed for",
                 file.display()
             );
@@ -234,9 +234,9 @@ fn note(line: &str) -> io::Result<()> {
 
 /// Write `line` to the descriptor `to`, as to a file and in one write, unless the system cuts
 /// it short: the line stays whole in a file that another stream is appended to as well. The
-/// standard error is written to so, and not through the standard library's `stderr`, which
-/// reports a write that its descriptor refuses, as one that is open for reading alone does,
-/// as done: the record of a boot's KMS key is not to be taken for written when it is not.
+/// standard error is written to this way, not through the standard library's `stderr`, which
+/// reports as done a write that its descriptor refuses, as one open only for reading does: the
+/// record of a boot's KMS key must not be reported as written when it is not.
 fn line_to(to: &impl std::os::fd::AsFd, line: &str) -> io::Result<()> {
     use std::io::Write as _;
     let mut file = fs::File::from(to.as_fd().try_clone_to_owned()?);
@@ -379,9 +379,9 @@ struct Boot {
     restoring: Option<(String, String)>,
     /// When the boot began (Unix seconds): see [`Began`].
     began_s: u64,
-    /// The signing key that the creation that was signed names, in its description.
+    /// The signing key that the signed key creation names in its description.
     signer: Option<Address>,
-    /// The KMS key that the first request for a data key after it names.
+    /// The KMS key that the first data key request after the signed creation names.
     key: Option<KeyArn>,
     /// Whether the unwrapping of the data key to restore was signed.
     unwrapped: bool,
@@ -434,7 +434,7 @@ impl Boot {
             let refused = if operation == Operation::CreateKey.name() {
                 self.signer
                     .is_some()
-                    .then_some("the boot's KMS key is created already")
+                    .then_some("the boot has already created its KMS key")
             } else if operation == Operation::GenerateDataKey.name() {
                 match (&self.signer, &self.key) {
                     (None, _) => Some("no KMS key was created in this boot"),
@@ -459,7 +459,7 @@ impl Boot {
     }
 
     /// Note `request`, which was signed, and put on record what it says of a new KMS key, and
-    /// since when KMS can have created that key: a command that is stopped says nothing more.
+    /// since when KMS may have created that key: a command that is stopped says nothing more.
     /// An error means that the record could not be written, and the signature is not to be
     /// returned: no key is created, or named, that the record does not show.
     fn signed(&mut self, request: &KmsRequest) -> Result<(), String> {
@@ -538,8 +538,8 @@ impl Boot {
     ) -> Result<KeyArn> {
         ensure!(
             sealed.document == *document,
-            "the enclave's sealed key holds another generation document than the enclave \
-             answered with"
+            "the enclave's sealed key holds a generation document other than the one that the \
+             enclave answered with"
         );
         let key = KeyArn::parse(&sealed.key_arn)?;
         ensure!(
@@ -550,7 +550,7 @@ impl Boot {
         let admitted = sealed_signer(document, measurement, verifiers, ahead(now_ms))?;
         ensure!(
             Some(admitted.address) == self.signer,
-            "the generation document names another signer than the KMS key's creation did"
+            "the generation document and the KMS key's creation name different signers"
         );
         let issued_s = admitted.issued_at_ms / 1000;
         ensure!(
@@ -578,7 +578,7 @@ impl Boot {
         );
         ensure!(
             answered == held,
-            "the enclave restored a key with another generation document than its file's"
+            "the enclave restored a key with a generation document other than its file's"
         );
         sealed_signer(held, measurement, verifiers, ahead(now_ms))?;
         Ok(())
@@ -614,7 +614,7 @@ impl Boot {
             ),
             None => format!(
                 "the creation of a KMS key for the signing key {signer} was signed, and no \
-                 request named the key. If KMS created it, it is described {:?} and was \
+                 request named the key. If KMS created it, it is described as {:?} and was \
                  created since {since} (Unix seconds), and nothing else tells it from another \
                  key of that description. A KMS key that a sealed key of yours names is in \
                  use (zkvm-tee nitro identity --sealed FILE), and a boot writes its sealed \
@@ -873,7 +873,7 @@ impl SealingCommand {
                     ],
                     Some(arn.location().region()),
                 )?;
-                println!("{arn} is deleted on {deletion}");
+                println!("{arn} is scheduled for deletion on {deletion}");
                 Ok(())
             }
             Self::Signer {
@@ -889,7 +889,7 @@ impl SealingCommand {
                      no authentication"
                 );
                 eprintln!(
-                    "signing the KMS requests of enclaves in {region} at {}",
+                    "signing the KMS requests of enclaves in {region}, listening at {}",
                     listener.local_addr()?
                 );
                 serve_signer(&listener, &signer.location, |request| {
@@ -923,7 +923,7 @@ fn created_for(
     let described = held[0].as_str().unwrap_or_default();
     ensure!(
         described == expected,
-        "{arn} is described {described:?}, not {expected:?}: it is not a KMS key that names \
+        "{arn} is described as {described:?}, not {expected:?}: it is not a KMS key that names \
          that signing key"
     );
     if let Some(since) = since {
@@ -931,8 +931,7 @@ fn created_for(
             .with_context(|| format!("{arn}: its creation time, {}, is not a time", held[1]))?;
         ensure!(
             created >= i64::try_from(since)?,
-            "{arn} was created at {created} (Unix seconds), before {since}: it is not a key \
-             that was created since then"
+            "{arn} was created at {created} (Unix seconds), before {since}"
         );
     }
     Ok(())
@@ -993,7 +992,7 @@ fn signing_identity(region: &str) -> Result<(Credentials, String)> {
 /// `aws sts get-caller-identity` for `credentials` alone, at the STS endpoint of `region`. Of
 /// the caller's AWS configuration it takes nothing, neither `inherited`, the variables of this
 /// process, nor a configuration file: another profile, credential source or endpoint, such as a
-/// development one, would answer with another account than the credentials sign for.
+/// development one, would answer with an account other than the one that the credentials sign for.
 fn caller_identity(
     credentials: &Credentials,
     region: &str,
@@ -1172,7 +1171,7 @@ pub(crate) mod tests {
             assert!(image(&named, &data_key(operation, KEY, &key_document)).is_err());
             assert!(image(&named, &data_key(operation, KEY, b"no document")).is_err());
         }
-        // A debug enclave's key is one of the image of zero registers.
+        // A debug enclave's key is one of the image whose registers are all zero.
         let zero = creation([&[0; 48], &[0; 48], &[0; 48]]);
         assert_eq!(image(&named, &zero), Ok(debug.digest()));
         assert!(image(&simulated(&[&measurement]), &zero).is_err());
@@ -1464,7 +1463,7 @@ pub(crate) mod tests {
         line_to(&fs::File::create(&file).unwrap(), "a line").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"a line\n");
         // A descriptor that is open for reading alone, as a standard error can be: the
-        // standard library's `stderr` takes such a write for done.
+        // standard library's `stderr` treats such a write as done.
         assert!(line_to(&fs::File::open(&file).unwrap(), "another").is_err());
         assert_eq!(fs::read(&file).unwrap(), b"a line\n");
         fs::remove_dir_all(&directory).unwrap();

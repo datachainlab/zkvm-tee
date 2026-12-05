@@ -1,5 +1,5 @@
-# The QEMU test tools (README.md) and a QEMU that they support, in one image, which holds no EIF
-# and not the zkvm-tee command line. Build it from the repository's root: make qemu-image.
+# The QEMU test tools (README.md) and a QEMU that they support, in one image, which holds neither
+# an EIF nor the zkvm-tee command line. Build it from the repository's root: make qemu-image.
 #
 # The base images are pinned by digest, and the Rust dependencies by the tools' lockfile and the
 # revision that vsock/build.sh names. Ubuntu's packages are those of its archive when the image is

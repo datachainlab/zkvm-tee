@@ -62,7 +62,7 @@ fn document_chain_is_verified_at_issue_time() {
     assert_eq!(verified.not_after_ms, LEAF_NOT_AFTER_MS);
     assert_eq!(document::parse(TEELS).unwrap().timestamp_ms, ISSUED_MS);
 
-    // The chain is judged at the document's own time: dated after its leaf expired, the same
+    // The chain is verified at the document's own time: dated after its leaf expired, the same
     // document is refused for the leaf, before its signature is checked.
     let late = with_payload(|entries| {
         *field(entries, "timestamp") = Value::Integer((LEAF_NOT_AFTER_MS + 1).into());

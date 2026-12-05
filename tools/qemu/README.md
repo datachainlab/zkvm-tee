@@ -11,7 +11,7 @@ The EIF is not changed. What differs from Nitro is outside it:
 | A Nitro enclave has | Here |
 | --- | --- |
 | the NSM, which measures the image and signs documents under the AWS Nitro root | `zkvm-tee-qemu`'s NSM, a vhost-user device: it reports the PCRs of the EIF that it boots, and signs under the simulation root |
-| a vsock to its parent instance, at CID 3 | rust-vmm's vhost-device-vsock, built by [`vsock/build.sh`](vsock/build.sh) with a change that takes CID 3 for the host; its host side is Unix sockets |
+| a vsock to its parent instance, at CID 3 | rust-vmm's vhost-device-vsock, built by [`vsock/build.sh`](vsock/build.sh) with a change that gives the host CID 3; its host side is Unix sockets |
 | a parent that answers the heartbeat of the enclave's init | `zkvm-tee-qemu` |
 | a parent that reaches the enclave's port over vsock | a TCP address that `zkvm-tee-qemu` gives the enclave's port |
 
@@ -31,7 +31,7 @@ docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:$PWD" --workdir "$PWD"
   zkvm-tee-qemu run nitro/build/risc0/zkvm-tee-nitro-enclave.eif RUN --listen 0.0.0.0:5005
 ```
 
-`zkvm-tee-qemu` says `listening on 0.0.0.0:5005` when the address takes connections, which the
+`zkvm-tee-qemu` says `listening on 0.0.0.0:5005` when the address accepts connections, which the
 enclave answers once it has booted, and runs until QEMU ends. The enclave's console goes to
 `RUN/console.log`. A host then uses the enclave at `127.0.0.1:5005` as it uses any other, with
 the measurement of the EIF:
@@ -46,7 +46,7 @@ the enclave, interrupt `docker run` (Ctrl-C in its terminal), or stop the contai
 passes the signal on to the process group of `zkvm-tee-qemu`, which holds QEMU and the vsock
 backend.
 
-### On the tools built here
+### On locally built tools
 
 `make qemu-tools` builds the tools into `tools/qemu/target`, for QEMU 10.2 or later on Linux, with
 the `microvm` machine and the vhost-user devices `vhost-user-vsock-device` and
@@ -65,10 +65,10 @@ at once.
 
 ## Faults
 
-`--fault` puts a fault around the enclave, for the end-to-end tests of what the enclave does
-then. The faults are failures that the enclave can tell, not wrong answers that look right, and a
-device that its kernel must not take: the enclave must stop, and answer nothing that its NSM has
-not given it, or go on without the device.
+`--fault` injects a fault into the enclave's environment, to test how the enclave reacts in the
+end-to-end tests. The faults are failures that the enclave can detect, not wrong answers that
+look right, and a device that its kernel must not use: the enclave must stop, and answer nothing
+that its NSM has not given it, or go on without the device.
 
 | `--fault` | What the enclave finds | What it does |
 | --- | --- | --- |
@@ -86,12 +86,12 @@ not given it, or go on without the device.
 - The kernel's command line is the EIF's, with `tsc=reliable` after it without KVM (below), and
   the virtio devices' addresses after that, as on Nitro; the addresses are QEMU's. The PCRs that
   the NSM reports are those of the EIF, whatever the command line.
-- `zkvm-tee-qemu` takes KVM where this user can open `/dev/kvm`, unless `--accel` chooses.
+- `zkvm-tee-qemu` uses KVM where this user can open `/dev/kvm`, unless `--accel` says otherwise.
   Without KVM, QEMU emulates the processor: an enclave is slower, and its kernel would keep its
   time in jiffies, which fall behind while the processor is busy, so that the enclave's clock
   would lag its NSM's. `zkvm-tee-qemu` then adds `tsc=reliable` to the kernel's command line,
   which keeps the kernel's clock on the TSC.
-- Without KVM, the enclave's kernel also measures its TSC against the PIT as it boots, in a few
-  milliseconds that must pass undisturbed. A kernel that could not, as happens on a busy
-  machine, does not boot: `zkvm-tee-qemu` reads that on the console and boots the enclave
-  again, five times at most in all.
+- Without KVM, the enclave's kernel also calibrates its TSC against the PIT as it boots, in a few
+  milliseconds that must pass undisturbed. A kernel that cannot, as can happen on a busy
+  machine, does not boot: `zkvm-tee-qemu` detects that on the console and boots the enclave
+  again, at most five times in all.

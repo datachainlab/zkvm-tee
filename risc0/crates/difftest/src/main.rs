@@ -5,8 +5,8 @@
 //!
 //! Use a release build. `zk-compare` compresses one root to Groth16, which needs Docker, or a
 //! GPU with the `cuda` feature. Its statement and seal are written to
-//! `target/risc0-difftest/fixtures/nested.json`, which the Foundry tests of
-//! `Risc0ZkvmTeeVerifier` take with RISC Zero's Solidity verifier.
+//! `target/risc0-difftest/fixtures/nested.json`; the Foundry tests of `Risc0ZkvmTeeVerifier`
+//! verify a copy of it with RISC Zero's Solidity verifier.
 mod diagnostics;
 mod edge;
 mod zk;
@@ -93,7 +93,7 @@ fn boot(platform: &Arc<SimulatedNsm>) -> Result<(SimEnclave, Evidence)> {
     )?)
 }
 
-/// Every node and peer claim the TEE used must have the claim the prover produced for the same
+/// Every node and peer the TEE used must have the claim the prover produced for the same
 /// label, and the roots must agree.
 fn compare(title: &str, flat: &Flattened, tee: &Attested, zk: &Proven) -> Result<()> {
     ensure!(
@@ -335,7 +335,7 @@ fn zk_bypass(guests: &Guests) -> Result<()> {
             (Ok(tee), Ok(zk), None) => compare(label, &flat, &tee, &zk)?,
             (Err(tee), Err(zk), Some((stage, message))) if tee.code == ErrorCode::Claim => {
                 edge::proof_failure(&zk, stage, label, message)
-                    .with_context(|| format!("{label}: the proof fails otherwise"))?;
+                    .with_context(|| format!("{label}: the proof fails in another way"))?;
                 println!("{label}: both factors refuse");
                 println!("    TEE: {tee}");
                 println!("    zk ({elapsed:.1?}): {zk:#}");

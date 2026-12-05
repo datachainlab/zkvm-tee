@@ -60,7 +60,7 @@ impl fmt::Display for DigestKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckError {
-    /// The program halted with another exit code than 0: a panic halts with 1, an exhausted
+    /// The program halted with an exit code other than 0: a panic halts with 1, an exhausted
     /// input with 3. Onchain verifiers accept only 0.
     ExitCode(u32),
     /// A commitment outside the digest, or a word out of range: a public-values word above

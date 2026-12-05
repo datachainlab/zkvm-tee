@@ -31,7 +31,7 @@ use zkvm_tee_types::{
 };
 
 /// Runtime settings outside the image's rules: they bound work and never change what is signed.
-/// The engine has the limits of requests and executions.
+/// The engine holds the limits on requests and executions.
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     /// Attest requests executing at once; more are refused with [`ErrorCode::Busy`].
@@ -149,8 +149,8 @@ fn report(code: ErrorCode, message: impl fmt::Display) -> ErrorReport {
 impl<P: Platform, E: Engine> Enclave<P, E> {
     /// Boot: check the environment, then obtain the key and its original generation document.
     /// The document is returned separately for the host to keep; the runtime does not retain it.
-    /// `verifiers` judge peers' claim documents; they must include this platform's verifier
-    /// for peers to be admitted, which must be of this enclave's measurement.
+    /// `verifiers` verify peers' claim documents; they must include this platform's verifier
+    /// for peers to be admitted, and a peer must have this enclave's measurement.
     /// # Errors
     /// See [`BootError`].
     pub fn boot(
@@ -169,8 +169,8 @@ impl<P: Platform, E: Engine> Enclave<P, E> {
         }
         let measurement = platform.measurement()?;
         // This enclave's own documents, and peers' claim documents. No age limit here: a
-        // receipt names the oldest peer document, and its verifier judges that document's age as
-        // it judges the signer's.
+        // receipt names the oldest peer document, and its verifier checks that document's age as
+        // it checks the signer's.
         let own = Policy {
             measurements: [measurement.digest()].into(),
             max_age_ms: NO_EXPIRY,

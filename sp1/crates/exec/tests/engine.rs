@@ -161,7 +161,7 @@ fn instruction_limit_stops_looping_guest() {
     }
 }
 
-/// A compose node over leaves of `messages`, which it verifies as `verified` names them.
+/// A compose node over `children`, which verifies the leaves of the messages in `verified`.
 fn compose(verified: &[&[u8]], children: Vec<Tree>) -> Execution {
     let leaf_key = keys().leaf;
     let verified: Vec<([u32; 8], Vec<u8>)> = verified

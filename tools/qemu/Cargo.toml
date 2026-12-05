@@ -3,7 +3,7 @@
 [workspace]
 
 [package]
-description  = "Test tools that run an enclave's EIF in QEMU: its parts, and an NSM under the simulation root"
+description  = "Test tools that run an enclave's EIF in QEMU: they extract its parts and serve an NSM under the simulation root"
 edition      = "2024"
 name         = "zkvm-tee-qemu"
 publish      = false

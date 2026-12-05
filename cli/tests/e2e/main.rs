@@ -6,8 +6,8 @@
 //!   QEMU), the test Guests of `make test-guests`, and Foundry's `anvil`. There, an enclave also
 //!   meets failures around it: an NSM that fails, and a hardware RNG that is not its NSM's.
 //! - [`nitro`]: Nitro enclaves of the same EIFs on a Nitro instance, `make nitro-e2e`, which
-//!   also checks what QEMU cannot show: the AWS Nitro root, under which alone an enclave there
-//!   takes a peer, KMS sealing through the command line's own relay, and the host's vsock. It
+//!   also checks what QEMU cannot show: the AWS Nitro root, the only root under which an enclave
+//!   there takes a peer, KMS sealing through the command line's own relay, and the host's vsock. It
 //!   needs the EIFs, the test Guests and `anvil`.
 //!
 //! Both are ignored by a plain `cargo test`.

@@ -36,7 +36,7 @@ impl Default for Config {
     }
 }
 
-/// Where host connections come from: vsock on Nitro, TCP on VM TEEs and in simulation.
+/// Where host connections come from: vsock on Nitro, TCP in simulation.
 pub trait Listener: Send + 'static {
     type Stream: Read + Write + Send + 'static;
 

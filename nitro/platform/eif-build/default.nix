@@ -22,7 +22,7 @@ rustPlatform.buildRustPackage {
   '';
   buildAndTestSubdir = "eif_build";
   nativeBuildInputs = [ pkg-config ];
-  # nixpkgs' cargo hook makes aws-lc-sys, a dependency of the KMS signing, link a system AWS-LC.
+  # nixpkgs' cargo hook makes aws-lc-sys, which eif_build's KMS signing needs, link a system AWS-LC.
   buildInputs = [
     aws-lc
     openssl

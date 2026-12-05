@@ -1,7 +1,7 @@
 //! Register enclave signing keys using their generation documents (`nitro init --document`).
 //!
 //! - [`register_by_registrar`] verifies the document offchain at its issue time. The registrar
-//!   submits the document to a registry that trusts its authentication.
+//!   submits the document to a registry that trusts the registrar to authenticate it.
 //! - [`register_with_nitro_validator`] allows any sender to submit to an onchain verifier. It
 //!   checks the registry's policy before paying to cache missing certificates, then submits
 //!   the verifier's signature hints (`zkvm-tee-p384-hints`). Each certificate is cached in a
@@ -190,9 +190,9 @@ pub async fn register_by_registrar<P: Provider>(
 /// `ZkvmTeeNitroValidatorRegistry` at `registry`, from any sender.
 ///
 /// `CertManager` checks every certificate at the block's time, so the key registers only until
-/// the leaf certificate of its document ends, about three hours after the key was generated.
+/// the leaf certificate of its document expires, about three hours after the key was generated.
 /// # Errors
-/// The document does not verify offchain, its chain has ended at the chain's latest block, the
+/// The document does not verify offchain, its certificates have expired by the latest block, the
 /// registry would refuse the key at that block, or a transaction is refused.
 pub async fn register_with_nitro_validator<P: Provider>(
     provider: &P,
@@ -213,7 +213,7 @@ pub async fn register_with_nitro_validator<P: Provider>(
     let now_ms = latest.header.timestamp.saturating_mul(1000);
     ensure!(
         now_ms <= key.not_after_ms,
-        "the document's certificates ended at {} ms, before the chain's latest block ({now_ms} ms)",
+        "the document's certificates expired at {} ms, before the latest block ({now_ms} ms)",
         key.not_after_ms
     );
     check_registry(&registry, &key, now_ms).await?;
@@ -309,7 +309,7 @@ async fn check_registry<P: Provider>(
     ensure!(!known.revoked, "the key {} is revoked", key.signer);
     ensure!(
         known.expiresAtMs == 0,
-        "the key {} registered already",
+        "the key {} is already registered",
         key.signer
     );
     Ok(())
@@ -322,14 +322,15 @@ async fn after_issue(issued_at_ms: u64) -> Result<()> {
     let wait = (issued_at_ms.div_ceil(1000) * 1000).saturating_sub(crate::now_ms()?);
     ensure!(
         wait <= 1000,
-        "the document was issued after now, at {issued_at_ms} ms"
+        "the document's issue time, {issued_at_ms} ms, is ahead of this machine's clock"
     );
     tokio::time::sleep(Duration::from_millis(wait)).await;
     Ok(())
 }
 
 /// The key under which `CertManager` caches a certificate below the root: the keccak256 of its
-/// `tbsCertificate`, as encoded in it (`_certCacheKey`). The pinned root's is that of all of it.
+/// `tbsCertificate` as encoded (`_certCacheKey`); for the pinned root, the keccak256 of the whole
+/// certificate.
 /// # Errors
 /// `certificate` is not a DER `SEQUENCE` that starts with one.
 pub fn cache_key(certificate: &[u8]) -> Result<B256> {

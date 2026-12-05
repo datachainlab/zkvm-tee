@@ -23,8 +23,8 @@ pub enum ProvidedKey {
     /// The enclave attests this sealing method in its generation document.
     Sealed(SigningKey),
     /// A key restored from storage, with the generation document taken when it was generated.
-    /// The enclave takes no new document: it checks that this one is a sealed key's and names
-    /// the key and its own measurement.
+    /// The enclave takes no new document: it checks that this one is a sealed key's, and that it
+    /// names the key and the enclave's own measurement.
     Restored { key: SigningKey, document: Evidence },
 }
 

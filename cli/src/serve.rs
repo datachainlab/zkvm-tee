@@ -3,7 +3,7 @@
 //! It holds what the enclave leaves to the host: the enclave's identity (the generation document
 //! of its `Init`), the programs it runs and the limits of a program it does not vouch for, how
 //! many executions run at once, and who may ask. Clients reach it over HTTP; the enclave's port
-//! stays private, and `Init` and KMS never reach the API. The host is not trusted: a client
+//! stays private, and the API exposes neither `Init` nor KMS. The host is not trusted: a client
 //! checks each receipt against the registry's key, so the server can only fail or refuse.
 //!
 //! `docs/NITRO.md`, "Host server", describes its routes, their answers and their errors.
@@ -52,8 +52,8 @@ use zkvm_tee_types::{Address, Evidence, MeasurementDigest, PlatformKind};
 const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 /// How long the enclave has to answer a check.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long an answer counts: a check can hang past its timeout, as a connection that does not
-/// complete does, and answers nothing meanwhile.
+/// How long an answer stays fresh: a check can hang past its timeout, as a connection that
+/// does not complete does, and answers nothing meanwhile.
 const HEALTH_STALE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Args)]
@@ -72,12 +72,12 @@ pub struct Serve {
     #[arg(long, value_name = "FILE")]
     pub programs: PathBuf,
     /// The enclave's generation document: the server boots a waiting enclave and writes it
-    /// here, or reads it here for an enclave that runs already.
+    /// here, or reads it here for an enclave that is already running.
     #[arg(long, value_name = "FILE")]
     pub document: PathBuf,
     #[arg(long, default_value = "127.0.0.1:8080")]
     pub listen: SocketAddr,
-    /// Executions at once; a request beyond them is answered 503 at once. Size the enclave
+    /// Executions at once; a request beyond them is answered 503 immediately. Size the enclave
     /// for them.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     pub max_concurrent: u32,
@@ -85,7 +85,7 @@ pub struct Serve {
     /// listens on a loopback address only, and takes only requests addressed to a loopback name.
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
-    /// Bytes of a request body.
+    /// The largest request body, in bytes.
     #[arg(long, default_value_t = 64 << 20)]
     pub max_body_bytes: usize,
     /// An origin that browsers may call the API from (CORS); repeat for more.
@@ -160,7 +160,7 @@ impl Serve {
                 .await?;
             Ok(())
         };
-        // With `ethereum`, the CLI runs in a runtime already.
+        // With `ethereum`, the CLI already runs in a runtime.
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => tokio::task::block_in_place(|| runtime.block_on(serve)),
             Err(_) => tokio::runtime::Builder::new_multi_thread()
@@ -170,8 +170,8 @@ impl Serve {
         }
     }
 
-    /// Boot the enclave if it waits for `Init`, and keep its generation document; or, if it runs
-    /// already, the document kept from its boot.
+    /// Boot the enclave if it is waiting for `Init`, and keep its generation document; if it is
+    /// already running, use the document kept from its boot.
     fn boot_or_load(&self) -> Result<Evidence> {
         self.sealing.check_document(&self.document)?;
         // Before the enclave says anything, its status included.
@@ -211,8 +211,8 @@ impl Serve {
         let Some(file) = self.sealing.sealed.as_deref() else {
             ensure!(
                 kept,
-                "the enclave runs, and {} does not exist: give the generation document of its \
-                 Init, or restart the enclave",
+                "the enclave is running, and {} does not exist: give the generation document of \
+                 its Init, or restart the enclave",
                 self.document.display()
             );
             return Ok(Evidence {
@@ -433,7 +433,7 @@ pub(crate) trait Backend: Send + Sync + 'static {
 struct Enclave {
     address: String,
     zkvm: Zkvm,
-    /// The admitted key: every receipt must be its.
+    /// The admitted key: it must have signed every receipt.
     signer: Address,
 }
 
@@ -504,7 +504,7 @@ struct AppState {
     /// Whether the enclave answered the last check. It starts true: the enclave has just answered
     /// the server that admitted it.
     healthy: AtomicBool,
-    /// When the enclave last answered a check. The answer counts for [`HEALTH_STALE`].
+    /// When the enclave last answered a check. The answer stays fresh for [`HEALTH_STALE`].
     answered: Mutex<Instant>,
 }
 
@@ -1049,7 +1049,7 @@ mod tests {
         let answered = |ago: Duration| {
             let then = Instant::now()
                 .checked_sub(ago)
-                .expect("the machine has run for longer than an answer counts");
+                .expect("the machine has run for longer than an answer stays fresh");
             *state.answered.lock().unwrap() = then;
         };
         answered(HEALTH_STALE / 2);

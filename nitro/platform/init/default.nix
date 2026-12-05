@@ -1,5 +1,5 @@
 # The enclave's init: init.c of aws-nitro-enclaves-sdk-bootstrap, MIT-licensed, fetched unchanged
-# by commit and SHA-256 (the file is the same since 2f2b77c). It is built as AWS's own init.nix
+# by commit and SHA-256 (the file has not changed since 2f2b77c). It is built as AWS's own init.nix
 # builds it: linked statically with musl.
 { pkgsStatic, fetchurl }:
 pkgsStatic.stdenv.mkDerivation {

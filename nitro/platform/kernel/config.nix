@@ -1,5 +1,5 @@
-# A kernel configuration: allnoconfig with the settings of the fragments, which check-config.sh
-# holds the result to, with the release's defaults.
+# A kernel configuration: allnoconfig with the settings of the fragments; check-config.sh checks
+# the result against them and the release's defaults.
 {
   lib,
   stdenv,

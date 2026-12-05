@@ -3,7 +3,7 @@
 .PHONY: context image eif kernel-config platform-check clean
 
 ROOT        := $(abspath ..)
-# Every target but kernel-config and platform-check is of one zkVM.
+# Every target but kernel-config and platform-check is for one zkVM.
 ifneq ($(filter-out kernel-config platform-check,$(or $(MAKECMDGOALS),$(.DEFAULT_GOAL))),)
 ifeq ($(wildcard $(ROOT)/$(ZKVM)/enclave/Cargo.toml),)
 $(error ZKVM must name a zkVM with an enclave workspace, ZKVM/enclave: risc0 or sp1)
@@ -15,14 +15,14 @@ CONTEXT     := $(BUILD)/context
 SHARED      := attest coordinator enclave exec-commons kms nitro protocol types worker
 # What the enclave is built from, and nothing else: those libraries, the zkVM's own (its claims,
 # its core and its adapter) and its enclave workspace. The root's and the zkVM's workspace
-# manifests are there for the libraries' inherited settings.
+# manifests are there for the libraries' inherited settings, rust-toolchain.toml for the toolchain.
 SOURCES     := Cargo.toml rust-toolchain.toml $(addprefix crates/,$(SHARED)) $(ZKVM)/Cargo.toml \
 	$(addprefix $(ZKVM)/crates/,$(ZKVM) core exec) \
 	$(addprefix $(ZKVM)/enclave/,Cargo.toml Cargo.lock coordinator worker)
 IMAGE       := zkvm-tee-$(ZKVM)-nitro-enclave
 # Nix builds the EIF's platform (platform/: the kernel, its command line, the init, the ramdisks and
 # eif_build) and the EIF, in this container, with the store in a Docker volume that builds share.
-# Docker fills a volume with the image's store only while the volume is empty, so the volume is
+# Docker fills a volume with the image's store only when the volume is empty, so the volume is
 # named after the image: the volume of another image would keep that image's Nix.
 NIX         := nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
 NIX_STORE   ?= zkvm-tee-nix-$(lastword $(subst :, ,$(NIX)))
@@ -67,8 +67,8 @@ image: context
 
 # The EIF of the image on the platform (eif.nix), its PCRs, which eif_build gives, under
 # `Measurements` as in nitro-cli describe-eif's output, and its SHA-256, in sha256sum's format. The
-# EIF, its description, and the committed PCRs and digest take the place of the last ones only
-# once the PCRs are extracted and the digest is written.
+# EIF, its description, and the committed PCRs and digest replace the previous ones only once
+# the PCRs are extracted and the digest is written.
 eif: image
 	$(NIX_RUN) -v $(BUILD):/build $(NIX) sh -euc ' \
 	  nix-build /src/nitro/eif.nix --arg image /build/image.tar --arg rootfs /build/rootfs.tar \
@@ -88,7 +88,7 @@ eif: image
 	cat $(EIF_SHA256)
 
 # The kernel configuration that platform/kernel/config.fragment makes, into platform/kernel/config,
-# which the build holds the kernel to.
+# against which the build checks the kernel's configuration.
 kernel-config:
 	$(NIX_RUN) -v $(CURDIR)/platform/kernel:/out $(NIX) sh -euc ' \
 	  nix-build /src/nitro/platform -A kernelConfig --out-link /tmp/config; \

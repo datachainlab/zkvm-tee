@@ -33,7 +33,7 @@ pub const AWS_NITRO_ROOT_SHA256: [u8; 32] = [
 ];
 /// Largest document accepted. NSM documents are a few KiB.
 pub const MAX_DOCUMENT: usize = 16 << 10;
-/// Most certificates in a CA bundle. AWS sends four (root, regional, zonal, instance).
+/// The largest CA bundle, in certificates. AWS sends four (root, regional, zonal, instance).
 const MAX_BUNDLE: usize = 8;
 /// NSM limits on the caller's fields.
 const MAX_PUBLIC_KEY: usize = 1024;
@@ -90,8 +90,8 @@ impl Root {
     };
 
     /// The root that `document` carries: the first certificate of its CA bundle. A document
-    /// tells nothing about whether to trust its root, so only an enclave's platform takes one
-    /// so, of a document that its own NSM just gave it.
+    /// tells nothing about whether to trust its root, so only an enclave's platform takes a root
+    /// this way, from a document that its own NSM has just given it.
     /// # Errors
     /// The structure or a field of `document` is malformed.
     #[cfg(any(feature = "nsm", all(test, feature = "sim")))]
@@ -155,7 +155,7 @@ pub struct Document {
 pub struct Verified {
     pub document: Document,
     /// The earliest `notAfter` of the chain (Unix milliseconds), for a verifier that also requires
-    /// the chain to be valid at a later time than the document's issue.
+    /// the chain to be valid at a later time than the document's issue time.
     pub not_after_ms: u64,
 }
 
@@ -205,7 +205,7 @@ fn certificate_error(error: impl fmt::Display) -> DocumentError {
 ///    critical extension.
 /// 5. The leaf key signs the COSE structure.
 ///
-/// The chain is judged when the document was issued, so a document stays verifiable after its
+/// The chain is verified at the document's issue time, so a document stays verifiable after its
 /// leaf (three hours) expires: a key can outlive the certificates of its generation document.
 /// The NSM signs the issue time, so the host cannot choose it. Whether a document is too new
 /// (issued after now) or too old is the verifier's policy (`zkvm_tee_attest::Policy`, the
@@ -293,9 +293,9 @@ impl<'a> Cose<'a> {
 }
 
 /// The byte string at the start of `bytes`, the envelope's `name`, and what follows it. The NSM
-/// writes its length in the fewest bytes, and signs the payload's so: an indefinite length, or a
-/// longer form, is not the NSM's envelope. A document is at most [`MAX_DOCUMENT`] bytes, so a
-/// length takes at most two bytes.
+/// writes its length in the fewest bytes, and signs the payload with its length in that form: an
+/// indefinite length, or a longer form, is not the NSM's envelope. A document is at most
+/// [`MAX_DOCUMENT`] bytes, so a length takes at most two bytes.
 fn envelope_bytes<'a>(bytes: &'a [u8], name: &str) -> Result<(&'a [u8], &'a [u8]), DocumentError> {
     let (length, rest) = match *bytes {
         [initial @ 0x40..=0x57, ref rest @ ..] => (usize::from(initial & 0x1f), rest),

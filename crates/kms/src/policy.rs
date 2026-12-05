@@ -2,15 +2,15 @@
 //! it creates.
 //!
 //! The enclave creates the key itself, with the policy in the creating call. A key that the host
-//! named could have had another policy until just before: KMS goes on deciding requests by a
-//! key's earlier policy for a while after a change, and grants and data keys made under the
+//! named could have had another policy until just before: KMS goes on applying a key's
+//! earlier policy for a while after a change, and grants and data keys made under the
 //! earlier policy remain, none of which a look at the key shows. A key that is created with the
 //! policy has no earlier state.
 //!
 //! - **Policy** ([`key_policy`]): only the key's own account, with a document of this enclave's
 //!   PCR0–2, obtains a data key, any other use is denied to everyone, and the policy itself can
 //!   never change.
-//! - **Metadata** ([`check_metadata`]): the answer to the creation describes an enabled,
+//! - **Metadata** ([`check_metadata`]): the response to the creation describes an enabled,
 //!   customer-managed, single-region symmetric key whose material KMS generated, as the enclave
 //!   asked. Imported material or a custom key store could be known outside KMS, and a replica
 //!   in another region has a policy of its own.
@@ -60,7 +60,7 @@ pub fn described_signer(description: &str) -> Option<[u8; 20]> {
     (key_description(&signer) == description).then_some(signer)
 }
 
-/// What a data key is for.
+/// The KMS actions that obtain a data key.
 const USE: [&str; 2] = ["kms:Decrypt", "kms:GenerateDataKey"];
 
 /// The key policy of a sealing key for an enclave image (`pcrs`, PCR0–2), in the key's
@@ -162,9 +162,9 @@ impl fmt::Display for PolicyError {
 #[cfg(feature = "signer")]
 impl std::error::Error for PolicyError {}
 
-/// The PCR0–2 that `policy`, a key policy's JSON text, names, if it is [`key_policy`] for
-/// `account` and them, up to whitespace and the order of object keys (arrays keep their order):
-/// the policy that an enclave of that image gives the KMS key it creates in that account.
+/// The PCR0–2 that `policy` (a key policy's JSON text) names, if it is [`key_policy`] for
+/// `account` and those PCRs, up to whitespace and the order of object keys (arrays keep their
+/// order): the policy that an enclave of that image gives the KMS key it creates in that account.
 /// # Errors
 /// `policy` is not JSON, or another document.
 #[cfg(feature = "signer")]
@@ -274,7 +274,7 @@ mod tests {
             1,
         );
         assert_eq!(read(&added), Err(PolicyError::Different));
-        // Another register in the denial than in the permission, no denial of other uses, and
+        // A different register in the denial than in the permission, no denial of other uses, and
         // no statement.
         let mut mixed = expected.clone();
         mixed["Statement"][2]["Condition"]["StringNotEqualsIgnoreCase"]["kms:RecipientAttestation:PCR0"] =

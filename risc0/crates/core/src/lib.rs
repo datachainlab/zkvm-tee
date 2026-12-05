@@ -10,7 +10,7 @@
 //! 2. the executor's pre-state is the image ID computed from the program;
 //! 3. the output digest the Guest committed at halt (the value the circuit proves)
 //!    equals the executor's record of journal writes and assumptions;
-//! 4. every declared assumption was matched by itself, and every assumption left in the session
+//! 4. every declared assumption was matched exactly, and every assumption left in the session
 //!    claim has control root 0 and is the claim of one of the node's children (the executor
 //!    closes the keccak root it recomputed);
 //! 5. without those assumptions, the session claim is `ReceiptClaim::ok(image_id, journal)`.

@@ -29,7 +29,7 @@ library ZkvmTeeReceipt {
     /// @dev A TEE-only seal carries an inner seal.
     error TrailingSeal();
     /// @dev The recovered signer is not active in the registry, or the peer evidence the receipt
-    /// relies on no longer counts.
+    /// relies on has expired.
     error InactiveSigner(address signer);
 
     /// @dev The message that a TEE receipt signs.

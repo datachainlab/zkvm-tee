@@ -46,8 +46,8 @@ interface INitroValidator {
 /// byte-string lengths, so both parsers identify the same signed payload.
 ///
 /// `CertManager` requires certificates to be valid at the current block time. Register on each
-/// chain before the leaf expires, normally about three hours after key generation. Its owner and
-/// revoker are trusted: the revoker disables certificates and the owner can reverse that revocation.
+/// chain before the leaf expires, normally about three hours after key generation. `CertManager`'s
+/// owner and revoker are trusted: the revoker disables certificates and the owner can reverse that.
 contract ZkvmTeeNitroValidatorRegistry is ZkvmTeeRegistry {
     INitroValidator public immutable VALIDATOR;
     ICertManager public immutable CERT_MANAGER;

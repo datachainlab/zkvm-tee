@@ -41,7 +41,7 @@ library Fixtures {
     address internal constant KMS_SEALED_SIGNER = 0x94DD48f9CB0a038c898bceD53296258b88Dbf276;
 
     /// @dev A document of protocol 2, with 64 bytes of report data (a key binding and a challenge):
-    /// `NitroDocument.parse` reads it, and registration refuses it, as it is no key document.
+    /// `NitroDocument.parse` reads it, and registration refuses it, as it is not a key document.
     string internal constant HELLO = "../crates/nitro/tests/data/nitro-hello.cbor";
 
     /// @dev Report-data kinds for the two signing key modes.

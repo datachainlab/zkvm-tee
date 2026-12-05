@@ -42,7 +42,7 @@ pub struct NsmPlatform {
 struct Clock {
     /// The NSM's time as last read, in Unix milliseconds.
     nsm_ms: u64,
-    /// When the document that told it arrived.
+    /// When the document that gave it arrived.
     arrived: Instant,
 }
 
@@ -50,8 +50,8 @@ impl Clock {
     /// The time at `now`: the NSM's time as last read, plus what the monotonic clock has counted
     /// since that reading arrived. A reading is carried for [`CLOCK_REFRESH`] at most: past it,
     /// `read_nsm` gives the NSM's time again and when it arrived, and the clock goes on from
-    /// there, even where that is behind what it told before: the NSM's time is the trusted one,
-    /// and nothing compares two answers of this clock.
+    /// there, even where that is behind what it gave before: the NSM's time is the trusted one,
+    /// and nothing compares two readings of this clock.
     /// # Errors
     /// `read_nsm`'s. The old reading then stays due, so that the next call reads the NSM again.
     fn time_ms(
@@ -73,7 +73,7 @@ fn error(message: impl Into<String>) -> PlatformError {
     PlatformError(message.into())
 }
 
-/// The NSM's device, closed when this goes.
+/// The NSM's device, closed when this is dropped.
 struct Nsm(i32);
 
 impl Nsm {

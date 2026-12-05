@@ -14,8 +14,8 @@ contract NitroDocumentTest is Test {
     }
 
     function test_ReadsDocumentsOfProtocol2() public view {
-        // Their report data is 64 bytes, a key binding and a challenge, whose first byte is no kind of
-        // zkvm-tee's, so the registry refuses them.
+        // Their report data is 64 bytes, a key binding and a challenge, whose first byte is not a
+        // zkvm-tee kind, so the registry refuses them.
         NitroDocument.Evidence memory evidence = harness.parse(Fixtures.read(Fixtures.HELLO));
         assertEq(abi.encode(evidence.kind, evidence.signer), abi.encode(uint8(0xbe), address(0)));
     }
@@ -58,9 +58,9 @@ contract NitroDocumentTest is Test {
         _rejects(_patch(document, 0, 0x83), NitroDocument.Reason.NotNsmEnvelope);
         _rejects(_patch(document, 5, 0x23), NitroDocument.Reason.NotNsmEnvelope);
         _rejects(_patch(document, 6, 0x80), NitroDocument.Reason.NotNsmEnvelope);
-        // The same CBOR in another envelope than the NSM's: the tag 18 in two bytes, the protected
-        // header in a string with a one-byte length, and something in the unprotected header,
-        // which is not signed.
+        // The same CBOR in an envelope other than the NSM's: the tag 18 in two bytes, the
+        // protected header in a string with a one-byte length, and something in the unprotected
+        // header, which is not signed.
         _rejects(abi.encodePacked(hex"d812", document), NitroDocument.Reason.NotNsmEnvelope);
         bytes memory payload = Builder.payload(_valid());
         _rejects(

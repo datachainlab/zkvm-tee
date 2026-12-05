@@ -22,7 +22,7 @@ impl Zkvm for Risc0 {
 
 /// A request to a RISC Zero enclave.
 pub type Request = zkvm_tee_protocol::Request<Risc0>;
-/// An answer of a RISC Zero enclave.
+/// An answer from a RISC Zero enclave.
 pub type Response = zkvm_tee_protocol::Response<Risc0>;
 
 /// A DAG of executions in topological order: a child is an earlier node or a peer's claim, so

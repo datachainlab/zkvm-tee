@@ -52,5 +52,5 @@ if [ -e /proc/config.gz ]; then $B zcat /proc/config.gz | $B grep -c '=y'; else 
 section dmesg
 $B dmesg
 section end
-# Let the console carry everything out before the enclave ends.
+# Let the console drain before the enclave ends.
 $B sleep 10

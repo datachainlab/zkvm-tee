@@ -100,7 +100,7 @@ fn key_generation_requires_matching_init_protocol() {
             .unwrap();
         serve(&Arc::new(enclave), &listener, server)
     });
-    // Before Init the enclave has no key: nothing else is answered.
+    // Before Init the enclave has no key: every other request is refused.
     let mut early = TestClient::connect(address).unwrap();
     assert!(matches!(
         early.status(),

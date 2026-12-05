@@ -1,6 +1,6 @@
 //! Files that the command line must not lose: a sealed key, which alone restores an enclave's key,
 //! and a generation document, which an enclave returns once. Each is written whole to a new file
-//! beside its own, then published under its name, so that a failure leaves no partial file there.
+//! in its directory, then published under its name, so that a failure leaves no partial file there.
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
     fs,

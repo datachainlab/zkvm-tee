@@ -245,7 +245,7 @@ fn enclave_refuses_to_sign_failed_execution() {
     let guests = Guests::load();
     let platform = simulated("a");
     let (enclave, _) = boot(&platform);
-    // The parent fails after one successful child, preserving the nonzero node in its report.
+    // The parent fails after one successful child, so its report names node 1, not node 0.
     let request = compose(
         &guests,
         "root",

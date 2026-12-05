@@ -25,13 +25,13 @@ pub enum RegisterError {
     Admission(AdmissionError),
     /// The key was revoked: it never registers again.
     Revoked(Address),
-    /// A certificate of the evidence's chain ended before the registration
+    /// A certificate of the evidence's chain expired before the registration
     /// ([`Registry::checking_certificates_at_registration`]).
     CertificateExpired {
         not_after_ms: u64,
         now_ms: u64,
     },
-    /// The key registered already: a key registers once, with the document taken when it was
+    /// The key is already registered: a key registers once, with the document taken when it was
     /// generated.
     AlreadyRegistered(Address),
 }
@@ -46,9 +46,9 @@ impl fmt::Display for RegisterError {
                 now_ms,
             } => write!(
                 f,
-                "a certificate of the chain ended at {not_after_ms} (now {now_ms})"
+                "a certificate of the chain expired at {not_after_ms} (now {now_ms})"
             ),
-            Self::AlreadyRegistered(_) => f.write_str("the key registered already"),
+            Self::AlreadyRegistered(_) => f.write_str("the key is already registered"),
         }
     }
 }
@@ -154,8 +154,8 @@ impl Registry {
     /// Register the key `evidence` attests, with the current key lifetime. A key registers
     /// once.
     /// # Errors
-    /// The policy does not admit the evidence, a certificate ended (when checked at registration),
-    /// or the key was revoked or registered already.
+    /// The policy does not admit the evidence, a certificate expired (when checked at
+    /// registration), or the key was revoked or is already registered.
     pub fn register(&mut self, evidence: &Evidence, now_ms: u64) -> Result<Address, RegisterError> {
         // The validator checks the chain before the registry reads the document.
         let verified = self
@@ -196,10 +196,10 @@ impl Registry {
 
     /// Whether `address` may sign a receipt that relies on peer evidence at `peers`: the signer
     /// is registered, its measurement is allowed, it is not revoked or expired, and the peer
-    /// evidence still counts under the current key lifetime.
+    /// evidence is still valid under the current key lifetime.
     #[must_use]
     pub fn is_active(&self, address: &Address, peers: PeerTimes, now_ms: u64) -> bool {
-        // The key's own document was issued not after the time it registered.
+        // The key's own document was issued no later than the time it registered.
         !self.revoked.contains(address)
             && self.signers.get(address).is_some_and(|known| {
                 now_ms < known.expires_at_ms

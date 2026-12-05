@@ -6,12 +6,12 @@ use zkvm_tee_types::{
     ReportData, TeeReceipt, VerifiedEvidence,
 };
 
-/// The key lifetime of keys that never expire: [`expiry`] saturates at it. Such a key stops only by
-/// revocation, by the withdrawal of its measurement, or by a pause.
+/// The key lifetime of keys that never expire: [`expiry`] saturates at it. Such a key is
+/// deactivated only by revocation, by the withdrawal of its measurement, or by a pause.
 pub const NO_EXPIRY: u64 = u64::MAX;
 
 /// Measurement and freshness rules for key documents, claim documents, and receipts.
-/// An empty measurement allow-list admits nothing.
+/// An empty measurement allowlist admits nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Policy {
     /// The enclave images admitted. An image fixes what its keys sign and how its claims are
@@ -111,7 +111,7 @@ pub struct KeyDocument {
     pub kms_sealed: bool,
 }
 
-/// What the report data of a key document, including a KMS-sealed key's document, names. The zero
+/// What a key document's report data names, a KMS-sealed key's document included. The zero
 /// address names no signer: registries refuse it, as `ecrecover` returns it when recovery fails.
 /// # Errors
 /// [`AdmissionError::Binding`] if the report data is empty or of another kind,
@@ -271,13 +271,13 @@ impl AdmittedClaim {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReceiptCheckError {
-    /// The receipt is over another claim than the expected one.
+    /// The receipt is over a claim other than the expected one.
     Claim {
         expected: Digest,
         signed: Digest,
     },
     Signature(ReceiptError),
-    /// Signed by another key than the admitted signer.
+    /// Signed by a key other than the admitted signer.
     Signer {
         expected: Address,
         actual: Address,
@@ -312,7 +312,7 @@ impl std::error::Error for ReceiptCheckError {}
 /// peer evidence fresh. `expected` is the claim the caller recomputed from what it verifies, never
 /// the receipt's: each zkVM's crate does so (for RISC Zero, `zkvm_tee_risc0::verify_receipt` from
 /// the image ID and journal). A cached signer does not bypass a later change to the measurement
-/// allow-list. Admit the key again if [`Policy::accept_kms_sealed_keys`] changes. An onchain
+/// allowlist. Admit the key again if [`Policy::accept_kms_sealed_keys`] changes. An onchain
 /// registry fixes this setting at deployment.
 /// # Errors
 /// See [`ReceiptCheckError`].

@@ -3,7 +3,7 @@
 //! choice only fails.
 //!
 //! - [`client`]: framed requests to an enclave over TCP or vsock.
-//! - [`kms`]: the host's signature of an enclave's KMS requests.
+//! - [`kms`]: the host's signing of an enclave's KMS requests.
 //! - [`relay`]: the enclave's connections to KMS, through a port of its parent.
 //!
 //! Each zkVM's crate builds its requests (for RISC Zero, `zkvm_tee_risc0::Execution`).

@@ -10,12 +10,12 @@
 //! processes that this one starts end with QEMU; whoever stops this one earlier kills its
 //! process group.
 //!
-//! Without KVM, the enclave's kernel measures its TSC against the PIT, in a few milliseconds
-//! that must pass undisturbed, and one that could not does not boot: the enclave is then booted
-//! again.
+//! Without KVM, the enclave's kernel calibrates its TSC against the PIT, over a few milliseconds
+//! that must pass undisturbed; a kernel that could not calibrate it does not boot, and the enclave
+//! is then booted again.
 //!
-//! For tests of what an enclave does when something around it fails, a [`Fault`] can be put
-//! there.
+//! For tests of what an enclave does when something around it fails, a [`Fault`] can be
+//! injected.
 use crate::{
     device,
     eif::Eif,
@@ -50,18 +50,18 @@ const NSM_DEVICE: &str = "vhost-user-test-device";
 const CONSOLE: &str = "console.log";
 /// How long the devices' sockets may take to appear.
 const STARTUP: Duration = Duration::from_secs(10);
-/// How many times an enclave is booted whose kernel cannot measure its TSC.
+/// How many times an enclave whose kernel cannot calibrate its TSC is booted.
 const BOOTS: usize = 5;
-/// What the enclave's kernel says once it has measured its TSC, and once it could not: among
-/// the first lines of its console, of which this much is read for them.
-const MEASURED: &str = "tsc: Detected ";
-const UNMEASURED: &str = "could not calculate TSC khz";
-const FIRST_LINES: usize = 1 << 16;
+/// What the enclave's kernel says once it has calibrated its TSC, and once it could not: within
+/// the first [`FIRST_BYTES`] bytes of its console.
+const CALIBRATED: &str = "tsc: Detected ";
+const UNCALIBRATED: &str = "could not calculate TSC khz";
+const FIRST_BYTES: usize = 1 << 16;
 
-/// What fails around an enclave, for a test of what it does then.
+/// What fails around an enclave, to test how the enclave reacts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
-    /// Its NSM fails so.
+    /// Its NSM fails in this way.
     Nsm(nsm::Fault),
     /// A second hardware RNG, a virtio device, which the enclave's kernel must leave alone.
     VirtioRng,
@@ -160,7 +160,7 @@ fn program(name: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// A process that ends when this value goes.
+/// A process that is killed when this value is dropped.
 struct Stopped(Child);
 
 impl Drop for Stopped {
@@ -171,7 +171,7 @@ impl Drop for Stopped {
 }
 
 /// Boot the EIF and serve its enclave until QEMU ends. It says `listening on ADDRESS` once
-/// the TCP address of the enclave's port takes connections, which the enclave answers when it
+/// the TCP address of the enclave's port accepts connections, which the enclave answers when it
 /// waits for them.
 /// # Errors
 /// The EIF or a program cannot be used, QEMU fails, or the enclave's kernel does not boot.
@@ -209,17 +209,17 @@ pub fn run(options: &Options) -> Result<(), String> {
         }
     });
 
-    let unmeasured = "the enclave's kernel could not measure its TSC";
+    let uncalibrated = "the enclave's kernel could not calibrate its TSC";
     for boots in 1.. {
         if boot(options, &eif, &cmdline, boots)? {
             break;
         }
         if boots == BOOTS {
             return Err(format!(
-                "{unmeasured} in {BOOTS} boots: is this machine busy?"
+                "{uncalibrated} in {BOOTS} boots: is this machine busy?"
             ));
         }
-        eprintln!("{unmeasured}: booting the enclave again");
+        eprintln!("{uncalibrated}: booting the enclave again");
     }
     Ok(())
 }
@@ -237,8 +237,8 @@ fn removed(files: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// The boot of this number of the enclave, with its devices, until QEMU ends. It is false, and
-/// QEMU is stopped, if the enclave's kernel says that it could not measure its TSC.
+/// Boot the enclave for the `number`th time, with its devices, until QEMU ends. It returns false,
+/// and stops QEMU, if the enclave's kernel says that it could not calibrate its TSC.
 fn boot(options: &Options, eif: &Eif, cmdline: &str, number: usize) -> Result<bool, String> {
     let failed =
         |what: &Path, error: &dyn std::fmt::Display| format!("{}: {error}", what.display());
@@ -289,10 +289,10 @@ fn boot(options: &Options, eif: &Eif, cmdline: &str, number: usize) -> Result<bo
             break status;
         }
         let console = fs::read(CONSOLE).unwrap_or_default();
-        match measured(&console) {
+        match calibrated(&console) {
             Some(false) => return Ok(false),
-            None if console.len() < FIRST_LINES => thread::sleep(Duration::from_millis(50)),
-            // It has measured its TSC, or it is a kernel of other words.
+            None if console.len() < FIRST_BYTES => thread::sleep(Duration::from_millis(50)),
+            // It has calibrated its TSC, or its kernel prints other messages.
             _ => {
                 break qemu
                     .0
@@ -308,19 +308,19 @@ fn boot(options: &Options, eif: &Eif, cmdline: &str, number: usize) -> Result<bo
     }
 }
 
-/// Whether the enclave's kernel has measured its TSC, once its console tells.
-fn measured(console: &[u8]) -> Option<bool> {
+/// Whether the enclave's kernel has calibrated its TSC, or `None` until its console says which.
+fn calibrated(console: &[u8]) -> Option<bool> {
     let console = String::from_utf8_lossy(console);
-    if console.contains(UNMEASURED) {
+    if console.contains(UNCALIBRATED) {
         Some(false)
-    } else if console.contains(MEASURED) {
+    } else if console.contains(CALIBRATED) {
         Some(true)
     } else {
         None
     }
 }
 
-/// Refuse a QEMU that cannot create [`NSM_DEVICE`], before the enclave's address takes
+/// Refuse a QEMU that cannot create [`NSM_DEVICE`], before the enclave's address accepts
 /// connections.
 fn supported(qemu: &Path) -> Result<(), String> {
     let output = Command::new(qemu)
@@ -343,11 +343,11 @@ fn supported(qemu: &Path) -> Result<(), String> {
 /// with the NSM and the vsock, and the memory shared with their vhost-user backends.
 fn machine(options: &Options, cmdline: &str, nsm_socket: &str) -> Vec<String> {
     let (memory, cpus) = (options.memory_mib, options.cpus);
-    // Without KVM's clock, the enclave's kernel takes the TSC for unstable and keeps its time
-    // in jiffies, which fall behind while the emulated processor is busy. The enclave's clock
-    // runs on the kernel's between its readings of the NSM's, so it would lag the NSM's, and
-    // the enclave would take a new document of a peer for one of the future. `tsc=reliable`
-    // lets the kernel take the TSC, which QEMU derives from this machine's clock.
+    // Without KVM's clock, the enclave's kernel marks the TSC unstable and keeps its time in
+    // jiffies, which fall behind while the emulated processor is busy. The enclave's clock runs
+    // on the kernel's between its readings of the NSM's, so it would lag the NSM's, and the
+    // enclave would mistake a peer's new document for one from the future. `tsc=reliable` lets
+    // the kernel use the TSC, which QEMU derives from this machine's clock.
     let (accelerator, cpu, clock) = if options.kvm {
         ("kvm", "host", "")
     } else {
@@ -423,7 +423,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn options() {
+    fn options_parse_into_qemu_arguments() {
         let options = Options::parse(
             "image.eif",
             "run",
@@ -480,16 +480,16 @@ mod tests {
     }
 
     #[test]
-    fn console_tells_whether_kernel_measured_tsc() {
+    fn console_tells_whether_kernel_calibrated_tsc() {
         let early = "[    0.000000] tsc: Fast TSC calibration failed\n\
                      [    0.000000] tsc: Unable to calibrate against PIT\n";
-        assert_eq!(measured(early.as_bytes()), None);
+        assert_eq!(calibrated(early.as_bytes()), None);
         let booting = format!("{early}[    0.000000] tsc: Detected 2649.785 MHz processor\n");
-        assert_eq!(measured(booting.as_bytes()), Some(true));
+        assert_eq!(calibrated(booting.as_bytes()), Some(true));
         let stuck = format!(
             "{early}[    0.000000] tsc: Marking TSC unstable due to could not calculate TSC khz\n"
         );
-        assert_eq!(measured(stuck.as_bytes()), Some(false));
-        assert_eq!(measured(&[0xff, b'\n']), None);
+        assert_eq!(calibrated(stuck.as_bytes()), Some(false));
+        assert_eq!(calibrated(&[0xff, b'\n']), None);
     }
 }

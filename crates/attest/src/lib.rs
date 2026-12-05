@@ -1,4 +1,4 @@
-//! What zkvm-tee needs from a TEE, and how evidence and receipts are judged.
+//! What zkvm-tee needs from a TEE, and how evidence and receipts are verified.
 //!
 //! - [`Platform`]: enclave measurements, attestation over report data and a key field, trusted
 //!   time, and entropy checks.
@@ -6,7 +6,7 @@
 //!   format. Shared by enclaves (peers' claim documents), hosts, clients and registries.
 //! - [`Policy`]: which verified evidence admits a signing key ([`Policy::admit`], a key document
 //!   or a sealed key's, which [`key_document`] reads) or a peer's claim ([`Policy::admit_claim`],
-//!   a claim document): a measurement allow-list (empty means none; a debug enclave only by its
+//!   a claim document): a measurement allowlist (empty means none; a debug enclave only by its
 //!   own measurement), acceptance of KMS-sealed keys, freshness.
 //! - [`KeyProvider`]: where the signing key comes from ([`Ephemeral`]: generated per boot; a
 //!   sealing provider also seals a new key, and restores one with its generation document).
