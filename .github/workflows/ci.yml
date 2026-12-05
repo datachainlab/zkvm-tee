@@ -1,5 +1,6 @@
 # Runs what a developer runs before committing: `make lint`, `make test` and `make e2e`, whose
-# parts run in separate jobs, the contract checks and the Nitro platform's checks.
+# parts run in separate jobs, the contract checks and the Nitro platform's checks. The release
+# workflow calls it with `release`.
 name: CI
 
 on:
@@ -42,6 +43,13 @@ on:
       - ".gitmodules"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: >-
+          Run the end-to-end tests on the EIFs and the QEMU tools' image that the calling run
+          publishes, its artifacts eif-ZKVM and qemu-image, rather than on cached or new ones.
+        type: boolean
 
 # The jobs only read the repository.
 permissions:
@@ -223,9 +231,17 @@ jobs:
         with:
           version: v1.9.0
 
+      - name: Download the EIF
+        if: inputs.release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: eif-${{ matrix.zkvm }}
+          path: nitro/build/${{ matrix.zkvm }}
+
       # An EIF's PCRs are a function of its inputs, so one built from the same files serves.
       - name: Cache the EIF
         id: eif
+        if: ${{ !inputs.release }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -240,31 +256,38 @@ jobs:
       # The runner's image holds toolchains that no step here uses, and building an EIF with its
       # platform from an empty Nix store needs their disk.
       - name: Free the runner's disk
-        if: steps.eif.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.eif.outputs.cache-hit != 'true' }}
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
       - name: Create a BuildKit builder
-        if: steps.eif.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.eif.outputs.cache-hit != 'true' }}
         run: docker buildx create --name zkvm-tee --driver docker-container --driver-opt image=moby/buildkit:v0.25.2@sha256:0f63d66f8d2de0bd16438284831a3e9ee6ca7cd57b6eb3ed6e38a7a456590fa7
 
       - name: Build the EIF
-        if: steps.eif.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.eif.outputs.cache-hit != 'true' }}
         run: make -C nitro eif ZKVM=${{ matrix.zkvm }} BUILD_FLAGS="--builder zkvm-tee" NIX_STORE=zkvm-tee-nix
 
       # Their caches hold the enclave's build and the platform's, and the tests need the disk.
       - name: Remove the BuildKit builder and the Nix store
-        if: steps.eif.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.eif.outputs.cache-hit != 'true' }}
         run: |
           docker buildx rm zkvm-tee
           docker volume rm zkvm-tee-nix
+
+      - name: Download the QEMU tools' image
+        if: inputs.release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qemu-image
 
       # The image's build compiles the tools and installs Ubuntu's packages: a job builds the image
       # only when the cache holds none built from the same files, and saves it at once, whatever
       # the tests do.
       - name: Restore the QEMU tools' image
         id: qemu-image
+        if: ${{ !inputs.release }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: qemu-image.tar
@@ -273,18 +296,18 @@ jobs:
             'tools/qemu/Cargo.*', 'tools/qemu/src/**', 'tools/qemu/vsock/**') }}
 
       - name: Build the QEMU tools' image
-        if: steps.qemu-image.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.qemu-image.outputs.cache-hit != 'true' }}
         run: make qemu-image && docker save --output qemu-image.tar zkvm-tee-qemu
 
       - name: Save the QEMU tools' image
-        if: steps.qemu-image.outputs.cache-hit != 'true'
+        if: ${{ !inputs.release && steps.qemu-image.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: qemu-image.tar
           key: ${{ steps.qemu-image.outputs.cache-primary-key }}
 
       - name: Load the QEMU tools' image
-        if: steps.qemu-image.outputs.cache-hit == 'true'
+        if: ${{ inputs.release || steps.qemu-image.outputs.cache-hit == 'true' }}
         run: docker load --input qemu-image.tar
 
       # Two tests at a time, the Makefile's default: a public repository's standard runner, with 4

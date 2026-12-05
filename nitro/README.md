@@ -3,7 +3,10 @@
 This directory builds a Nitro enclave image (EIF) for each zkVM: its coordinator and worker, on
 `distroless/base-nossl`, with a Linux kernel and an init that it also builds from source. The
 build is reproducible, so anyone can rebuild an image from the sources and compare its PCRs with
-the [published measurement](#current-measurements).
+the [published measurement](#current-measurements). Each
+[release](https://github.com/datachainlab/zkvm-tee/releases) carries the images that its tag builds,
+`zkvm-tee-risc0-nitro-enclave.eif` and `zkvm-tee-sp1-nitro-enclave.eif`, whose SHA-256 are those
+of `risc0/eif.sha256` and `sp1/eif.sha256` at the tag.
 
 ## Build
 

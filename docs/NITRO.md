@@ -43,13 +43,18 @@ instance needs no Ethereum operations: `cargo install --locked --path cli --no-d
 --features serve` builds without them ([CLI build profiles](DEVELOPMENT.md#cli-build-profiles)).
 
 From the repository root, `make eif` produces the deployable image of each zkVM, in
-`nitro/build/risc0/` and `nitro/build/sp1/` ([Building the EIF](../nitro/README.md)).
+`nitro/build/risc0/` and `nitro/build/sp1/` ([Building the EIF](../nitro/README.md)). A
+[release](https://github.com/datachainlab/zkvm-tee/releases) carries the images of its tag, each zkVM's
+as `zkvm-tee-ZKVM-nitro-enclave.eif`, and no `describe-eif.json`: on the parent,
+`nitro-cli describe-eif --eif-path FILE > describe-eif.json` writes one, and FILE takes the place
+of `zkvm-tee-nitro-enclave.eif` below. Its measurement is the one that `nitro/README.md` gives at
+the tag.
 
-Build the CLI on the parent, or on a system whose executables the parent can run. Copy
-`zkvm-tee-nitro-enclave.eif` and `describe-eif.json` from the directory of the zkVM you will run
-to the parent. Review the expected PCRs independently of the machine that will host the enclave.
-Computing a measurement from an untrusted build's metadata does not establish that it is an
-allowed image.
+Build the CLI on the parent, or on a system whose executables the parent can run. For an EIF that
+you built, copy `zkvm-tee-nitro-enclave.eif` and `describe-eif.json` from the directory of the
+zkVM you will run to the parent. Review the expected PCRs independently of the machine that will
+host the enclave. Computing a measurement from an untrusted build's metadata does not establish
+that it is an allowed image.
 
 ## Start and admit an enclave
 

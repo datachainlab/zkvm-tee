@@ -1,0 +1,216 @@
+# Publishes a release for each version tag that is pushed (docs/DEVELOPMENT.md, "Releases"). It
+# builds both EIFs from an empty store and checks them against the committed PCRs and SHA-256,
+# builds the QEMU tools' image, and runs CI with the end-to-end tests on those EIFs and that image;
+# then it pushes the image to GHCR and publishes the EIFs. Run by hand, or for a pull request that
+# changes the workflows that it runs, it does the same, but checks no tag and publishes nothing.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/nitro-eif.yml"
+  workflow_dispatch:
+
+# Only the job that publishes writes.
+permissions:
+  contents: read
+
+jobs:
+  # A tag is new, vMAJOR.MINOR.PATCH or, for a pre-release, vMAJOR.MINOR.PATCH-beta.N with N from
+  # 1, on a commit of main whose Cargo manifests, outside the test Guests, have the version
+  # MAJOR.MINOR.PATCH.
+  tag:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+          CREATED: ${{ github.event.created }}
+        run: |
+          if [[ $CREATED != true ]]; then
+            echo "::error::$TAG existed before this push: a tag never moves, and a fix takes the next number"
+            exit 1
+          fi
+          if [[ ! $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::$TAG is neither vMAJOR.MINOR.PATCH nor vMAJOR.MINOR.PATCH-beta.N"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::$TAG is not on main"
+            exit 1
+          fi
+          version=${TAG#v}
+          python3 - "${version%%-*}" <<'EOF'
+          import subprocess
+          import sys
+          import tomllib
+
+          version = sys.argv[1]
+          paths = subprocess.run(
+              ["git", "ls-files", "-z", ":(glob)**/Cargo.toml"], check=True, capture_output=True, text=True
+          ).stdout.split("\0")
+          wrong = []
+          for path in filter(None, paths):
+              if "/test-guests/" in path:
+                  continue
+              with open(path, "rb") as file:
+                  manifest = tomllib.load(file)
+              # A package without a version has 0.0.0; one may take its workspace's.
+              package = manifest.get("package")
+              if package is not None:
+                  value = package.get("version")
+                  inherited = isinstance(value, dict) and value.keys() == {"workspace"} and value["workspace"] is True
+                  if value != version and not inherited:
+                      wrong.append(f"{path}: the package's version is {value!r}")
+              workspace = manifest.get("workspace", {}).get("package", {})
+              if "version" in workspace and workspace["version"] != version:
+                  wrong.append(f"{path}: the workspace's version is {workspace['version']!r}")
+          for message in wrong:
+              print(f"::error::{message}, not {version}")
+          sys.exit(1 if wrong else 0)
+          EOF
+
+  # Each EIF, which the end-to-end tests run and the release publishes.
+  eif:
+    uses: ./.github/workflows/nitro-eif.yml
+    with:
+      upload: true
+
+  # The release's files: each zkVM's EIF under a name of its own, and their SHA-256 as the commit
+  # holds them.
+  assets:
+    needs: eif
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Download the EIFs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: eif-*
+
+      - name: Name the EIFs
+        run: |
+          mkdir assets
+          for zkvm in risc0 sp1; do
+            cp "eif-$zkvm/zkvm-tee-nitro-enclave.eif" "assets/zkvm-tee-$zkvm-nitro-enclave.eif"
+            sed "s/ zkvm-tee-nitro-enclave\.eif\$/ zkvm-tee-$zkvm-nitro-enclave.eif/" "nitro/$zkvm/eif.sha256"
+          done > assets/SHA256SUMS
+          cd assets && sha256sum --check SHA256SUMS
+
+      - name: Upload the release's files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets
+          path: assets
+          if-no-files-found: error
+          retention-days: 1
+
+  # Built once, as its packages are those of Ubuntu's archive when it is built: the end-to-end
+  # tests run this image, and the release pushes it.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Build the QEMU tools' image
+        run: make qemu-image && docker save --output qemu-image.tar zkvm-tee-qemu
+
+      - name: Upload the QEMU tools' image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qemu-image
+          path: qemu-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  ci:
+    needs: [eif, image]
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  publish:
+    needs: [tag, assets, ci]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release
+      packages: write # the image
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/zkvm-tee-qemu:${{ github.ref_name }}
+
+    steps:
+      # Pushed again, the image under the tag would no longer be the one that a release names. The
+      # list holds drafts too, which a run that failed in `gh release create` leaves.
+      - name: Check that the tag has no release
+        run: |
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          if ! jq --exit-status --arg tag "$TAG" 'all(.[][]; .tag_name != $tag)' releases.json > /dev/null; then
+            echo "::error::$TAG has a release, published or draft"
+            exit 1
+          fi
+
+      - name: Download the release's files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assets
+          path: assets
+
+      - name: Download the QEMU tools' image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qemu-image
+
+      - name: Push the QEMU tools' image
+        id: image
+        run: |
+          docker load --input qemu-image.tar
+          docker tag zkvm-tee-qemu "$IMAGE"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker push "$IMAGE"
+          reference=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "digest=${reference#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          tree="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
+          # One line for each paragraph: GitHub shows each line break of a release's notes.
+          cat > notes.md <<EOF
+          The enclave images for AWS Nitro Enclaves, built from this tag with the PCRs and SHA-256 that it commits: \`zkvm-tee-risc0-nitro-enclave.eif\` for RISC Zero, and \`zkvm-tee-sp1-nitro-enclave.eif\` for SP1. [\`nitro/README.md\`]($tree/nitro/README.md#current-measurements) gives their measurements, and \`SHA256SUMS\` their SHA-256. Use them with the command line and the contracts of this tag ([releases]($tree/README.md#releases)).
+
+          The image of the [QEMU test tools]($tree/tools/qemu/README.md), \`$IMAGE\` (\`$DIGEST\`), runs an EIF as an enclave in QEMU, with an NSM that signs under the simulation root: its documents prove nothing.
+          EOF
+          flags=()
+          if [[ $TAG == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          # GitHub appends notes on the merged pull requests to notes.md. The title is given, as the
+          # API does not document the one that it would generate.
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --generate-notes \
+            "${flags[@]}" assets/*

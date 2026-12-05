@@ -1,8 +1,9 @@
 # Development
 
 This guide covers the repository's layout, the prerequisites, an enclave in QEMU, the checks, the
-builds, the differential tests, and updates to new zkVM and kernel releases. The [project
-overview](../README.md#guides) lists the other guides. Run the commands from the repository root.
+builds, the differential tests, updates to new zkVM and kernel releases, and zkvm-tee's releases.
+The [project overview](../README.md#guides) lists the other guides. Run the commands from the
+repository root.
 
 ## Repository layout
 
@@ -349,3 +350,21 @@ To update the kernel:
    its console with the current release's.
 5. Update the measurement as for any change to an EIF's inputs, and for running deployments follow
    the [image migration procedure](NITRO.md#when-the-image-changes).
+
+## Releases
+
+A version tag on a commit of `main` publishes a release: `vMAJOR.MINOR.PATCH`, or
+`vMAJOR.MINOR.PATCH-beta.N`, with N from 1, for a pre-release. The Cargo manifests, outside the
+test Guests, have its version without the suffix, `0.1.0` for `v0.1.0-beta.N`; the version is an
+input of the EIFs, so a new one can change their measurements. Tag a commit whose EIFs passed
+`make nitro-e2e` on a Nitro instance, KMS sealing included, which CI cannot run. A tag is never
+moved or deleted: a fix takes the next number.
+
+For a tag, the [release workflow](../.github/workflows/release.yml) checks the tag, builds both
+EIFs from an empty store and checks them against the committed PCRs and SHA-256, builds the QEMU
+tools' image, and runs [CI](../.github/workflows/ci.yml) with the end-to-end tests on those EIFs
+and that image. It then pushes the image to `ghcr.io/datachainlab/zkvm-tee-qemu:TAG`, and
+publishes the release, a pre-release for a `-beta.N` tag, with each zkVM's EIF,
+`zkvm-tee-ZKVM-nitro-enclave.eif`, and their `SHA256SUMS`. Run by hand, or for a pull request that
+changes the workflows that it runs, it does the same, but checks no tag and publishes nothing. A
+tag runs the workflow of its own commit: run the workflow on `main` before tagging.
