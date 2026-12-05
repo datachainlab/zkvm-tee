@@ -1,7 +1,7 @@
 //! Which test Guests a builder builds: all of them, or those that its arguments name.
 use anyhow::{Result, ensure};
 
-/// The Guests of `guests`, each a package's name and its directory's, that `names` choose, in
+/// The Guests of `guests` (each a package's name and its directory's) that `names` choose, in
 /// the order of `guests`: all of them when there is no name. Every name must be a Guest's
 /// package or directory, and that is checked before anything is built: a name of no Guest
 /// would build nothing, and leave an earlier build's files as the result.

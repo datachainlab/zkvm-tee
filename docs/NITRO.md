@@ -45,7 +45,7 @@ instance needs no Ethereum operations: `cargo install --locked --path cli --no-d
 From the repository root, `make eif` produces the deployable image of each zkVM, in
 `nitro/build/risc0/` and `nitro/build/sp1/` ([Building the EIF](../nitro/README.md)).
 
-Build the CLI on the parent or on a system whose executable ABI it supports. Copy
+Build the CLI on the parent, or on a system whose executables the parent can run. Copy
 `zkvm-tee-nitro-enclave.eif` and `describe-eif.json` from the directory of the zkVM you will run
 to the parent. Review the expected PCRs independently of the machine that will host the enclave.
 Computing a measurement from an untrusted build's metadata does not establish that it is an
@@ -64,10 +64,10 @@ nitro-cli run-enclave --eif-path zkvm-tee-nitro-enclave.eif \
 
 Keep the enclave ID from `run-enclave` for teardown. The CLI connects to
 the chosen CID on port 5005. Wait until `zkvm-tee nitro status vsock:16:5005` reports
-`the enclave waits for Init` (a nonzero exit status).
+`the enclave is waiting for Init` (a nonzero exit status).
 
 To keep the same signer across boots, use [KMS sealing and restoration](#seal-a-signing-key-with-kms).
-For a key that lasts only for this enclave's lifetime, initialize it with this command:
+For a key that lasts only for this enclave's lifetime, initialize the enclave with this command:
 
 ```sh
 zkvm-tee nitro init vsock:16:5005 --measurement DIGEST --document generation.cbor
@@ -236,16 +236,16 @@ each zkVM's enclave runs and refuses ([RISC Zero](HOW_IT_WORKS.md#risc-zero),
 
 The command prints the image ID, journal, claim, seal, signer, and execution statistics. It
 checks that the returned receipt matches the journal, and with `--signer ADDRESS` (as `identity`
-prints it) that this key signed it; it prints nothing of an answer that fails these checks, and
+prints it) that this key signed it; it prints nothing from an answer that fails these checks, and
 writes none of its files. It does not admit that key or verify a RISC Zero proof. A consuming
-application must enforce its own expected image ID, current signer policy, and a zkVM proof of the
-same statement
+application must enforce its own expected image ID and current signer policy, and require a zkVM
+proof of the same statement
 ([integrate receipt verification](../contracts/README.md#integrate-receipt-verification)).
 `--claim-document FILE` also writes the
 [claim document](SECURITY.md#1-the-statement-being-authenticated), which attests the claim
 without the signing key.
 
-An SP1 enclave takes `--zkvm sp1`. Its program reads one buffer per `sp1_zkvm::io::read`, each
+For an SP1 enclave, pass `--zkvm sp1`. Its program reads one buffer per `sp1_zkvm::io::read`, each
 given with `--stdin` in order, and takes no arguments or environment:
 
 ```sh
@@ -262,7 +262,8 @@ enclave's [release](../README.md#supported-zkvm-releases)
 For scripts, `init`, `identity`, `status` and `attest` take `--json`: they print one JSON object
 with the same values on stdout, such as `image_id`, `journal`, `claim`, `seal`, `signer` and
 `nodes` for a RISC Zero `attest`, or `program_vkey` and `public_values` for SP1's, and the files
-they wrote with their sizes. Notes for a person, such as an unadmitted signer, go to stderr.
+they wrote with their sizes. Notes for a person, such as a warning about an unadmitted signer, go
+to stderr.
 
 For composition across enclaves, export a peer claim from a checked execution and provide it
 to a parent Guest that declares the corresponding assumption:
@@ -279,7 +280,7 @@ CID 17; the two must have the same measurement. The peer file carries the NSM cl
 claim digest, and evidence time. It is separate from the signing key's generation document. An
 SP1 peer file also carries the child's statement, its verifying key and public-values digest,
 which the parent's `verify_sp1_proof` names; each zkVM's `attest` reads only its own zkVM's peer
-files. A verifier judges the peer's evidence by the registry's current `maxAgeMs`, so with a
+files. A verifier checks the peer's evidence against the registry's current `maxAgeMs`, so with a
 finite key lifetime a peer claim does not stay usable indefinitely
 ([expiry, revocation and updates](SECURITY.md#8-expiry-revocation-and-updates)).
 
@@ -353,8 +354,8 @@ in `Retry-After`.
 
 ## Execution limits
 
-The image fixes these limits, and no request can raise them. An execution past one fails without
-a receipt.
+The image fixes these limits, and no request can raise them. An execution that exceeds one fails
+without a receipt.
 
 | Limit | RISC Zero | SP1 |
 | --- | --- | --- |
@@ -372,7 +373,7 @@ on all executions of a request concern callers of the library that compose
 [local children](SECURITY.md#local-children).
 
 A request and its answer are each at most 128 MiB. An enclave executes as many requests at once
-as it has vCPUs, answers any other that it is busy, and keeps at most 64 connections open.
+as it has vCPUs, refuses any other as busy, and keeps at most 64 connections open.
 
 ### Worker memory
 
@@ -391,19 +392,19 @@ work on a request stays within the enclave's fixed [request limits](#execution-l
 
 - SP1's Guest memory bound (1 GiB) counts the words a Guest writes, not the memory that SP1's
   executor allocates for them, which can be far more.
-- When the enclave runs out of RAM, its kernel ends workers before the coordinator, whatever
+- When the enclave runs out of RAM, its kernel kills workers before the coordinator, whatever
   their sizes, the one that holds the most memory first; a worker marks itself for this as it
-  starts, before it reads its request. The request of an ended worker fails without a receipt,
-  and the coordinator goes on. Only when the RAM runs out and no marked worker is left to end
-  can the kernel end the coordinator; the enclave then stops serving.
+  starts, before it reads its request. The request of a killed worker fails without a receipt,
+  and the coordinator goes on. Only when the RAM runs out and no marked worker is left to kill
+  can the kernel kill the coordinator; the enclave then stops serving.
 - A 4096 MiB enclave leaves one worker about 3.7 GiB; workers that run at once share it.
 - A worker takes more than its Guest's memory: RISC Zero's worker for 64 MiB of Guest memory
   needs a data limit above 64 MiB, and 256 MiB suffices.
 
 Size `--memory`, and the number of requests you send to one enclave at once, for the executions
 that may run together, besides the coordinator; with data limits, allow for their sum and for
-each worker's memory outside its limit. A request that fails for lack of memory returns no
-receipt. Send it again, alone if needed. If the coordinator stops, start a new enclave and
+each worker's memory outside its limit. Send a request that fails for lack of memory again,
+alone if needed. If the coordinator stops, start a new enclave and
 [restore the expected signer](#first-boot-and-restoration) if its key was sealed.
 
 ## Replace a signing key
@@ -527,7 +528,6 @@ An empty `FILE.lock` is normal after success.
    [Reconcile its KMS request](#identify-a-key-left-by-an-interrupted-boot).
 3. To retry creation after step 2 in the surviving directory, stop all writers, archive the
    record, move any leftover pending file aside and truncate the lock file in place.
-   Leave the lock file at its original path.
 
 ## Teardown and key retirement
 
@@ -553,8 +553,9 @@ scheduling deletion. It needs `kms:DescribeKey` and `kms:ScheduleKeyDeletion`.
 Under the enclave's fixed key policy, scheduling deletion immediately prevents future
 restoration and cannot be cancelled. Alert on successful `ScheduleKeyDeletion` events for
 keys still needed by a deployment. Running enclaves can still sign, so their health checks
-will not detect the loss of restoration. Use [registry controls](../contracts/README.md#expiry-and-policy-changes)
-to stop receipt acceptance. [KMS events in CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html).
+will not detect that the signer can no longer be restored. Use
+[registry controls](../contracts/README.md#expiry-and-policy-changes) to stop receipt acceptance.
+[KMS events in CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html).
 
 ### Identify a key left by an interrupted boot
 

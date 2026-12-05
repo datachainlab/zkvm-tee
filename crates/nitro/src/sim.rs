@@ -57,7 +57,7 @@ pub const ROOT_SEED: [u8; 48] = [0x5a; 48];
 pub const ROOT_CERTIFICATE: &[u8] = include_bytes!("../assets/simulation_root.der");
 const ROOT_NAME: &str = "CN=zkvm-tee simulation root,O=zkvm-tee";
 const LEAF_NAME: &str = "CN=zkvm-tee simulated enclave,O=zkvm-tee";
-/// The simulation root's validity: 1970-01-01 to 2049-12-31, the end of UTC time.
+/// The simulation root's validity: 1970-01-01 to 2049-12-31, the last date that `UTCTime` encodes.
 #[cfg(test)]
 const ROOT_VALIDITY_S: (u64, u64) = (0, 2_524_607_999);
 /// How long the NSM's leaf certificates last.

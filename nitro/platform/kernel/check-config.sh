@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Usage: check-config.sh TREE CONFIG DEFAULTS FRAGMENT...
-# Holds a kernel configuration (CONFIG), made from the fragments with the release's sources
-# (TREE), to them and to the release's defaults with the fragments' settings (DEFAULTS, from
-# olddefconfig). Every line of a fragment that names a setting must be one, in Kconfig's form, of
-# a setting that the release declares, and hold in CONFIG. A setting that DEFAULTS turns on, and
+# Checks a kernel configuration (CONFIG), made from the fragments with the release's sources
+# (TREE), against them and the release's defaults with the fragments' settings (DEFAULTS, from
+# olddefconfig). Every line of a fragment that names a setting must be, in Kconfig's form, a
+# setting that the release declares, and hold in CONFIG. A setting that DEFAULTS turns on, and
 # every x86 CPU mitigation that the release declares (MITIGATION_*), whatever its default and
 # whether or not what it depends on is built, may be off only where a fragment turns it off, so
 # that what a new release adds or turns on is not lost unnamed, to allnoconfig or to a dependency
@@ -16,14 +16,14 @@ defaults=$3
 shift 3
 status=0
 # The settings that the release declares, as a configuration names them, from its Kconfig files.
-# Kconfig takes a name that only a dependency mentions for a setting too, and does not warn of it.
+# Kconfig also treats a name that only a dependency mentions as a setting, and does not warn of it.
 declaration='s/^[[:space:]]*(menu)?config[[:space:]]+([A-Za-z0-9_]+).*$/CONFIG_\2/p'
 declare -A declared
 while IFS= read -r symbol; do
   declared[$symbol]=1
 done < <(find "$tree" -name 'Kconfig*' -type f -exec sed -En "$declaration" {} +)
 for fragment in "$@"; do
-  # merge_config.sh joins the fragments as they are, and a last line without its end would not be
+  # merge_config.sh joins the fragments as they are, and a last line without a newline would not be
   # read below.
   if [[ -n $(tail -c 1 "$fragment") ]]; then
     echo "$fragment: its last line has no line end" >&2
@@ -47,7 +47,7 @@ for fragment in "$@"; do
         fi
         ;;
       *)
-        # Kconfig takes a line that is not a setting in its form for a comment, or refuses it.
+        # Kconfig treats a line that is not a setting in its form as a comment, or refuses it.
         if [[ $line =~ ^(#[[:space:]]*)?CONFIG_ ]]; then
           echo "$fragment: names a setting but is not one: $line" >&2
           status=1

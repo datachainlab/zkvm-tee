@@ -2,7 +2,7 @@
 
 /// The `VERIFIER_HASH` of SP1's `SP1VerifierGroth16` for the SP1 release that the enclave
 /// executes: the SHA-256 of its Groth16 verifying key, whose first four bytes begin the prover's
-/// Groth16 proofs. SP1's workspace tests compare it and [`GROTH16_VK_ROOT`] with the pinned
+/// Groth16 proofs. The SP1 workspace's tests compare it and [`GROTH16_VK_ROOT`] with the pinned
 /// crates.
 pub const GROTH16_VERIFIER_HASH: [u8; 32] = [
     0x43, 0x88, 0xa2, 0x1c, 0x68, 0x7f, 0xdd, 0x5f, 0x21, 0x8d, 0x7e, 0x3d, 0x13, 0x19, 0x0c, 0xac,

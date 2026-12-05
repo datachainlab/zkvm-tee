@@ -172,7 +172,8 @@ fn sealing() -> Sealing {
     }
 }
 
-/// A test server that exercises the KMS relay during boot. The coordinator tests sealed replies.
+/// A test server that exercises the KMS relay during boot; the coordinator's tests cover sealed
+/// replies.
 fn signing_enclave() -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

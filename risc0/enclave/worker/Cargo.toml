@@ -1,6 +1,6 @@
 [package]
 build                  = false
-description            = "Confined execution worker for the zkvm-tee enclave"
+description            = "Confined execution worker for zkvm-tee's RISC Zero enclave"
 edition.workspace      = true
 name                   = "zkvm-tee-risc0-worker-bin"
 publish.workspace      = true

@@ -1,4 +1,4 @@
-# Builds the enclave's kernel of a complete configuration (config.nix makes one), which the build
+# Builds the enclave's kernel from a complete configuration (config.nix makes one), which the build
 # must leave as it is. A fixed build time, user, host and version keep the image a function of the
 # sources and the configuration.
 {

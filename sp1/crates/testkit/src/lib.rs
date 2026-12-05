@@ -2,8 +2,7 @@
 //! zkvm-tee's SP1 verifier contracts ([`model`]), shared by tests and the differential tool. Not
 //! part of the library.
 //!
-//! Build the Guests first:
-//! `cargo run --manifest-path sp1/test-guests/builder/Cargo.toml --locked --release`.
+//! Build the Guests first: `make sp1-test-guests`.
 //! `ZKVM_TEE_SP1_TEST_GUESTS` overrides the default `target/sp1-test-guests`.
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -33,9 +32,9 @@ pub fn guest_dir() -> PathBuf {
     )
 }
 
-/// The ELF next to its build record, if its SHA-256 is the record's. The record's path is where
-/// the builder wrote it; reading the ELF from `dir` lets a copy of the directory be used on
-/// another machine, such as a GPU host for the differential tool.
+/// The ELF next to its build record, if its SHA-256 is the record's. The record's `elf.path` is
+/// where the builder wrote it; reading the ELF from `dir` lets a copy of the directory be used
+/// on another machine, such as a GPU host for the differential tool.
 fn load(dir: &Path, name: &str) -> Arc<[u8]> {
     let record: serde_json::Value = serde_json::from_slice(
         &fs::read(dir.join(format!("{name}.json"))).expect("test Guest build record"),

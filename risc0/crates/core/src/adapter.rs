@@ -3,7 +3,7 @@
 //!
 //! An adapter is the release's code in the coordinator. The core relies on it for what only
 //! that code defines: a program's image ID ([`Adapter::load`]), and the two digests that it
-//! derives of an execution with the release's types ([`RecordedOutput::digest`],
+//! derives from an execution with the release's types ([`RecordedOutput::digest`],
 //! [`SessionClaim::unconditional`]). The checks do not derive them again: they compare what
 //! the adapter reports with each other, with the children's claims and with the `ok` claim,
 //! whose journal digest the core computes itself. No signed claim holds an execution's
@@ -57,7 +57,7 @@ impl fmt::Debug for Program {
 pub enum ProgramError {
     /// Neither a `ProgramBinary` nor an ELF this executor accepts.
     Binary(String),
-    /// A `ProgramBinary` with another kernel than this build's v1compat kernel.
+    /// A `ProgramBinary` with a kernel other than this build's v1compat kernel.
     Kernel,
     /// The ELF program headers ask for more memory than the limit.
     ImageSize { bytes: u64, max: u64 },
@@ -88,8 +88,8 @@ pub struct Observed {
     pub output: Option<RecordedOutput>,
     /// Every assumption the executor recorded, in order, including the keccak root.
     pub recorded: Vec<Recorded>,
-    /// The executor's session claim, or the name of its field that is pruned (`output`, also
-    /// for none, or `assumptions`).
+    /// The executor's session claim, or the name of its pruned field: `output` (also when the
+    /// claim has no output) or `assumptions`.
     pub session: Result<SessionClaim, &'static str>,
     /// The output digest the Guest wrote when it halted: the value the circuit proves.
     pub committed_output: Option<Digest>,
@@ -133,7 +133,7 @@ pub struct Recorded {
 
 /// The journal of an execution, and the digest of the output that the executor's record makes
 /// of it: `Output { journal, assumptions }` with the journal's digest and the declared
-/// assumptions, in order. The journal's digest is hashed here, once, for that output and for
+/// assumptions, in order. The journal's digest is computed here, once, for that output and for
 /// the `ok` claim, so both are of the journal that the enclave returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedOutput {

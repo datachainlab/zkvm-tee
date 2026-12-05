@@ -5,7 +5,7 @@
 //!   and zkVM Guests share it.
 //! - [`evidence`]: zkvm-tee's reading of a verified document.
 //! - `std`: [`NitroVerifier`], the `EvidenceVerifier` of `zkvm-tee-attest`.
-//! - `nsm`: [`NsmPlatform`], the `Platform` inside an enclave, which also tells the root of its
+//! - `nsm`: [`NsmPlatform`], the `Platform` inside an enclave, which also reports the root of its
 //!   NSM's documents.
 //! - `sim`: simulated enclaves for development (module `sim`): documents under a simulation root,
 //!   whose key is public. Only `sim` names that root.

@@ -17,13 +17,13 @@ const LOCKED: u16 = 16;
 /// How many bytes one `GetRandom` gives.
 const RANDOM: usize = 256;
 
-/// How an NSM fails, for tests of what an enclave does then. An enclave trusts its NSM's
+/// How an NSM fails, to test how an enclave reacts. An enclave trusts its NSM's
 /// answers, and has no defense against wrong ones; when its NSM fails, it must stop, and answer
 /// nothing that its NSM has not given it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// It answers each request that it reads with `InvalidArgument`: an error that the NSM's
-    /// driver never gives of itself and a working NSM does not give for an enclave's requests,
+    /// driver never gives on its own and a working NSM does not give for an enclave's requests,
     /// so that an enclave's report of it tells that the NSM answered.
     Errors,
     /// It has locked no PCR.
@@ -49,7 +49,7 @@ impl Nsm {
         }
     }
 
-    /// This NSM, failing so.
+    /// This NSM, failing with `fault`.
     #[must_use]
     pub fn failing(mut self, fault: Fault) -> Self {
         self.fault = Some(fault);

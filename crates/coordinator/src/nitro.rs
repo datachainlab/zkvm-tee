@@ -28,7 +28,7 @@ fn usage(name: &str) -> String {
     format!(
         "usage: {name} --port PORT --worker PATH
   --port    vsock port to listen on
-  --worker  the worker binary: each execution runs in a new, confined process of it"
+  --worker  the worker binary, run in a new, confined process for each execution"
     )
 }
 
@@ -107,7 +107,7 @@ impl Connect for Proxy {
 /// engine on the `--worker` binary, once the parent's `Init` has come; if it fails, `Init` is
 /// refused.
 /// # Errors
-/// Bad arguments, the platform, the listener, `Init`, the engine or the boot failed.
+/// The arguments are bad, or the platform, the listener, `Init`, the engine or the boot failed.
 pub fn run<E: Engine + 'static>(
     name: &str,
     engine: impl FnOnce(Worker) -> Result<E>,

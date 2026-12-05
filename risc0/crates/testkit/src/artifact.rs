@@ -12,7 +12,7 @@ pub struct Artifact {
 
 impl Artifact {
     /// Load `name.json` and the program beside it, `name.elf`, checking the record's schema and
-    /// name and the program's SHA-256. The record's own path is where the builder wrote the
+    /// name and the program's SHA-256. The record's `elf.path` is where the builder wrote the
     /// program; reading it from `directory` lets a copy of the directory be used elsewhere, and
     /// checks the file that the tests of that directory run.
     /// The recorded image ID selects expected results; the engine derives the executed ID.

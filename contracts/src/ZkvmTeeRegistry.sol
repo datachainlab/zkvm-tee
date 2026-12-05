@@ -45,9 +45,9 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     /// @dev Whether the registry accepts signing keys sealed with an AWS KMS data key.
     bool public immutable ACCEPTS_KMS_SEALED_KEYS;
     mapping(bytes32 measurement => bool) public isMeasurementAllowed;
-    /// @dev Evidence lifetime in milliseconds: evidence counts until its issue time plus this value,
-    /// saturating, so `type(uint64).max` means that it never expires. It is never zero. Applies to
-    /// new registrations and to peer evidence at every verification.
+    /// @dev Evidence lifetime in milliseconds: evidence is valid until its issue time plus this
+    /// value, saturating, so `type(uint64).max` means that it never expires. It is never zero.
+    /// Applies to new registrations and to peer evidence at every verification.
     uint64 public maxAgeMs;
     /// @dev While set, nothing registers and no signer is active. It shares the slot of `maxAgeMs`,
     /// which `isActive` reads anyway.
@@ -81,7 +81,7 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     error Expired(uint64 expiresAtMs, uint256 nowMs);
     /// @dev The key was revoked: it never registers again.
     error Revoked(address signer);
-    /// @dev The key registered already: a key registers once.
+    /// @dev The key is already registered: a key registers once.
     error AlreadyRegistered(address signer);
 
     constructor(address admin, uint64 maxAgeMs_, bool acceptsKmsSealedKeys_) {
@@ -185,7 +185,8 @@ abstract contract ZkvmTeeRegistry is AccessControl, IZkvmTeeRegistry {
     function isActive(address signer, uint64 peersOldestMs) external view override returns (bool) {
         Signer storage known = signers[signer];
         uint256 nowMs = block.timestamp * 1000;
-        // The key's own document was issued not after its registration. An unknown key expires at 0.
+        // The key's own document was issued no later than its registration. An unknown key expires
+        // at 0.
         return !paused && !known.revoked && nowMs < known.expiresAtMs && isMeasurementAllowed[known.measurement]
             && nowMs < _expiry(maxAgeMs, peersOldestMs);
     }

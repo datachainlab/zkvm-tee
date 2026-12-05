@@ -283,7 +283,7 @@ impl Deployment {
     }
 
     /// `Sp1TeeVerifier`'s outcome for `seal` now, which must be its model's on `model`.
-    fn judge_sp1_tee(
+    fn check_sp1_tee(
         &self,
         verifier: [u8; 20],
         model: &Registry,
@@ -305,7 +305,7 @@ impl Deployment {
 
     /// `Sp1ZkvmTeeVerifier`'s outcome for `seal` and `PUBLIC_VALUES` now, with the mock SP1
     /// verifier, which must be its model's on `model`.
-    fn judge_sp1_zkvm_tee(
+    fn check_sp1_zkvm_tee(
         &self,
         verifier: [u8; 20],
         model: &Registry,
@@ -540,7 +540,7 @@ fn zkvm_tee_documents_are_refused_as_the_policy_refuses_them() {
         })
     );
 
-    // A minute after the document was issued; it admits its key for five seconds.
+    // A minute after the document was issued; the policy admits its key for five seconds.
     deployment.advance(issued / 1000 + 60);
     let now_ms = deployment.now * 1000;
     let revert = deployment.try_register(GENERATION).unwrap_err();
@@ -814,8 +814,8 @@ fn registry_and_policy_reject_missing_report_data() {
 
 #[test]
 fn documents_of_protocol_2_are_refused_as_the_policy_refuses_them() {
-    // HELLO's report data is 64 bytes, a key binding and a challenge, whose first byte is no kind
-    // of zkvm-tee's.
+    // HELLO's report data is 64 bytes, a key binding and a challenge, whose first byte is not a
+    // zkvm-tee kind.
     let issued = issued_ms(HELLO);
     let mut deployment = Deployment::new(issued / 1000 - 100, HOUR_MS);
     deployment.allow(HELLO);
@@ -1185,7 +1185,7 @@ fn sp1_tee_cases(
 }
 
 #[test]
-fn seals_are_judged_as_the_rust_verifiers_judge_them() {
+fn seals_are_verified_as_the_rust_verifiers_verify_them() {
     let enclave = SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let stranger = SigningKey::from_bytes(&[8; 32].into()).unwrap();
     let Registered {
@@ -1245,14 +1245,14 @@ fn seals_are_judged_as_the_rust_verifiers_judge_them() {
             kinds.insert(std::mem::discriminant(&chain));
         }
         for (name, seal, values) in &sp1_tee_cases {
-            let chain = deployment.judge_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
+            let chain = deployment.check_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
             sp1_kinds.insert(std::mem::discriminant(&chain));
             if ["valid", "peers", "stale peers"].contains(name) {
                 sp1_peers.push((*name, chain));
             }
         }
         for (name, seal) in &sp1_zkvm_tee_cases {
-            let chain = deployment.judge_sp1_zkvm_tee(verifiers.sp1_zkvm_tee, &model, name, seal);
+            let chain = deployment.check_sp1_zkvm_tee(verifiers.sp1_zkvm_tee, &model, name, seal);
             sp1_kinds.insert(std::mem::discriminant(&chain));
         }
     }
@@ -1281,7 +1281,7 @@ fn seals_are_judged_as_the_rust_verifiers_judge_them() {
 }
 
 #[test]
-fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
+fn seals_stay_valid_without_expiry_as_in_the_rust_verifiers() {
     let enclave = SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let stranger = SigningKey::from_bytes(&[8; 32].into()).unwrap();
     let Registered {
@@ -1293,7 +1293,7 @@ fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
     } = register_everywhere(&enclave, NO_EXPIRY);
     let signer = address(enclave.verifying_key());
     assert_eq!(deployment.expires_at_ms(signer), NO_EXPIRY);
-    // Peer evidence of any age counts.
+    // Peer evidence of any age is accepted.
     let times = [
         PeerTimes {
             oldest_evidence_ms: issued_ms,
@@ -1309,8 +1309,8 @@ fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
     let mut outcomes = Vec::new();
     let mut sp1_outcomes = Vec::new();
     // The key's seals of the statement, whose verdicts depend on its age, at once and long after
-    // the certificates of every document ended. The other seals never reach the key:
-    // `seals_are_judged_as_the_rust_verifiers_judge_them` judges them.
+    // the certificates of every document expired. The other seals never reach the key:
+    // `seals_are_verified_as_the_rust_verifiers_verify_them` verifies them.
     let aging = ["valid", "peers", "stale peers"];
     for at in [deployment.now + 10, issued_ms / 1000 + 10 * 365 * 86_400] {
         deployment.advance(at);
@@ -1322,7 +1322,7 @@ fn without_expiry_seals_count_for_good_as_in_the_rust_verifiers() {
             outcomes.push((*name, chain));
         }
         for (name, seal, values) in sp1_cases.iter().filter(|(name, ..)| aging.contains(name)) {
-            let chain = deployment.judge_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
+            let chain = deployment.check_sp1_tee(verifiers.sp1_tee, &model, name, seal, values);
             sp1_outcomes.push((*name, chain));
         }
     }
@@ -1355,7 +1355,7 @@ fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
         ..
     } = register_everywhere(&enclave, HOUR_MS);
     // The key's seals of each zkVM's statement. The other seals never reach the key:
-    // `seals_are_judged_as_the_rust_verifiers_judge_them` judges them.
+    // `seals_are_verified_as_the_rust_verifiers_verify_them` verifies them.
     let valid = TeeReceipt::sign(
         &enclave,
         ok_claim_digest(IMAGE.into(), JOURNAL_DIGEST.into()),
@@ -1373,7 +1373,7 @@ fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
     );
     assert_eq!(Outcome::of_model(&before), Outcome::Accepted);
     assert_eq!(
-        deployment.judge_sp1_tee(
+        deployment.check_sp1_tee(
             verifiers.sp1_tee,
             &model,
             "valid",
@@ -1392,7 +1392,7 @@ fn revoking_a_key_stops_every_seal_as_in_the_rust_verifiers() {
     assert_eq!(chain, Outcome::of_model(&after));
     assert_ne!(chain, Outcome::Accepted);
     assert_ne!(
-        deployment.judge_sp1_tee(
+        deployment.check_sp1_tee(
             verifiers.sp1_tee,
             &model,
             "valid",
@@ -1465,11 +1465,11 @@ fn assert_receipt_acceptance(
         let seal = sp1_receipt.seal(&[]);
         let combined = sp1_receipt.seal(&sp1_inner.proof(PROGRAM_VKEY, PUBLIC_VALUES));
         assert_eq!(
-            deployment.judge_sp1_tee(verifiers.sp1_tee, model, "TEE", &seal, PUBLIC_VALUES),
+            deployment.check_sp1_tee(verifiers.sp1_tee, model, "TEE", &seal, PUBLIC_VALUES),
             expected
         );
         assert_eq!(
-            deployment.judge_sp1_zkvm_tee(verifiers.sp1_zkvm_tee, model, "both", &combined),
+            deployment.check_sp1_zkvm_tee(verifiers.sp1_zkvm_tee, model, "both", &combined),
             expected
         );
     }

@@ -22,7 +22,7 @@ in
       printf '%s' "$1" > config.json
       if jq -r --slurp --arg part "$2" -f ${./image-config.jq} config.json > got 2> error; then
         if ! printf "$3" | cmp -s - got; then
-          echo "image-config.jq wrote another $2 than $3 for $1" >&2
+          echo "image-config.jq wrote a $2 other than $3 for $1" >&2
           exit 1
         fi
       elif [ "$3" != refused ]; then

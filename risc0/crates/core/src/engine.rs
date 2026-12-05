@@ -257,7 +257,7 @@ impl<A: Adapter> Engine<A> {
                 stderr: observed.stderr,
             });
             // The answer carries the root's journal alone. A child's claim stands for it from
-            // here on, so its journal ends with this turn, before the next node runs.
+            // here on, so its journal is dropped in this iteration, before the next node runs.
             if i + 1 == nodes.len() {
                 journal = node_journal;
             }
@@ -474,7 +474,7 @@ mod tests {
         }
     }
 
-    /// `root(program 2) ⊢ [leaf(program 1), peer 0]`, and a chain of `length` nodes of program 1.
+    /// `root(program 2) ⊢ [leaf(program 1), peer 0]`.
     fn composed() -> AttestRequest {
         AttestRequest {
             programs: vec![Blob(vec![1]), Blob(vec![2])],
@@ -487,6 +487,7 @@ mod tests {
         }
     }
 
+    /// A chain of `length` nodes of program 1.
     fn chain(length: u32) -> AttestRequest {
         AttestRequest {
             programs: vec![Blob(vec![1])],

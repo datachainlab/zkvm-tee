@@ -14,7 +14,7 @@
 //! ends, after it has read the key's description: the role needs `kms:DescribeKey` and
 //! `kms:ScheduleKeyDeletion` for that, besides what sealing needs. With
 //! `ZKVM_TEE_NITRO_KEEP_KMS_KEYS` set, the tests leave the keys. Each test lists outstanding
-//! keys in its own `kms-keys-left.txt`. If it is interrupted, reconcile its original logs.
+//! keys in its own `kms-keys-left.txt`. If it is interrupted, reconcile KMS with its original logs.
 //! Runs have separate directories under Cargo's `tmp/e2e`, or use an unused absolute path
 //! specified by `ZKVM_TEE_E2E_RUN_DIR`.
 use crate::support::{
@@ -107,7 +107,7 @@ fn sealed_key_opens_only_for_its_own_eif() {
     }
 }
 
-/// `init --kms` signs nothing for an enclave of another image than `--measurement` names: an
+/// `init --kms` signs nothing for an enclave of an image that `--measurement` does not name: an
 /// enclave of each EIF, booted with the other EIF's measurement, has no KMS key created. Nor
 /// does `init` pass the enclave's requests to a signer elsewhere: the signer, which signs for
 /// the measurement that `init` names and so would refuse them itself, is asked nothing.
@@ -273,7 +273,7 @@ impl Image {
         (run, image)
     }
 
-    /// A new enclave of the image, once it waits for `init`.
+    /// A new enclave of the image, once it is waiting for `Init`.
     fn start(&self, run: &Run, label: &str) -> Enclave {
         let [cid, memory, cpus] = [
             ("ZKVM_TEE_NITRO_CID", "16"),
@@ -305,7 +305,7 @@ impl Image {
         loop {
             let status = run.cli(&["nitro", "status", &enclave.address]);
             let stderr = String::from_utf8_lossy(&status.stderr);
-            if stderr.contains("waits for Init") {
+            if stderr.contains("waiting for Init") {
                 return enclave;
             }
             assert!(

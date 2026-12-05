@@ -329,7 +329,7 @@ mod tests {
         ] {
             let honest = observation(b"out", &verified);
             cases.push((name, honest.clone(), verified.clone()));
-            // The chain of other children than the ones verified.
+            // The chain of children other than the ones verified.
             for (other, children) in [
                 (
                     "reordered",

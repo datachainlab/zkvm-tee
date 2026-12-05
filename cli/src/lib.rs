@@ -9,13 +9,13 @@
 //!
 //! Both zkVMs' enclaves and verifiers are supported. Every command that depends on the zkVM
 //! requires it, `--zkvm risc0` or `--zkvm sp1` ([`Zkvm`]): no command picks one by default.
-//! Each zkVM's verifier is deployed on a registry of its own.
+//! Each zkVM's verifier is deployed with a registry of its own.
 //!
-//! An enclave with a simulated NSM, as a test runs one in QEMU, makes Nitro documents under a
-//! simulation root whose key is public, so they prove nothing: anyone can make one, with any
-//! PCRs. Only `--simulation` verifies documents under that root, for development. In
-//! production, `--scheme registrar` trusts the registrar to verify every document under the AWS
-//! Nitro root. Likewise, only `--deploy-mock-zk-verifier` deploys a mock ZK verifier.
+//! An enclave with a simulated NSM, such as one that a test runs in QEMU, makes Nitro documents
+//! under a simulation root whose key is public, so they prove nothing: anyone can make one, with
+//! any PCRs. Only `--simulation` verifies documents under that root, for development, and only
+//! `--deploy-mock-zk-verifier` deploys a mock ZK verifier. In production, `--scheme registrar`
+//! trusts the registrar to verify every document under the AWS Nitro root.
 #[allow(clippy::all, clippy::pedantic)]
 #[cfg(feature = "ethereum")]
 #[path = "bindings.rs"]
@@ -194,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn sealing_needs_the_image_that_the_credentials_serve() {
+    fn kms_init_requires_a_measurement() {
         // Before it connects: the enclave at the address would have its KMS requests signed.
         let line = "nitro init vsock:16:5005 --document D --kms us-east-1 --sealed FILE";
         let cli = Cli::try_parse_from(["zkvm-tee"].into_iter().chain(line.split(' '))).unwrap();

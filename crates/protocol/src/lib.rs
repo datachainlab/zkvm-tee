@@ -152,7 +152,7 @@ pub trait Engine: Send + Sync {
     ) -> <Self::Zkvm as Zkvm>::Attested;
 }
 
-/// A request. The first variant, [`Request::Status`], and the second answer,
+/// A request. The first variant, [`Request::Status`], and the second response variant,
 /// [`Response::Error`], keep their place and fields in every version, so that a host and an
 /// enclave of different versions can tell each other so: an enclave answers the `Status` of
 /// another protocol with an `Error`. No request has to come first on a connection.
@@ -164,10 +164,10 @@ pub trait Engine: Send + Sync {
 #[serde(bound = "")]
 pub enum Request<Z: Zkvm> {
     /// The protocol check, then the enclave's load and counters. Before `Init`, the enclave
-    /// refuses it: it waits for `Init`.
+    /// refuses it: it is waiting for `Init`.
     Status { protocol: u16 },
     /// The first request to a booting enclave: how to seal its key, if at all. The enclave
-    /// answers with [`Response::Booted`], after any [`Response::Sign`]. Refused once it runs,
+    /// answers with [`Response::Booted`], after any [`Response::Sign`]. Refused once it is running,
     /// and refused before it obtains a key if `protocol` is not the enclave's.
     Init {
         protocol: u16,
@@ -201,7 +201,7 @@ pub struct Sealing {
 }
 
 /// A KMS request for the host to sign with AWS `SigV4`. The enclave builds the body, sends the
-/// signed request over its own TLS connection and reads the answer itself.
+/// signed request over its own TLS connection and reads the response itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KmsRequest {
     /// `CreateKey`, `GenerateDataKey` or `Decrypt`.
@@ -256,7 +256,7 @@ pub enum Response<Z: Zkvm> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Booted {
     /// The generation document: evidence that the enclave took once, when it generated its
-    /// key (or restored from the sealed key), naming the key's address. It is the enclave's
+    /// key (a restored key keeps its own), naming the key's address. It is the enclave's
     /// identity: its measurement and its signer, which a client admits by verifying it
     /// (`zkvm-tee-attest`). It is the key's only document, so its issue time starts the key
     /// lifetime. The host keeps it; the enclave does not serve it again.

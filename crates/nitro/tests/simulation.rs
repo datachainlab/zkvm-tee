@@ -532,7 +532,7 @@ fn revocation_disables_signers_and_blocks_registration() {
     let none = PeerTimes::NONE;
     assert!(registry.is_active(&signer, none, NOW));
 
-    // A registered key stops at once, and a key not registered yet is refused when it comes.
+    // A registered key is deactivated at once; a key not registered yet is refused when it comes.
     let later = address(unregistered.verifying_key());
     registry.revoke(&[signer, later]);
     assert!(!registry.is_active(&signer, none, NOW));
@@ -541,7 +541,7 @@ fn revocation_disables_signers_and_blocks_registration() {
         registry.register(&document(&unregistered), NOW),
         Err(RegisterError::Revoked(later))
     );
-    // A revoked key never registers again, before it would register twice.
+    // A revoked key never registers again: it is refused as revoked, not as already registered.
     assert_eq!(
         registry.register(&document(&registered), NOW),
         Err(RegisterError::Revoked(signer))

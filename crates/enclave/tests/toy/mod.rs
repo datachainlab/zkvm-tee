@@ -1,4 +1,4 @@
-//! A zkVM of no real machine, for the runtime's tests: a request names an input and the peers'
+//! A zkVM with no real machine, for the runtime's tests: a request names an input and the peers'
 //! claims, and its "execution" claims `keccak256(input || peer claims)`. The runtime's behaviour
 //! does not depend on the zkVM, so these tests need none.
 #![allow(dead_code)]
@@ -42,7 +42,7 @@ impl Zkvm for Toy {
 pub type Request = zkvm_tee_protocol::Request<Toy>;
 pub type Response = zkvm_tee_protocol::Response<Toy>;
 
-/// The peer claims an engine was given, by `resolve` call.
+/// The peer claims an engine was given, per `resolve` call.
 pub type Given = Arc<Mutex<Vec<Vec<Digest>>>>;
 
 /// Refuses an empty input and records the peer claims it is given. With `panics`, it panics

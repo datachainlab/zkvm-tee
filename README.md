@@ -3,11 +3,11 @@
 zkvm-tee runs supported RISC Zero and SP1 programs inside AWS Nitro Enclaves, a trusted execution
 environment (TEE), and returns a signed receipt of each execution: a TEE receipt. An application
 requires a TEE receipt together with a zkVM proof of the same public statement. This is
-two-factor verification, a multi-proof design that requires both.
+two-factor verification, a multi-proof design.
 
-A TEE receipt binds the program's identity to its public output. Nitro attestation binds its
-signing key to an enclave image that the verifier's policy permits. The TEE path authenticates
-execution through that environment instead of generating a ZK proof.
+A TEE receipt binds the program's identity to its public output. Nitro attestation binds the
+receipt's signing key to an enclave image that the verifier's policy permits. The TEE path
+authenticates execution through that environment instead of generating a ZK proof.
 
 ## Motivation
 
@@ -62,7 +62,7 @@ how zkvm-tee authenticates the corresponding statement through enclave execution
 - The host sees the inputs it submits. zkvm-tee provides no general confidential input channel,
   and per-request resource limits do not guarantee availability.
 - AWS Nitro is the only supported TEE platform. Each zkVM supports a defined execution subset;
-  [supported mechanisms](docs/HOW_IT_WORKS.md) describe the relevant restrictions.
+  the [mechanism guide](docs/HOW_IT_WORKS.md) describes the restrictions.
 
 Read the [security model](docs/SECURITY.md) before choosing trusted measurements or integrating
 receipts into an application.

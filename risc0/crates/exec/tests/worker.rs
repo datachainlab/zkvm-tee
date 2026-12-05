@@ -2,7 +2,7 @@
 //! `zkvm-tee-risc0-testkit`) and the separately built `zkvm-tee-risc0-worker-bin` package:
 //! `cargo test --manifest-path risc0/Cargo.toml -p zkvm-tee-risc0-exec --features execute --test worker --
 //! --include-ignored`.
-//! `ZKVM_TEE_RISC0_WORKER_BIN` selects the worker binary, including a wrapper that traces it;
+//! `ZKVM_TEE_RISC0_WORKER_BIN` selects the worker binary, which may be a wrapper that traces it;
 //! otherwise the enclave workspace's target is used.
 use std::{path::PathBuf, time::Duration};
 use zkvm_tee_risc0::Execution;

@@ -1,4 +1,4 @@
-//! Process protections installed before opening NSM, accepting requests or obtaining a key.
+//! Process protections installed before opening the NSM, accepting requests or obtaining a key.
 use anyhow::{Context, Result};
 use rustix::{
     io::Errno,
@@ -17,7 +17,7 @@ use std::io::{self, Write};
 /// A protection could not be installed.
 pub fn harden() -> Result<()> {
     set_dumpable_behavior(DumpableBehavior::NotDumpable)
-        .context("disable coordinator core dumps")?;
+        .context("disable the coordinator's core dumps")?;
     setrlimit(
         Resource::Core,
         Rlimit {
@@ -25,7 +25,7 @@ pub fn harden() -> Result<()> {
             maximum: Some(0),
         },
     )
-    .context("disable the coordinator core-file limit")?;
+    .context("set the coordinator's core-file limit to zero")?;
     disable_indirect_branch_speculation()
         .context("disable the coordinator's indirect branch speculation")?;
     std::panic::set_hook(Box::new(|_| {
@@ -38,11 +38,11 @@ pub fn harden() -> Result<()> {
 /// to the process (`PR_SPEC_FORCE_DISABLE`), as it does by default: the kernel then flushes the
 /// branch predictors when it switches between this process and another, and keeps the sibling
 /// hardware thread from steering this one's predictions while it runs, each where the processor
-/// gives it the means. A worker taken over by its Guest then cannot steer the coordinator's
-/// indirect branches toward code that leaks its key (Spectre v2 between processes). A kernel that
-/// applies neither protection answers `EPERM` (for each: not needed, no means of it, or off in the
+/// supports it. A worker taken over by its Guest then cannot steer the coordinator's indirect
+/// branches toward code that leaks its key (Spectre v2 between processes). A kernel that applies
+/// neither protection returns `EPERM` (for each: not needed, not supported, or off in the
 /// kernel's configuration or command line), one without the control `ENODEV` or `EINVAL`, and the
-/// coordinator goes on as the kernel runs it.
+/// coordinator goes on with the kernel's settings.
 fn disable_indirect_branch_speculation() -> rustix::io::Result<()> {
     match control_speculative_feature(
         SpeculationFeature::IndirectBranchSpeculation,

@@ -13,12 +13,12 @@ import {SafeCast} from "openzeppelin-contracts/contracts/utils/math/SafeCast.sol
 /// the payload are signed; with the rest fixed too, a document has one encoding besides its tag,
 /// and base/nitro-validator finds the signed payload at the same offset. The payload map is read field by
 /// field for the fields that `zkvm_tee_nitro::document` and `zkvm_tee_nitro::evidence` read:
-/// `user_data` is the report data, its kind, one byte, then the kind's values, and PCR0, PCR1 and
+/// `user_data` is the report data (its kind, one byte, then the kind's values), and PCR0, PCR1 and
 /// PCR2 are present; other PCRs, `public_key` and `nonce` are checked for their form only. Maps and
 /// arrays may have an indefinite length, as the NSM's payload map does; strings may not. The Rust
 /// reader takes some encodings that the NSM does not write and this one refuses, and the reverse;
 /// on a document that both take, they read the same values.
-// A document counts only whole, so the parser reverts at its first fault, in a loop or not.
+// A document is valid only as a whole, so the parser reverts at its first fault, in a loop or not.
 // forge-lint: disable-next-item(require-revert-in-loop)
 library NitroDocument {
     /// @dev zkvm-tee's reading of a document.

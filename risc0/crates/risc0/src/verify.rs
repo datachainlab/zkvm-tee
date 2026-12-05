@@ -9,7 +9,7 @@ use zkvm_tee_types::{Digest, Evidence, PeerTimes, TeeReceipt};
 /// Check that `receipt` is `signer`'s signature over `ReceiptClaim::ok(image_id, journal)`, that
 /// the signer is within its lifetime at `now_ms`, and that the current `policy` still allows its
 /// measurement and finds the peer evidence fresh (`zkvm_tee_attest::verify_receipt`). A cached
-/// signer does not bypass a later change to the measurement allow-list.
+/// signer does not bypass a later change to the measurement allowlist.
 /// # Errors
 /// See [`ReceiptCheckError`].
 pub fn verify_receipt(

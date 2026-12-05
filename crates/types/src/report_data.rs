@@ -1,5 +1,5 @@
 //! Report data: what a piece of platform evidence is for, and the values it binds. A key document
-//! names a signing key by its address, by which chains know a signer from `ecrecover`, and nothing
+//! names a signing key by its address, which chains recover with `ecrecover`, and nothing
 //! more: what the key signs, and how, is fixed by the enclave image, so the measurement names it.
 //! The host chooses at boot whether the enclave seals the key with KMS. The key document's kind
 //! records that choice. Peers admit a claim from its document alone. Only the enclave writes

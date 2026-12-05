@@ -1,5 +1,5 @@
-//! zkvm-tee for SP1, outside the enclave: what a receipt claims, the protocol's SP1 messages, and
-//! how a host builds them.
+//! zkvm-tee for SP1: what a receipt claims, the protocol's SP1 messages, and how a host builds
+//! them.
 //!
 //! - [`ProgramVKey`], [`public_values_digest`] and [`Statement`]: what an SP1 claim states, a
 //!   program by its verifying key that exits with code 0 and commits public values of that

@@ -48,7 +48,7 @@ risc0-prepare:
 	CARGO=$(CARGO) python3 risc0/fetch-zkrs.py $(CARGO_FLAGS)
 
 # Clippy checks each test Guest natively in a separate invocation to preserve its feature set;
-# it does not build Guest ELFs. Not every feature: the RISC Zero difftest's `cuda` only selects
+# it does not build Guest ELFs. It skips two features: the RISC Zero difftest's `cuda` only selects
 # RISC Zero's CUDA prover, with no code of its own, and the SP1 difftest's `groth16` needs Go 1.24
 # or later and libclang (see clippy-groth16).
 clippy: risc0-prepare
@@ -87,8 +87,8 @@ $(ZKVMS:%=%-test-binaries): %-test-binaries:
 
 # Tests marked `ignore` need the test Guest records: run `make test-guests` first. Each part also
 # runs alone, as CI runs them in separate jobs. The crates' features only add items, so the
-# combined features run every test; Clippy checks the base-only selections and the production
-# entries (`make lint`).
+# combined features run every test; Clippy checks the narrower feature sets and the enclaves'
+# production packages (`make lint`).
 test: shared-test risc0-test sp1-test
 
 # The shared libraries (the root workspace) and the QEMU tools, which depend on no zkVM.
@@ -110,7 +110,7 @@ sp1-test: sp1-test-binaries
 # a simulated NSM, `nitro serve` in front of them, and their verifiers on Anvil. It needs Docker,
 # the test Guest records (`make test-guests`) and Foundry's anvil; `.NOTPARALLEL` keeps the builds
 # before the run. The enclaves run in containers of the QEMU tools' image, or, with
-# ZKVM_TEE_QEMU_IMAGE empty, on the tools built here and this machine's QEMU.
+# ZKVM_TEE_QEMU_IMAGE empty, on locally built tools and this machine's QEMU.
 ZKVM_TEE_QEMU_IMAGE ?= zkvm-tee-qemu
 e2e: eif $(if $(ZKVM_TEE_QEMU_IMAGE),qemu-image,qemu-tools) qemu-e2e
 
@@ -119,13 +119,13 @@ qemu-image:
 	docker buildx build --load --tag $(or $(ZKVM_TEE_QEMU_IMAGE),zkvm-tee-qemu) \
 		--file tools/qemu/Dockerfile .
 
-# The same tools built here: the launcher, and rust-vmm's vhost-device-vsock with the
+# The same tools, built locally: the launcher, and rust-vmm's vhost-device-vsock with the
 # repository's change.
 VSOCK := tools/qemu/target/vsock/vhost-device-vsock
 qemu-tools: $(VSOCK)
 	$(CARGO) build --manifest-path tools/qemu/Cargo.toml --locked $(CARGO_FLAGS) --release
 
-# Fetched and built again only when the script, which names the revision, or the change is newer
+# Fetched and built again only when the script, which names the revision, or the patch is newer
 # than the binary.
 $(VSOCK): tools/qemu/vsock/build.sh tools/qemu/vsock/vhost-device-vsock.patch
 	sh tools/qemu/vsock/build.sh $(dir $@)

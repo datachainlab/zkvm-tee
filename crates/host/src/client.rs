@@ -32,7 +32,7 @@ impl fmt::Display for ClientError {
             Self::Frame(error) => write!(f, "{error}"),
             Self::Closed => f.write_str("the enclave closed the connection"),
             Self::Enclave(report) => write!(f, "enclave: {report}"),
-            Self::Unexpected(expected) => write!(f, "expected a {expected} response"),
+            Self::Unexpected(expected) => write!(f, "expected the {expected} response"),
         }
     }
 }
@@ -213,11 +213,11 @@ impl<Z: Zkvm, T: Transport<Z>> Client<T, Z> {
         }
     }
 
-    /// Boot a waiting enclave with an ephemeral key; its generation document, which the host
-    /// keeps: the enclave does not serve it again.
+    /// Boot a waiting enclave with an ephemeral key, and return its generation document for the
+    /// host to keep: the enclave does not serve it again.
     /// # Errors
-    /// Transport or enclave errors, including an enclave that runs already or speaks another
-    /// protocol.
+    /// Transport or enclave errors, including an enclave that is already running or speaks
+    /// another protocol.
     pub fn init(&mut self) -> Result<Evidence, ClientError> {
         let booted = self.init_sealed(None, &mut |_| Err("no KMS sealing was requested".into()))?;
         Ok(booted.document)
@@ -227,8 +227,8 @@ impl<Z: Zkvm, T: Transport<Z>> Client<T, Z> {
     /// signs the enclave's KMS requests (`SigV4`). A generated key comes back sealed, for the
     /// host to store and pass to later boots.
     /// # Errors
-    /// Transport or enclave errors, including an enclave that runs already or speaks another
-    /// protocol.
+    /// Transport or enclave errors, including an enclave that is already running or speaks
+    /// another protocol.
     pub fn init_sealed(
         &mut self,
         sealing: Option<Sealing>,
@@ -244,7 +244,7 @@ impl<Z: Zkvm, T: Transport<Z>> Client<T, Z> {
                 Response::Sign(kms) => {
                     let headers = sign(&kms).unwrap_or_else(|error| {
                         // The request is the enclave's text: printed as string literals. It
-                        // is said if it can be: the enclave is refused either way.
+                        // is printed if it can be: the enclave is refused either way.
                         let _ = writeln!(
                             io::stderr(),
                             "not signing the KMS {:?} request: {error:?}",
@@ -271,7 +271,7 @@ impl<Z: Zkvm, T: Transport<Z>> Client<T, Z> {
 
     /// The protocol check, then the enclave's load and counters.
     /// # Errors
-    /// Transport or enclave errors, including an enclave that waits for `Init` or speaks
+    /// Transport or enclave errors, including an enclave that is waiting for `Init` or speaks
     /// another protocol.
     pub fn status(&mut self) -> Result<StatusInfo, ClientError> {
         match self.call(Request::Status {

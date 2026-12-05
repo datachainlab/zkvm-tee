@@ -20,7 +20,7 @@ const GENERATION: &[u8] = include_bytes!("data/nitro-generation.cbor");
 /// --debug-mode`).
 const DEBUG_GENERATION: &[u8] = include_bytes!("data/nitro-debug-generation.cbor");
 const DEBUG_SIGNER: &str = "d8c2309a592a4362cf0e655951ad143b92bbc7a4";
-/// `Measurement::Nitro` of three zero PCRs, the registry's `DEBUG_MEASUREMENT`.
+/// `Measurement::Nitro` of three zero PCRs, the contract tests' `Fixtures.DEBUG_MEASUREMENT`.
 const DEBUG_MEASUREMENT: &str = "32eb126dc2f652c267e5be3d6cfaf673791c8941a7c48b330033f0d8e8ce1e7e";
 const MEASUREMENT: &str = "981f743a6964afc1fa2a0b66992113411afe7406c82a7ca3d793adc359e3c84b";
 const SIGNER: &str = "a416c7f667da77be90357b1e41c2a5f0496e12fc";
@@ -59,7 +59,7 @@ fn policy() -> Policy {
 fn generation_document_binds_signer_and_measurement() {
     let verifiers = Verifiers::default().with(NitroVerifier::default());
     let generation = nitro(GENERATION);
-    // Judged at its issue time, the document admits the key after its leaf expired, for the
+    // Verified at its issue time, the document admits the key after its leaf expired, for the
     // key lifetime.
     let not_after = document::verify(GENERATION).unwrap().not_after_ms;
     assert_eq!(not_after, LEAF_NOT_AFTER_MS);
@@ -153,7 +153,7 @@ fn kms_sealed_document_identifies_signer_and_sealing_method() {
 }
 
 #[test]
-fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
+fn nitro_validator_registers_the_key_only_while_its_certificates_are_valid() {
     struct CountingVerifier(Arc<AtomicUsize>);
 
     impl EvidenceVerifier for CountingVerifier {
@@ -177,14 +177,14 @@ fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
         .unwrap()
     };
     let signer: [u8; 20] = hex::decode(SIGNER).unwrap().try_into().unwrap();
-    // `ZkvmTeeNitroValidatorRegistry` checks the chain at the block's time: until the leaf ends.
+    // `ZkvmTeeNitroValidatorRegistry` checks the chain at the block's time: until the leaf expires.
     let nitro_validator = || registry().checking_certificates_at_registration();
     assert_eq!(
         nitro_validator().register(&generation, LEAF_NOT_AFTER_MS),
         Ok(signer)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    // The certificate check still precedes measurement admission, as in scheme C.
+    // The certificate check still precedes measurement admission, as in that registry.
     let mut disallowed = nitro_validator();
     disallowed.disallow_measurement(MeasurementDigest::from(bytes32(MEASUREMENT)));
     assert_eq!(
@@ -194,7 +194,7 @@ fn with_scheme_c_the_key_registers_only_while_its_certificates_are_valid() {
             now_ms: LEAF_NOT_AFTER_MS + 1_000
         })
     );
-    // Registrars judge the chain at the document's time, so the key registers for its lifetime.
+    // Registrars verify the chain at the document's time, so the key registers for its lifetime.
     assert_eq!(
         registry().register(&generation, LEAF_NOT_AFTER_MS + 1_000),
         Ok(signer)

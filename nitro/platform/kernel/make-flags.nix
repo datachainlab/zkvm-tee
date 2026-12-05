@@ -1,5 +1,5 @@
 # The make flags of the kernel's configuration and build, which must be the same: the configuration
-# records the compiler's version. As nixpkgs' own kernels, the kernel is compiled and linked with
+# records the compiler's version. Like nixpkgs' own kernels, the kernel is compiled and linked with
 # the unwrapped compiler and linker, and only the host's tools with the wrapped ones: the wrappers
 # add flags of their own, such as a run path into the derivation's output on the vDSO, a shared
 # object inside the image.

@@ -2,7 +2,7 @@
 //! contracts of base/nitro-validator, deployed from their own build, verify zkvm-tee's own
 //! generation document and its certificate chain onchain, and the key registers exactly as
 //! `Registry::checking_certificates_at_registration` registers it: while the chain is valid at the
-//! block's time, and not after its leaf ended. The hints come from nitro-validator's collector, run
+//! block's time, not after its leaf expired. The hints come from nitro-validator's collector, run
 //! in `eth_call`, and every one equals what `zkvm-tee-p384-hints`, which the command line uses,
 //! computes for the same signature.
 use alloy_primitives::{Address, B256, Bytes, keccak256};
@@ -327,7 +327,7 @@ fn pcrs(document: &[u8]) -> [[u8; 48]; 3] {
     [pcrs[&0], pcrs[&1], pcrs[&2]]
 }
 
-/// Scheme C in the model, with a key lifetime of a day.
+/// The `nitro-validator` scheme in the model, with a key lifetime of a day.
 fn model() -> Registry {
     let [pcr0, pcr1, pcr2] = pcrs(GENERATION);
     let policy = Policy {
@@ -390,7 +390,7 @@ fn zkvm_tee_documents_register_onchain_as_the_model_registers_them() {
 }
 
 #[test]
-fn after_the_leaf_ends_neither_registers() {
+fn registration_fails_onchain_and_in_the_model_after_the_leaf_expires() {
     let issued_ms = document::parse(GENERATION).unwrap().timestamp_ms;
     let not_after_ms = document::verify(GENERATION).unwrap().not_after_ms;
     let mut deployment = Deployment::new(issued_ms / 1000 - 100, DAY_MS);

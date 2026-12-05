@@ -297,7 +297,7 @@ impl<A: Adapter> Engine<A> {
                 stderr: observation.stderr,
             });
             // The answer carries the root's public values alone. A child's claim stands for
-            // them from here on, so they end with this turn, before the next node runs.
+            // them from here on, so they are dropped in this iteration, before the next node runs.
             if i + 1 == nodes.len() {
                 public_values = observation.public_values;
             }

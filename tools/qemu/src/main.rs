@@ -1,4 +1,4 @@
-//! Test tools that run an enclave's EIF in QEMU, which has no NSM that signs for the AWS Nitro
+//! Test tools that run an enclave's EIF in QEMU, which has no NSM that signs under the AWS Nitro
 //! root. The EIF is the one that Nitro runs; what differs is outside it:
 //!
 //! - `eif` takes from an EIF what QEMU boots: the kernel, its command line and the initrd.
@@ -26,10 +26,10 @@ const USAGE: &str = "usage:
         --accel kvm|tcg    (kvm if this user can open /dev/kvm)
         --memory MIB       (4096)
         --cpus NUMBER      (2)
-        --fault FAULT      for a test of what the enclave does then: nsm-errors (its NSM answers
+        --fault FAULT      to test how the enclave reacts: nsm-errors (its NSM answers
                            every request with an error), unlocked-pcrs (its NSM has locked no
                            PCR), broken-signatures (its NSM's documents do not verify) or
-                           virtio-rng (a second hardware RNG, which its kernel must not take)
+                           virtio-rng (a second hardware RNG, which its kernel must not use)
   zkvm-tee-qemu eif EIF DIRECTORY
       Write the EIF's kernel, cmdline and initrd into DIRECTORY, and print its PCRs.
   zkvm-tee-qemu nsm EIF SOCKET

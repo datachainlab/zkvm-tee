@@ -67,7 +67,7 @@ impl Eif {
         }
     }
 
-    /// PCR0 to PCR2 as the NSM reports them of an enclave that booted this image. Each is a
+    /// PCR0 to PCR2 as the NSM reports them for an enclave that booted this image. Each is a
     /// register of zeros extended with one SHA-384 digest: of the whole image, of the kernel
     /// with its command line and the first ramdisk, and of the other ramdisks.
     #[must_use]
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn parts_and_their_measurement() {
+    fn parse_extracts_boot_parts_and_their_pcrs() {
         let image = image(&[
             section(KERNEL, b"kernel"),
             section(CMDLINE, b"console=ttyS0"),

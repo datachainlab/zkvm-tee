@@ -99,11 +99,11 @@ impl std::error::Error for CheckError {}
 ///   accepts an entry with the same claim and any control root, and it drops entries equal to
 ///   the keccak root it recomputed. A Guest could therefore declare `(c, 0)` for its own keccak
 ///   batch `c` and have it vanish from the session claim, although no receipt resolves `(c, 0)`
-///   for the prover. Every declared assumption must have been matched by itself.
+///   for the prover. Every declared assumption must have been matched exactly.
 ///
 /// The adapter derives the digests of the recorded output and of the unconditional session
-/// claim with the release's code. The `ok` claim is `zkvm-tee-risc0`'s, of the journal's digest
-/// that the recorded output was built with.
+/// claim with the release's code. `zkvm-tee-risc0` computes the `ok` claim from the journal's
+/// digest that the recorded output was built with.
 /// # Errors
 /// The first rule the execution breaks.
 pub fn check(
@@ -185,7 +185,7 @@ mod tests {
         }
     }
 
-    /// Declared and matched by itself.
+    /// Declared and matched exactly.
     const fn exact(assumption: Assumption) -> Recorded {
         Recorded {
             declared: assumption,
@@ -360,7 +360,7 @@ mod tests {
                 Err(CheckError::Malformed(field))
             );
         }
-        // Assumptions are checked in order: an unresolved one before a pruned one is reported.
+        // Assumptions are checked in order: the first pruned or unresolved one is reported.
         let unresolved = assumption(Digest::from_bytes([8; 32]), Digest::ZERO);
         for (assumptions, expected) in [
             (
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn unconditional_claim_must_match_recomputed_ok_claim() {
-        // A session claim with another field, or another journal, than the `ok` claim's.
+        // A session claim that differs from the `ok` claim in a field, or in its journal.
         let other = Digest::from_bytes([10; 32]);
         let mut observed = honest();
         observed.session.as_mut().unwrap().unconditional = other;

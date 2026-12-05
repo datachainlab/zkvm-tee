@@ -11,7 +11,7 @@
 //! a child executed in the same enclave, or by a peer's claim document: evidence of the same
 //! measurement that binds the child's claim ([`ReportData`]). Peers use no key; the signing key
 //! exists so that chains can check receipts cheaply. The peer time is the issue time of the
-//! oldest such document, so a verifier judges the freshness of everything the claim relies on.
+//! oldest such document, so a verifier checks the freshness of everything the claim relies on.
 //!
 //! Everything here is `no_std` + `alloc`, so enclaves, hosts, offchain verifiers and zkVM
 //! Guests share one definition. Wire types are always available; the `crypto` feature adds

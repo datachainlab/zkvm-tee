@@ -23,7 +23,7 @@ impl Zkvm for Sp1 {
 
 /// A request to an SP1 enclave.
 pub type Request = zkvm_tee_protocol::Request<Sp1>;
-/// An answer of an SP1 enclave.
+/// An answer from an SP1 enclave.
 pub type Response = zkvm_tee_protocol::Response<Sp1>;
 
 /// A DAG of executions in topological order: a child is an earlier node or a peer's claim, so

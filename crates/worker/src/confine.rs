@@ -1,5 +1,5 @@
-//! Linux confinement of a worker: resource limits and seccomp filters. Nitro enclaves and TDX
-//! or SEV-SNP guests all run Linux.
+//! Linux confinement of a worker: resource limits and seccomp filters. Nitro enclaves run
+//! Linux.
 use crate::Confinement;
 use std::io;
 
@@ -19,8 +19,8 @@ pub fn prefer_for_oom_killer() -> io::Result<()> {
 ///
 /// - Limits: `confinement`'s CPU time and data size, if it has one; no file growth, no core
 ///   dump, no file descriptor beyond stdin, stdout and stderr.
-/// - The kernel keeps its indirect branch predictions apart from other processes' for good, each
-///   protection where the processor gives it the means and the kernel leaves it to the process.
+/// - The kernel keeps the worker's indirect branch predictions apart from other processes' for
+///   good, each protection where the processor supports it and the kernel leaves it to the process.
 /// - Seccomp kills the process on any system call but the few the executor makes once confined:
 ///   no file, socket, process, signal to another process or executable memory. The executor
 ///   needs threads (a segment thread per execution), so `clone` is allowed for threads only.
@@ -82,12 +82,12 @@ pub fn confine(confinement: Confinement) -> io::Result<()> {
 /// to the process (`PR_SPEC_FORCE_DISABLE`), as it does by default: the kernel then flushes the
 /// branch predictors when it switches between this process and another, and keeps the sibling
 /// hardware thread from steering this one's predictions while it runs, each where the processor
-/// gives it the means. A worker taken over by its Guest then cannot steer the indirect branches of
+/// supports it. A worker taken over by its Guest then cannot steer the indirect branches of
 /// another process, such as another worker (Spectre v2 between processes). The coordinator
 /// disables its own, which its workers inherit; a worker disables its own all the same, whatever
-/// process started it. A kernel that applies neither protection answers `EPERM` (for each: not
-/// needed, no means of it, or off in the kernel's configuration or command line), one without the
-/// control `ENODEV` or `EINVAL`, and the worker goes on as the kernel runs it.
+/// process started it. A kernel that applies neither protection returns `EPERM` (for each: not
+/// needed, not supported, or off in the kernel's configuration or command line), one without the
+/// control `ENODEV` or `EINVAL`, and the worker goes on with the kernel's settings.
 #[cfg(target_os = "linux")]
 fn disable_indirect_branch_speculation() -> io::Result<()> {
     use rustix::{
@@ -109,10 +109,10 @@ fn disable_indirect_branch_speculation() -> io::Result<()> {
 /// `tgkill` only reaches this process, so that `abort` (on an allocation failure) ends it with
 /// `SIGABRT`.
 ///
-/// The executor reads the wall clock and the monotonic clock. The vDSO answers those two
+/// The executor reads the wall clock and the monotonic clock. The vDSO serves those two
 /// without a system call where it can read the kernel's clock, and makes the call where it
 /// cannot. Only the two are allowed: a worker runs on either kind of kernel clock, and the
-/// call tells it no other clock, such as the CPU time of another process.
+/// call gives it no other clock, such as the CPU time of another process.
 #[cfg(target_os = "linux")]
 fn rules() -> io::Result<std::collections::BTreeMap<i64, Vec<seccompiler::SeccompRule>>> {
     use seccompiler::{SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompRule};
@@ -207,7 +207,7 @@ mod tests {
 
     const CALL: &str = "ZKVM_TEE_CONFINED_CALL";
 
-    /// A filter of a test's own, which answers `action` to `calls` and allows every other call.
+    /// A filter of a test's own, which applies `action` to `calls` and allows every other call.
     fn answer(calls: BTreeMap<i64, Vec<SeccompRule>>, action: SeccompAction) {
         let arch = TargetArch::try_from(std::env::consts::ARCH).unwrap();
         let filter: BpfProgram = SeccompFilter::new(calls, SeccompAction::Allow, action, arch)
@@ -218,7 +218,7 @@ mod tests {
     }
 
     /// Makes rustix read every clock by system call, as a process does where the vDSO cannot
-    /// read the kernel's clock. Where it can, the vDSO answers the wall and the monotonic clock
+    /// read the kernel's clock. Where it can, the vDSO serves the wall and the monotonic clock
     /// itself, and such a read does not meet the worker's filter. rustix asks the vDSO only
     /// where it finds one, in the auxiliary vector, which it reads with `prctl` or from a file.
     fn clocks_by_system_call() {
@@ -368,8 +368,8 @@ mod tests {
             .trim()
     }
 
-    /// The `status` of the calling thread, whose filters and speculation control a process that it
-    /// starts inherits.
+    /// The `status` of the calling thread: a process that it starts inherits its filters and
+    /// speculation control.
     fn own_status() -> String {
         std::fs::read_to_string("/proc/thread-self/status").unwrap()
     }

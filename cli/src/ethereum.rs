@@ -5,7 +5,7 @@
 //! other accounts with `grant-role` and `revoke-role`. Each command prints its result on the
 //! standard output, and logs its transactions to the standard error.
 //!
-//! `deploy` deploys the zkvm-tee verifier of the zkVM it is given (`--zkvm`, required) on a new
+//! `deploy` deploys the zkvm-tee verifier of the zkVM it is given (`--zkvm`, required) with a new
 //! registry, so that each zkVM's verifier has a registry of its own, which allows only that zkVM's
 //! measurements: a verifier then relies only on the images whose receipts it accepts. `verify`
 //! requires the zkVM of its statement too. The registry's commands take a registry of either zkVM.
@@ -85,9 +85,9 @@ alloy::sol! {
 
 #[derive(Debug, Subcommand)]
 pub enum EthereumCommand {
-    /// Deploy a registry and, on it, one zkVM's zkvm-tee verifier with that zkVM's ZK verifier: a
-    /// `Risc0ZkvmTeeVerifier` with RISC Zero's Groth16 verifier, or an `Sp1ZkvmTeeVerifier` with
-    /// SP1's. The sender gets every role of the registry.
+    /// Deploy a registry and one zkVM's zkvm-tee verifier, which uses that registry and the zkVM's
+    /// ZK verifier: a `Risc0ZkvmTeeVerifier` with RISC Zero's Groth16 verifier, or an
+    /// `Sp1ZkvmTeeVerifier` with SP1's. The sender gets every role of the registry.
     Deploy(Deploy),
     /// Register an enclave's signing key by its generation document (`nitro init
     /// --document FILE`).
@@ -114,7 +114,7 @@ pub enum EthereumCommand {
             value_parser = clap::value_parser!(u64).range(1..),
         )]
         max_age_ms: Option<u64>,
-        /// Keys registered from now on never expire, and peer evidence always counts.
+        /// Keys registered from now on never expire, and neither does peer evidence.
         #[arg(long, conflicts_with = "max_age_ms")]
         no_key_expiry: bool,
     },
@@ -169,7 +169,7 @@ impl EthereumCommand {
                 tx.sender.send("disallowMeasurement", call).await?;
                 ensure!(
                     !contract.isMeasurementAllowed(measurement).call().await?,
-                    "the registry allows {measurement} still"
+                    "the registry still allows {measurement}"
                 );
             }
             Self::SetMaxAge {
@@ -217,7 +217,7 @@ impl EthereumCommand {
                 tx.sender.send("unpause", contract.unpause()).await?;
                 ensure!(
                     !contract.paused().call().await?,
-                    "the registry is paused still"
+                    "the registry is still paused"
                 );
             }
             Self::GrantRole(change) => change.run(true).await?,
@@ -251,7 +251,7 @@ impl EthereumOpts {
         Ok(provider)
     }
 
-    /// Refuse an endpoint of another chain than `--chain-id`, before any other call.
+    /// Refuse an endpoint of a chain other than `--chain-id`, before any other call.
     async fn check_chain(&self, provider: &impl Provider) -> Result<()> {
         if let Some(expected) = self.chain_id {
             let chain_id = provider
@@ -397,8 +397,8 @@ pub enum Scheme {
     /// `ZkvmTeeTrustedRegistrarRegistry` trusts the registrar to verify documents offchain
     /// under the AWS Nitro root.
     Registrar,
-    /// `ZkvmTeeNitroValidatorRegistry`: base/nitro-validator verifies them onchain, under the AWS
-    /// Nitro root.
+    /// `ZkvmTeeNitroValidatorRegistry`: base/nitro-validator verifies documents onchain, under
+    /// the AWS Nitro root.
     NitroValidator,
 }
 
@@ -445,10 +445,10 @@ pub struct Deploy {
     pub json: bool,
 }
 
-/// How long the keys of a new registry count.
+/// How long the keys of a new registry are valid.
 #[derive(Debug, Args)]
 pub struct KeyLifetime {
-    /// The key lifetime: how long a key's generation document counts after its issue time, in
+    /// The key lifetime: how long a key's generation document is valid after its issue time, in
     /// milliseconds, at least 1.
     #[arg(
         long,
@@ -668,7 +668,7 @@ impl Deploy {
         }
     }
 
-    /// Deploy the zkVM's zkvm-tee verifier on `registry` and `zk_verifier`.
+    /// Deploy the zkVM's zkvm-tee verifier with `registry` and `zk_verifier`.
     async fn zkvm_tee_verifier(
         &self,
         provider: &impl Provider,
@@ -818,7 +818,7 @@ pub struct AllowMeasurement {
     /// allow its measurement only in a registry for development.
     #[arg(long, conflicts_with = "eif")]
     pub simulation: bool,
-    /// Allow the PCRs of zeros of debug enclaves, whatever their image, whose memory the host
+    /// Allow the all-zero PCRs of debug enclaves, whatever their image, whose memory the host
     /// can read: for development only.
     #[arg(long)]
     pub debug: bool,
@@ -847,7 +847,7 @@ impl AllowMeasurement {
         let [pcr0, pcr1, pcr2] = self.pcrs()?;
         ensure!(
             self.debug || [pcr0, pcr1, pcr2] != [[0; 48]; 3],
-            "PCRs of zeros allow every debug enclave, whatever its image: pass --debug to allow \
+            "all-zero PCRs allow every debug enclave, whatever its image: pass --debug to allow \
              them, for development only"
         );
         let contract = self.tx.contract().await?;
@@ -1002,7 +1002,7 @@ impl Signer {
 }
 
 /// The statement of the zkVM: RISC Zero's (`--image-id` and `--journal`) or SP1's
-/// (`--program-vkey` and `--public-values`), which chooses the verifier's interface.
+/// (`--program-vkey` and `--public-values`), which must match `--zkvm`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("statement").args(["image_id", "program_vkey"])))]
 pub struct Verify {
@@ -1212,7 +1212,8 @@ mod tests {
     async fn transactions_carry_the_chain_of_chain_id() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        // The raw transaction it is sent; any other call than `eth_chainId` fails the test.
+        // The raw transaction that it receives; any call other than `eth_sendRawTransaction` and
+        // `eth_chainId` fails the test.
         let endpoint = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let stream = stream.unwrap();

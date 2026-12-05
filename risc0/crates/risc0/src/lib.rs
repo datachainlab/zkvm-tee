@@ -1,5 +1,5 @@
-//! zkvm-tee for RISC Zero, outside the enclave: what a receipt claims, the protocol's RISC Zero
-//! messages, and how a host builds them.
+//! zkvm-tee for RISC Zero: what a receipt claims, the protocol's RISC Zero messages, and how a
+//! host builds them.
 //!
 //! - [`ok_claim_digest`] and [`journal_digest`]: the claim a receipt signs,
 //!   `ReceiptClaim::ok(image_id, sha256(journal)).digest()`, as a RISC Zero proof of the same

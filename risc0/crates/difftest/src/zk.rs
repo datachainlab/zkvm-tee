@@ -18,7 +18,8 @@ use zkvm_tee_risc0::{Execution, Tree};
 use zkvm_tee_risc0_core::Limits;
 use zkvm_tee_risc0_exec::{load_program, to_risc0};
 
-/// Distinguish an execution failure, proof failure and a verified but non-`ok` receipt.
+/// The stage at which a case fails: execution, child resolution, proving, or verification, which
+/// refuses a proven receipt whose claim is not `ok`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Execution,

@@ -1,5 +1,5 @@
-//! The NSM as a vhost-user device, which QEMU gives the enclave as a virtio device of the NSM's
-//! ID. The device has one queue, where the enclave's NSM driver puts each request and the
+//! The NSM as a vhost-user device, which QEMU gives the enclave as a virtio device with the NSM's
+//! device ID. The device has one queue, where the enclave's NSM driver puts each request and the
 //! buffer for its response.
 use crate::nsm::{MAX_REQUEST, Nsm};
 use std::{

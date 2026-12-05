@@ -26,10 +26,10 @@ interface IHintCollector {
         returns (bytes memory hints);
 }
 
-/// @dev Scheme C with zkvm-tee's own generation documents: nitro-validator's contracts, deployed
-/// from their own build, verify the document and its certificate chain onchain. The hints are
-/// collected in the EVM, as nitro-validator's tests do. The envelope, the leaf's validity and the
-/// measurement policy are compared with the Rust model in
+/// @dev `ZkvmTeeNitroValidatorRegistry` with zkvm-tee's own generation documents: nitro-validator's
+/// contracts, deployed from their own build, verify the document and its certificate chain
+/// onchain. The hints are collected in the EVM, as nitro-validator's tests do. The envelope, the
+/// leaf's validity and the measurement policy are compared with the Rust model in
 /// `contracts/integration/tests/nitro_validator.rs`.
 contract ZkvmTeeNitroValidatorRegistryTest is Test {
     using CborDecode for bytes;
@@ -37,7 +37,7 @@ contract ZkvmTeeNitroValidatorRegistryTest is Test {
     uint64 private constant HOUR_MS = 3_600_000;
     uint64 private constant DAY_MS = 24 * HOUR_MS;
     uint64 private constant NO_PEERS = type(uint64).max;
-    /// @dev EIP-7825's limit on one transaction, which the registration must fit.
+    /// @dev EIP-7825's limit on one transaction, which the registration must stay within.
     uint256 private constant TX_CAP = 16_777_216;
 
     ICertManager private certManager;

@@ -1,4 +1,4 @@
-//! The emulator on the test Guests: claims, checks and limits. Requires the Guest build
+//! The engine on the test Guests: claims, checks and limits. Requires the Guest build
 //! records (see `zkvm-tee-risc0-testkit`):
 //! `cargo test --manifest-path risc0/Cargo.toml -p zkvm-tee-risc0-exec --features execute -- --include-ignored`.
 use risc0_binfmt::ProgramBinary;

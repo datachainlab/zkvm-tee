@@ -27,8 +27,8 @@ impl fmt::Display for EvidenceError {
 impl std::error::Error for EvidenceError {}
 
 /// Checks one platform's documents: signature, certificate chain to a pinned root, format.
-/// Certificates are judged when the document was issued; whether it is too new or too old is the
-/// policy's ([`crate::Policy`]).
+/// Certificates are verified at the document's issue time; whether it is too new or too old is
+/// the policy's ([`crate::Policy`]).
 pub trait EvidenceVerifier: Send + Sync {
     fn kind(&self) -> PlatformKind;
 
@@ -45,7 +45,7 @@ impl Verifiers {
     /// Add the verifier of its platform.
     /// # Panics
     /// If there is one already: a party trusts one root of trust per platform, so a second
-    /// verifier, such as one of simulated enclaves, would silently replace the first.
+    /// verifier, such as one of simulated enclaves, would be silently ignored.
     #[must_use]
     pub fn with(mut self, verifier: impl EvidenceVerifier + 'static) -> Self {
         assert!(
@@ -68,7 +68,7 @@ impl Verifiers {
         let checked = verifier.verify(evidence)?;
         if checked.kind != evidence.kind || checked.measurement.kind() != evidence.kind {
             return Err(EvidenceError::Format(
-                "verifier returned another platform".into(),
+                "verifier returned another platform's evidence".into(),
             ));
         }
         Ok(checked)

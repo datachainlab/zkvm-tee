@@ -1,4 +1,4 @@
-//! Executions that no complete SP1 proof of exit code 0 shows as their output. The first input
+//! Executions whose output no complete SP1 proof with exit code 0 can show. The first input
 //! byte selects one; the rest of the first input buffer is the message.
 //!
 //! 0. Honest: commits the message.

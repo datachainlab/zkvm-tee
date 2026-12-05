@@ -2,8 +2,7 @@
 //! of the RISC Zero verifier contracts ([`model`]), shared by tests and the differential tool. Not
 //! part of the library.
 //!
-//! Build the Guests first:
-//! `cargo run --manifest-path risc0/test-guests/builder/Cargo.toml --locked --release`.
+//! Build the Guests first: `make risc0-test-guests`.
 //! `ZKVM_TEE_RISC0_TEST_GUESTS` overrides the default `target/risc0-test-guests`.
 use std::path::PathBuf;
 use zkvm_tee_risc0::{Execution, Tree, journal_digest};
@@ -204,7 +203,7 @@ pub fn items(guests: &Guests) -> Vec<Execution> {
 
 // Bypass: `mode8 || tail`.
 
-/// How `guests/bypass` produces its output.
+/// How `risc0/test-guests/bypass` produces its output.
 #[derive(Clone, Debug)]
 pub enum Bypass {
     /// `env::commit_slice(journal)`: the honest control.
@@ -235,7 +234,7 @@ pub fn bypass(guests: &Guests, label: &str, mode: &Bypass) -> Execution {
 
 // Probe: `mode8 || tail`.
 
-/// One mode of `guests/probe`.
+/// One mode of `risc0/test-guests/probe`.
 #[derive(Clone, Debug)]
 pub enum Probe {
     /// Journal: the arguments and the value of this environment variable.

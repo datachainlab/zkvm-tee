@@ -1,7 +1,8 @@
 //! Differential test of the two factors on SP1's test Guests: the enclave's claims against real
 //! SP1 proofs of the same requests. The verifying keys the enclave derives must be SP1's setup's,
 //! accepted claims must agree node by node, and the enclave and SP1 must refuse the same
-//! executions, both at the case's root and SP1 for the cause the case expects. No mock proofs.
+//! executions at the case's root, and SP1 must refuse them for the cause that the case expects.
+//! No mock proofs.
 //!
 //! The zk side ([`zk`]) proves each request DAG in a process of its own: with SP1's CUDA prover
 //! by default (SP1's `sp1-gpu-server`, which the SDK downloads for its version on first use), or
@@ -11,8 +12,8 @@
 //!
 //! A Groth16 root goes through the models of the onchain verifiers, `zkvm_tee_sp1_testkit::model`,
 //! with the model of SP1's Solidity Groth16 verifier ([`groth16`]) as the zkvm-tee verifier's SP1
-//! factor. Its statement and proof are written to `OUT/fixtures/NAME.json`, which the Foundry
-//! tests of `Sp1ZkvmTeeVerifier` take with SP1's own Solidity verifier.
+//! factor. Its statement and proof are written to `OUT/fixtures/NAME.json`; the Foundry tests of
+//! `Sp1ZkvmTeeVerifier` verify a copy of each with SP1's own Solidity verifier.
 mod groth16;
 mod wrap;
 mod zk;
@@ -47,7 +48,7 @@ use zkvm_tee_sp1_testkit::{
 use zkvm_tee_types::{ReceiptError, TeeReceipt};
 
 const USAGE: &str = "usage: zkvm-tee-sp1-difftest [OPTIONS] COMMAND
-  vkeys                # each Guest's verifying key: the enclave's derivation is SP1's setup
+  vkeys                # each Guest's verifying key: the enclave's derivation matches SP1's setup
   zk-compare           # a leaf and a nested composition to Groth16, an aggregation of peers' claims
   zk-bypass [CASE...]  # bypasses and wrong compositions: both factors refuse, SP1 for the cause
                        # each case expects; only the cases named, if any
@@ -251,7 +252,7 @@ fn short(bytes: &impl AsRef<[u8]>) -> String {
     hex::encode(&bytes.as_ref()[..6])
 }
 
-/// Every node and peer claim the enclave used must have the claim of the proof for the same
+/// Every node and peer the enclave used must have the claim of the proof for the same
 /// node, and the roots must agree.
 fn compare(title: &str, flat: &Flattened, tee: &Attested, zk: &Proven) -> Result<()> {
     let root = zk.root();
@@ -551,7 +552,7 @@ fn zk_compare(run: &Run) -> Result<()> {
     if run.root == Mode::Groth16 {
         mixed_seals(&tee, (&leaf_tee, &leaf_zk), (&nested_tee, &nested_zk))?;
     }
-    println!("each root's receipt and proof refuse the other root's statement");
+    println!("each root's receipt and proof fail to verify against the other root's statement");
 
     // (c) B aggregates A's claim documents; the zk side backs them with the items' proofs.
     let mut peers = Vec::new();

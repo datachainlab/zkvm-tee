@@ -18,8 +18,8 @@ contract ZkvmTeeRegistryTest is Test {
 
     ZkvmTeeTrustedRegistrarRegistry private registry;
     NitroDocumentHarness private harness;
-    /// @dev The generation document, and another document of its key, as no zkvm-tee enclave takes now:
-    /// its payload issued a little later.
+    /// @dev The generation document, and a second document of its key, which no current zkvm-tee
+    /// enclave produces: its payload issued a little later.
     bytes private generation;
     bytes private later;
     uint64 private constant LATER_ISSUED_MS = Fixtures.ISSUED_MS + 3;
@@ -91,7 +91,7 @@ contract ZkvmTeeRegistryTest is Test {
     function test_ReceiptsAreAsFreshAsTheirOldestPeerEvidence() public {
         registry.register(generation, "");
         uint64 expiry = Fixtures.ISSUED_MS + HOUR_MS;
-        // Peer evidence ten minutes older than the signer's ends ten minutes earlier.
+        // Peer evidence ten minutes older than the signer's expires ten minutes earlier.
         uint64 older = Fixtures.ISSUED_MS - 600_000;
         _warpMs(older + HOUR_MS - 1000);
         assertTrue(registry.isActive(Fixtures.SIGNER, older));
@@ -110,7 +110,7 @@ contract ZkvmTeeRegistryTest is Test {
         registry.setMaxAge(type(uint64).max);
         registry.register(generation, "");
         assertEq(_expiresAtMs(registry, Fixtures.SIGNER), type(uint64).max);
-        // A century later, the key and its peer evidence still count.
+        // A century later, the key and its peer evidence are still valid.
         vm.warp(Fixtures.ISSUED_MS / 1000 + 36_500 days);
         assertTrue(registry.isActive(Fixtures.SIGNER, NO_PEERS));
         assertTrue(registry.isActive(Fixtures.SIGNER, Fixtures.ISSUED_MS));
@@ -135,7 +135,7 @@ contract ZkvmTeeRegistryTest is Test {
         vm.expectEmit(address(registry));
         emit ZkvmTeeRegistry.MaxAgeSet(HOUR_MS / 2);
         registry.setMaxAge(HOUR_MS / 2);
-        // The registered key keeps its expiry, but the peers of its receipts count for the new
+        // The registered key keeps its expiry, but the peers of its receipts are valid for the new
         // lifetime only.
         assertEq(_expiresAtMs(registry, Fixtures.SIGNER), Fixtures.ISSUED_MS + HOUR_MS);
         _warpMs(Fixtures.ISSUED_MS + HOUR_MS / 2);
@@ -202,7 +202,8 @@ contract ZkvmTeeRegistryTest is Test {
         assertTrue(registry.isActive(sibling, NO_PEERS));
         assertTrue(registry.isActive(stranger, NO_PEERS));
 
-        // A single policy change stops every key of this image, including preexisting receipts.
+        // A single policy change deactivates every key of this image, so their earlier receipts no
+        // longer verify.
         vm.expectEmit(address(registry));
         emit ZkvmTeeRegistry.MeasurementDisallowed(Fixtures.MEASUREMENT);
         registry.disallowMeasurement(Fixtures.MEASUREMENT);

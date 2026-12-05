@@ -19,9 +19,7 @@ Each zkvm-tee verifier requires a TEE receipt and a zkVM proof of the same claim
 signature from an active registered key; the correctness of the execution it authenticates
 rests on the security model's
 [trust assumptions](../docs/SECURITY.md#6-trust-assumptions-and-the-worker-boundary) and on
-registry policy. The verifier's ZK verifier, the fixed `INNER`, checks the proof. A false claim
-is rejected if at least one factor remains sound for that claim. Acceptance does not establish
-that both factors used identical private inputs or execution traces.
+registry policy. The verifier's ZK verifier, the fixed `INNER`, checks the proof.
 
 Call the zkvm-tee verifier directly, not through a `RiscZeroVerifierRouter`: a router picks the
 verifier by the seal's selector, which the submitter chooses, and a router that also routes to
@@ -54,9 +52,9 @@ changes only after successful verification.
 
 `seal` or `proofBytes` is the receipt's TEE seal followed by the zkVM proof that the verifier's
 ZK verifier takes. The [receipt format](../docs/SECURITY.md#receipt-acceptance) specifies the
-encoding. For RISC Zero, the proof is a Groth16 receipt's seal behind the 4-byte selector of the
-Groth16 verifier, as `encode_seal` of risc0-ethereum's `risc0-ethereum-contracts` crate writes it;
-the SDK's `Groth16Receipt` seal alone lacks the selector. For SP1, it is the Groth16 proof's
+encoding. For RISC Zero, the proof is a Groth16 receipt's seal preceded by the 4-byte selector of
+the Groth16 verifier, as `encode_seal` of risc0-ethereum's `risc0-ethereum-contracts` crate writes
+it; the SDK's `Groth16Receipt` seal alone lacks the selector. For SP1, it is the Groth16 proof's
 `bytes()`, which already begin with the first 4 bytes of the verifier's `VERIFIER_HASH`.
 
 RISC Zero's `verifyIntegrity` accepts a supplied `claimDigest`. It does not check that this is
@@ -235,8 +233,8 @@ zkvm-tee ethereum register --rpc-url "$RPC_URL" --chain-id "$CHAIN_ID" \
 
 For `nitro-validator`, budget gas and time on each chain for caching missing CA and leaf
 certificates in separate transactions, followed by registration. The CLI checks registry state
-and certificate expiry before caching and computes the signature hints locally. At registration
-the validator checks the hints and the chain must still be valid, even with all certificates
+and certificate expiry before caching and computes the signature hints locally. At registration,
+the validator checks the hints, and the chain must still be valid, even with all certificates
 cached. The leaf typically expires about three hours after key generation. [Gas estimates](#gas).
 
 ### Expiry and policy changes
@@ -257,7 +255,7 @@ registries to plan [signer rotation](../docs/NITRO.md#replace-a-signing-key).
 | Change `maxAgeMs` | `set-max-age --registry ADDRESS MILLISECONDS`, or `--no-key-expiry` in place of the milliseconds | Sets the lifetime for new registrations and for peer evidence in every subsequent verification. |
 
 Pass `--rpc-url` and `--chain-id` for each target chain. To read one key's measurement,
-expiry, revocation and current activity independently of any receipt's peer evidence, use the
+expiry, revocation and whether it is active, independently of any receipt's peer evidence, use the
 `signer` command.
 
 ```sh
@@ -265,7 +263,7 @@ zkvm-tee ethereum signer --rpc-url "$RPC_URL" --chain-id "$CHAIN_ID" \
   --registry "$REGISTRY" "$SIGNER"
 ```
 
-These controls affect receipts verified from now on. State changes already accepted by the
+These controls affect receipts verified after the change. State changes already accepted by the
 application stand. Certificate revocation in `CertManager` leaves previously registered
 keys active if they still meet registry policy. Signing-key revocation leaves NSM peer
 claim documents valid under their own policy. [Expiry, revocation and updates](../docs/SECURITY.md#8-expiry-revocation-and-updates).
@@ -288,8 +286,8 @@ zkvm-tee ethereum verify --rpc-url "$RPC_URL" --chain-id "$CHAIN_ID" --zkvm sp1 
 ```
 
 Use the command for the chosen zkVM. `SEAL` is the TEE seal followed by the zkVM proof.
-Verification is a read-only contract call and requires no sending key.
-An accepted call reflects the registry state at that block; it does not replace the consuming
+Verification is a read-only contract call and requires no private key.
+An accepted call reflects the registry state at the latest block; it does not replace the consuming
 application's checks or guarantee acceptance in a later transaction.
 
 ### Development deployments
@@ -297,8 +295,8 @@ application's checks or guarantee acceptance in a later transaction.
 Simulation and mock options are available in the CLI and take effect only when requested.
 Use `register --simulation` only with the `registrar` scheme on a development registry.
 Nitro-validator registration accepts only the AWS Nitro root.
-`allow-measurement --debug` permits zero PCRs, which admit any debug enclave and expose its
-memory to the host. `--deploy-mock-zk-verifier`, instead of `--zk-verifier`, creates a mock
+`allow-measurement --debug` permits all-zero PCRs, which admit any debug enclave, whose memory
+the host can read. `--deploy-mock-zk-verifier`, instead of `--zk-verifier`, creates a mock
 ZK verifier whose proofs anyone can construct. These options provide no production assurance.
 
 ## Gas
@@ -320,5 +318,5 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 
 These are input-dependent estimates, not transaction limits or guarantees. Check the target
 chain's gas schedule and per-transaction limits, especially for certificate caching and
-nitro-validator registration. A measurement policy update changes one allow-list entry without
+nitro-validator registration. A measurement policy update changes one allowlist entry without
 enumerating its keys.

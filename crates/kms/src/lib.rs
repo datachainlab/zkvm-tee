@@ -14,7 +14,7 @@
 //!   never enter the enclave.
 //! - `Kms` and `KmsKeys` (feature `enclave`): the enclave builds each request, checks the
 //!   host's signed headers, and sends it over its own TLS connection to KMS, so the host can
-//!   change neither the request nor the answer. The data key never leaves the enclave unwrapped.
+//!   change neither the request nor the response. The data key never leaves the enclave unwrapped.
 mod arn;
 #[cfg(feature = "signer")]
 pub mod json;

@@ -1,4 +1,4 @@
-//! The runtime with an engine of no real zkVM: what it signs, what it passes to the engine and
+//! The runtime with the engine of a toy zkVM: what it signs, what it passes to the engine and
 //! what it returns are the same for every zkVM.
 mod toy;
 
@@ -167,7 +167,7 @@ fn peers_need_a_claim_document_of_the_same_measurement() {
         b.attest(&request(b"parent", vec![honest.clone()], false))
             .is_ok()
     );
-    // The runtime has no age limit: verifiers judge the oldest time carried in the receipt.
+    // The runtime has no age limit: verifiers check the oldest time carried in the receipt.
     platform.advance(30 * 24 * 60 * 60 * 1_000);
     let late = b.attest(&request(b"parent", vec![honest], false)).unwrap();
     assert_eq!(late.receipt.peers.oldest_evidence_ms, NOW_MS);

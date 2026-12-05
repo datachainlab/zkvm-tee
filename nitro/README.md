@@ -1,4 +1,4 @@
-# zkvm-tee-nitro: the zkvm-tee enclave images for AWS Nitro Enclaves
+# The zkvm-tee enclave images for AWS Nitro Enclaves
 
 This directory builds a Nitro enclave image (EIF) for each zkVM: its coordinator and worker, on
 `distroless/base-nossl`, with a Linux kernel and an init that it also builds from source. The
@@ -22,7 +22,7 @@ two tarballs. Nix then builds the [platform](#the-platform) and packs it with th
 EIF ([`eif.nix`](eif.nix)). Nix runs in a container of the `nixos/nix` image (`NIX` in the
 [Makefile](Makefile)) and keeps its store in a Docker volume named after the image's digest,
 `zkvm-tee-nix-DIGEST`. The store caches what builds fetch or make, each build's image among them,
-and nothing removes it: `docker volume rm` does, and the next build fetches or makes what it needs
+and no build removes it: `docker volume rm` does, and the next build fetches or makes what it needs
 again. Nix builds the platform from source, with tools, such as the compilers, that it fetches
 prebuilt from nixpkgs' binary cache, `cache.nixos.org`, under the cache's signing key.
 
@@ -37,21 +37,22 @@ measures that command with the binaries.
 
 The EIF has two ramdisks, as AWS's init expects them. The first holds the init. The second holds
 the image's file system under `rootfs/`, and the image's command (`CMD`) and environment, which the
-init starts there ([`platform/image-config.jq`](platform/image-config.jq)). Every file of both is
-owned by root and has one time, and of its mode keeps only whether it is executable, as Nix's store
+init starts there ([`platform/image-config.jq`](platform/image-config.jq)). Every file in both is
+owned by root and has the same mtime; its mode records only whether it is executable, as Nix's store
 does: a regular file has mode 0644 or 0755, a directory 0755, and a symbolic link 0777. The build
-stops at an image that the init would not start as its configuration says: one with an
-entrypoint, another user than root, another directory than `/`, no command, or an entry of its
-command or environment that is not one line. It also stops at a file that is not a directory, a
-regular file or a symbolic link, such as a device or a FIFO; at a file of 4 GiB or more, which the
-ramdisk's format cannot hold; at a name or link target that is not ASCII; at a link target that
-starts with `./` and goes on, which the ramdisk's writer would shorten; and at anything but a
-directory where the init mounts (`/dev`, `/proc`, `/run`, `/sys` and `/tmp`).
+refuses an image that the init would not start as its configuration says: one with an entrypoint, a
+user other than root, a working directory other than `/`, no command, or an entry of its command or
+environment that is not one line. It also refuses a file that is not a directory, a regular file or
+a symbolic link, such as a device or a FIFO; a file of 4 GiB or more, which the ramdisk's format
+cannot hold; a name or link target that is not ASCII; a link target that starts with `./` and goes
+on, which the ramdisk's writer would shorten; and anything but a directory where the init mounts
+(`/dev`, `/proc`, `/run`, `/sys` and `/tmp`).
 
 An image's build takes the shared libraries that an enclave is built from, the zkVM's own
 libraries (`ZKVM/crates/ZKVM`, `core` and `exec`) and its enclave workspace, without their
-`tests` directories. It takes neither the host's libraries nor the zkVM's test tools, and
-compiles none of the unit tests among the sources it takes.
+`tests` directories, and the root's and the zkVM's workspace manifests and `rust-toolchain.toml`.
+It takes neither the host's libraries nor the zkVM's test tools, and compiles none of the unit
+tests among the sources it takes.
 
 Each EIF's PCRs, `ZKVM/pcrs.json`, and its SHA-256, `ZKVM/eif.sha256`, which also covers the
 metadata that no PCR measures, are committed with the sources they were built from, so that a
@@ -60,8 +61,8 @@ rebuilds both EIFs when their inputs change and fails if either differs from the
 
 The build needs Docker with BuildKit 0.13 or later (Docker 26 or later) and the containerd image
 store, and on the host Cargo (`cargo vendor`), GNU coreutils (`cp --parents`, `sha256sum`) and
-`jq`; it needs no Nix on the host. With another Docker, create a `docker-container` builder and
-name it:
+`jq`; it needs no Nix on the host. With a Docker that lacks them, create a `docker-container`
+builder and name it in `BUILD_FLAGS`:
 
 ```sh
 docker buildx create --name zkvm-tee --driver docker-container --driver-opt image=moby/buildkit:v0.25.2@sha256:0f63d66f8d2de0bd16438284831a3e9ee6ca7cd57b6eb3ed6e38a7a456590fa7
@@ -73,13 +74,13 @@ make -C nitro eif ZKVM=risc0 BUILD_FLAGS="--builder zkvm-tee"
 PCR1 measures the kernel, its command line and the first ramdisk, which are the same in both
 zkVMs' EIFs; so is PCR1.
 
-- The kernel is a release of Linux's 6.18 longterm series, from kernel.org's tarball, by version
-  and SHA-256 ([`platform/kernel/source.nix`](platform/kernel/source.nix)), without patches or
-  modules. Its configuration, [`platform/kernel/config`](platform/kernel/config), is what
+- The kernel is a release of Linux's 6.18 longterm series, from kernel.org's tarball, pinned
+  by version and SHA-256 ([`platform/kernel/source.nix`](platform/kernel/source.nix)), without
+  patches or modules. Its configuration, [`platform/kernel/config`](platform/kernel/config), is what
   `allnoconfig` makes with the settings of
   [`platform/kernel/config.fragment`](platform/kernel/config.fragment), which says why each is
-  there, and why each CPU mitigation and each setting that the release turns on by default is off
-  where it is. The build stops if the fragment makes another configuration, so that a change to the
+  there, including each that turns off a CPU mitigation or a setting that the release turns on by
+  default. The build stops if the fragment makes another configuration, so that a change to the
   fragment, the release or the compiler shows in the committed one: after such a change,
   `make -C nitro kernel-config` writes it anew.
 - The kernel has the NSM's driver built in, and no other hardware RNG driver: the NSM is the
@@ -122,12 +123,12 @@ admitting it by its measurement, Guest execution, KMS sealing and teardown. The
 
 | zkVM release | Measurement digest | PCR0–2 |
 | --- | --- | --- |
-| RISC Zero 3.1.0 | `77aa9f0fe391d172246858740fbc430ac6e4bdb48cd4b00c2cf71cfcc0076e5e` | [`risc0/pcrs.json`](risc0/pcrs.json) |
-| SP1 6.10.0 | `206de0d68dbbe5fd28b565b70cb03b4c47e2311b0d05f41e1a7e93b707b55d71` | [`sp1/pcrs.json`](sp1/pcrs.json) |
+| RISC Zero 3.1.0 | `b28d4b611714f1d10f294ae20462f3aa325f5c48ff5615048b2f83807ca99ab2` | [`risc0/pcrs.json`](risc0/pcrs.json) |
+| SP1 6.10.0 | `33ddf8e4c2ea023e741e776b7ebf3c115f6ac8761aabc436f5e0d6b664f749e0` | [`sp1/pcrs.json`](sp1/pcrs.json) |
 
 The measurement digest is `keccak256` of the zkvm-tee Nitro domain and PCR0–2.
 `zkvm-tee nitro measurement describe-eif.json` computes it; `describe-eif.json` holds the PCRs of
 `pcrs.json` under `Measurements`.
 
-A key sealed with KMS opens only for an enclave of the same PCR0–2, so a change to the PCRs
-needs new signing keys ([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).
+A key sealed with KMS can be restored only by an enclave with the same PCR0–2, so a change to
+the PCRs needs new signing keys ([key sealing](../docs/NITRO.md#seal-a-signing-key-with-kms)).

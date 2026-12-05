@@ -144,8 +144,8 @@ jobs:
       # Even for a Docker build, risc0-build reads the version of the host's RISC Zero Rust
       # toolchain to choose a rustc flag; this installs the version of the builder image into
       # ~/.risc0. Do not set RISC0_HOME: the enclave refuses to boot with any RISC0_ variable.
-      # rzup asks GitHub's API for the release, which limits unauthenticated requests by the
-      # runner's address; it sends GITHUB_TOKEN with them.
+      # rzup asks GitHub's API for the release, which rate-limits unauthenticated requests by IP
+      # address; rzup sends GITHUB_TOKEN with its requests.
       - name: Install the RISC Zero Rust toolchain
         if: matrix.zkvm == 'risc0'
         env:
@@ -175,10 +175,10 @@ jobs:
       - name: Test
         run: make ${{ matrix.zkvm }}-test
 
-      - name: Pack the end to end's inputs
+      - name: Pack the end-to-end tests' inputs
         run: tar -cf e2e-${{ matrix.zkvm }}.tar target/${{ matrix.zkvm }}-test-guests
 
-      - name: Upload the end to end's inputs
+      - name: Upload the end-to-end tests' inputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-${{ matrix.zkvm }}
@@ -186,7 +186,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Show the free disk
+      - name: Show free disk space
         if: always()
         run: df -h /
 
@@ -210,12 +210,12 @@ jobs:
           rustflags: ""
           cache: false
 
-      - name: Download the end to end's inputs
+      - name: Download the end-to-end tests' inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-${{ matrix.zkvm }}
 
-      - name: Unpack the end to end's inputs
+      - name: Unpack the end-to-end tests' inputs
         run: tar -xf e2e-${{ matrix.zkvm }}.tar
 
       - name: Install Foundry
@@ -302,12 +302,12 @@ jobs:
             cli/target/tmp/e2e/**/*.json
           retention-days: 3
 
-      - name: Show the free disk and memory
+      - name: Show free disk space and memory
         if: always()
         run: df -h / && free -m
 
-  # What of the Nitro platform builds no EIF: the diagnostic EIF evaluates, and the image's ramdisk
-  # and image-config.jq pass their tests.
+  # The Nitro platform's checks that build no EIF: the diagnostic EIF evaluates, and the image's
+  # ramdisk and image-config.jq pass their tests.
   platform:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

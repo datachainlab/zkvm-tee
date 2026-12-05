@@ -64,7 +64,7 @@ fn entries(request: &AttestRequest, limits: &Limits) -> Result<Vec<[u8; 32]>, Re
 fn nodes(request: &AttestRequest, limits: &Limits) -> Result<(), RequestError> {
     for (i, node) in request.nodes.iter().enumerate() {
         index("program", i, node.program, request.programs.len())?;
-        size("stdin", i, node.stdin.len(), limits.max_stdin_bytes)?;
+        size("stdin of node", i, node.stdin.len(), limits.max_stdin_bytes)?;
         count(
             "arguments and environment variables",
             node.args.len() + node.env.len(),
@@ -77,7 +77,12 @@ fn nodes(request: &AttestRequest, limits: &Limits) -> Result<(), RequestError> {
                 .iter()
                 .map(|(name, value)| name.len() + value.len())
                 .sum::<usize>();
-        size("arguments of node", i, arg_bytes, limits.max_arg_bytes)?;
+        size(
+            "arguments and environment of node",
+            i,
+            arg_bytes,
+            limits.max_arg_bytes,
+        )?;
         let mut names = BTreeSet::new();
         if !node.env.iter().all(|(name, _)| names.insert(name)) {
             return Err(RequestError::Duplicate {
@@ -291,7 +296,7 @@ mod tests {
         assert_eq!(
             validate(&large, &limits).unwrap_err(),
             RequestError::Size {
-                what: "stdin",
+                what: "stdin of node",
                 index: 0,
                 len: 2,
                 max: 1

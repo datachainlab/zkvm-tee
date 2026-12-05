@@ -1,8 +1,8 @@
 # Development
 
-This guide covers the prerequisites, an enclave in QEMU, the checks, the builds and the
-repository's structure. The [project overview](../README.md#guides) lists the other guides. Run
-the commands from the repository root.
+This guide covers the repository's layout, the prerequisites, an enclave in QEMU, the checks, the
+builds, the differential tests, and updates to new zkVM and kernel releases. The [project
+overview](../README.md#guides) lists the other guides. Run the commands from the repository root.
 
 ## Repository layout
 
@@ -12,8 +12,8 @@ independent of both zkVMs, including in tests. Each zkVM uses the shared crates 
 keeps shared dependency versions and revisions aligned with the root workspace.
 
 [`risc0/`](../risc0/Cargo.toml) and [`sp1/`](../sp1/Cargo.toml) have the same structure. Each
-workspace manifest pins its zkVM fork. Both the workspace's `Cargo.lock` and `enclave/Cargo.lock`
-resolve that revision.
+workspace manifest pins a revision of its zkVM's fork. Both the workspace's `Cargo.lock` and
+`enclave/Cargo.lock` resolve that revision.
 
 - `crates/risc0` or `crates/sp1` defines the claim a receipt signs. `crates/exec` turns the
   executor's observations into a report that `crates/core` checks. Of these three, only `exec` uses
@@ -30,7 +30,7 @@ have their own Cargo workspaces and use the claim libraries without pulling in u
 [`nitro/`](../nitro/README.md) builds the EIFs, with the enclave's kernel and init, and records each
 image's PCRs.
 [`tools/qemu/`](../tools/qemu/README.md) runs an EIF as an enclave in QEMU, for the end-to-end
-tests and for development; it has a workspace of its own, and an image with a QEMU.
+tests and for development; it has a workspace of its own, and an image that includes QEMU.
 
 ## Prerequisites
 
@@ -39,7 +39,7 @@ tests and for development; it has a workspace of its own, and an image with a QE
   resource limits and seccomp filters.
 - Docker and the RISC Zero Rust toolchain of the Guests' builder image
   (`rzup install rust 1.91.1`), to build the test Guests. They compile in that pinned Docker
-  image, but `risc0-build` chooses a compiler flag by the host toolchain's version.
+  image, but `risc0-build` chooses a compiler flag based on the host toolchain's version.
 - For the EIFs and the QEMU tools' image, Docker with BuildKit and the host tools that
   [the EIFs' build](../nitro/README.md#build) names. Docker's daemon must run as root for
   [the image's containers](../tools/qemu/README.md#running-an-enclave). A builder that the EIFs'
@@ -54,7 +54,7 @@ tests and for development; it has a workspace of its own, and an image with a QE
 - Foundry: `forge` and the Solidity submodules for the contract checks, and `anvil` for those
   and for the end-to-end runs.
 - To run the QEMU tools on this machine rather than in their image, a QEMU that they support
-  ([`tools/qemu`](../tools/qemu/README.md#on-the-tools-built-here)), and Git, with which
+  ([`tools/qemu`](../tools/qemu/README.md#on-locally-built-tools)), and Git, with which
   `make qemu-tools` fetches rust-vmm's vhost-device at a pinned revision.
 - For RISC Zero's differential tests on a GPU, an NVIDIA GPU (8 GB of memory suffices), the CUDA
   toolkit, and `rzup install risc0-groth16 0.2.0` for the Groth16 step of `zk-compare`.
@@ -85,13 +85,13 @@ cargo build --locked --release --manifest-path cli/Cargo.toml
 
 The CLI built this way has every command; [CLI build profiles](#cli-build-profiles)
 lists the smaller builds. Every command that depends on the zkVM (`nitro attest`, `nitro serve`,
-`ethereum deploy` and `ethereum verify`) requires it, `--zkvm risc0` or `--zkvm sp1`: none has a
+`ethereum deploy` and `ethereum verify`) requires `--zkvm risc0` or `--zkvm sp1`: none has a
 default, so that no operation goes to the other zkVM by omission.
 
 Start RISC Zero's enclave in one terminal, in a container of the QEMU tools' image. It runs in
 the directory `run`, with its console in `run/console.log`.
-[`tools/qemu`](../tools/qemu/README.md#running-an-enclave) says how to give it KVM, or to run it
-on the tools built here.
+[`tools/qemu`](../tools/qemu/README.md#running-an-enclave) says how to give it KVM, or how to run it
+with locally built tools.
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:$PWD" --workdir "$PWD" \
@@ -107,9 +107,9 @@ it does not serve again:
 ./cli/target/release/zkvm-tee nitro init 127.0.0.1:5005 --document generation.cbor --simulation
 ```
 
-`init` prints the image's measurement, the one of
-`./cli/target/release/zkvm-tee nitro measurement nitro/build/risc0/describe-eif.json`. Replace
-`DIGEST` below with it:
+`init` prints the image's measurement, which
+`./cli/target/release/zkvm-tee nitro measurement nitro/build/risc0/describe-eif.json` also prints.
+Replace `DIGEST` below with it:
 
 ```sh
 ./cli/target/release/zkvm-tee nitro identity generation.cbor --measurement DIGEST --simulation
@@ -138,7 +138,7 @@ make test-guests   # the test Guests, each built in a pinned Docker image
 make test          # shared-test (the shared libraries, the QEMU tools), risc0-test and sp1-test
 make e2e           # the command line on each zkVM's EIF in QEMU, with their verifiers on Anvil
 make lint          # formatting and Clippy
-make -C nitro platform-check   # what of the EIFs' platform builds no EIF: nitro/README.md
+make -C nitro platform-check   # the platform's checks that build no EIF: nitro/README.md
 
 git submodule update --init
 make lint-contracts
@@ -153,9 +153,9 @@ hardware RNG. `make qemu-e2e` runs the tests alone, on what was built before.
 `ZKVM_TEE_QEMU_IMAGE` gives the image another name, for its build and for the tests, and
 `ZKVM_TEE_QEMU_RISC0_EIF` and `ZKVM_TEE_QEMU_SP1_EIF` name other EIFs (each with its
 `describe-eif.json` beside it). With `ZKVM_TEE_QEMU_IMAGE` empty (`make e2e ZKVM_TEE_QEMU_IMAGE=`),
-the enclaves run on the QEMU tools built here instead, and on `qemu-system-x86_64`;
+the enclaves run on locally built QEMU tools instead, and on `qemu-system-x86_64`;
 `ZKVM_TEE_QEMU_TOOL`, `ZKVM_TEE_QEMU_VSOCK` and `ZKVM_TEE_QEMU` then name other tools and another
-QEMU, which the tests refuse beside an image.
+QEMU, which the tests refuse when they use an image.
 
 Each run of the end-to-end tests keeps its own directory under `cli/target/tmp/e2e/`, with the
 console of each enclave in QEMU. To select a new directory, set `ZKVM_TEE_E2E_RUN_DIR` to its
@@ -178,20 +178,20 @@ Amazon Linux 2023 use Foundry's `alpine` build of `anvil` because the `linux` bu
 
 After a change to a contract that the CLI uses, `make bind` regenerates the CLI's bindings.
 [`cli/src/bindings.rs`](../cli/src/bindings.rs), which selects the generated modules for each
-feature, is kept by hand. The [gas table](../contracts/README.md#gas) holds the largest accepted
-call of each operation, from the traces of `FOUNDRY_ISOLATE=true forge test -vvvv` in
+feature, is kept by hand. The [gas table](../contracts/README.md#gas) holds the gas of the largest
+accepted call of each operation, from the traces of `FOUNDRY_ISOLATE=true forge test -vvvv` in
 `contracts/`. With that isolation, each call that a test makes at its top level runs as a
-transaction of its own, which gives a registration as a transaction, and a verifier's call with
-its ZK verifier not yet accessed, as a transaction finds it. `FOUNDRY_ISOLATE=false` gives a
-registration's call alone.
+transaction of its own: a registration's gas includes the transaction's base and calldata costs,
+and a verifier's call finds its ZK verifier not yet accessed, as in a transaction.
+`FOUNDRY_ISOLATE=false` gives a registration's call alone.
 
 ## Enclave builds
 
 ```sh
 make enclave      # each zkVM's coordinator and worker: ZKVM/enclave/target/release
 make eif          # each zkVM's Nitro image and its PCRs: nitro/README.md
-make qemu-image   # what runs an EIF in QEMU, and a QEMU, in the image zkvm-tee-qemu
-make qemu-tools   # the same tools built here, without QEMU: tools/qemu/target
+make qemu-image   # the tools that run an EIF in QEMU, and QEMU itself, in the image zkvm-tee-qemu
+make qemu-tools   # the same tools, built locally without QEMU: tools/qemu/target
 ```
 
 A zkVM's coordinator and worker are built in separate Cargo invocations: a joint build would
@@ -257,9 +257,9 @@ cargo run --manifest-path sp1/Cargo.toml --locked --release -p zkvm-tee-sp1-diff
 
 | Command | Comparison |
 | --- | --- |
-| `vkeys` | The verifying key that the enclave derives for each of the `leaf`, `bypass` and `compose` test Guests must be the one of SP1's setup. |
+| `vkeys` | The verifying key that the enclave derives for each of the `leaf`, `bypass` and `compose` test Guests must match the one that SP1's setup derives. |
 | `zk-compare` | A leaf, a nested composition with a child named twice, and an aggregation of peers' claims must agree with their proofs, including every node or peer claim. A TEE signature combined with a real Groth16 proof must pass the Rust model of the zkvm-tee verifier; factors from different claims must fail. |
-| `zk-bypass` | Honest executions must agree. A panic, public values written past the hasher or in unconstrained mode, a digest word committed with two values, a missing deferred-proofs commitment, and a composition whose children do not match the claims it verifies, in number, order or content, must be rejected by both mechanisms, at the case's root. SP1 must reject each for the cause the case expects, shown by its verifier's error or by its prover's log: the exit code or the public values; a failed assertion of the recursion program, for the deferred-proofs digest; or, for the word committed twice, a shard proof that fails SP1's constraint check, after which the prover does not answer before the deadline. A rejection for another cause, such as a failure of the prover's server, fails the test. |
+| `zk-bypass` | Honest executions must agree. A panic, public values written without the hasher or in unconstrained mode, a digest word committed with two values, a missing deferred-proofs commitment, and a composition whose children do not match the claims it verifies, in number, order or content, must be rejected by both mechanisms, at the case's root. SP1 must reject each for the cause the case expects, shown by its verifier's error or by its prover's log: the exit code or the public values; a failed assertion of the recursion program, for the deferred-proofs digest; or, for the word committed twice, a shard proof that fails SP1's constraint check, after which the prover does not answer before the deadline. A rejection for another cause, such as a failure of the prover's server, fails the test. |
 
 The tool proves with SP1's CUDA prover, which the SDK of the pinned fork downloads, or with
 `--cpu` on the CPU, which takes far longer; the circuits and the verifier are those that the
@@ -269,7 +269,8 @@ As for RISC Zero, the TEE side executes in process with simulated Nitro document
 Guests make none of the precompile calls that the fork refuses: the fork's own tests cover those.
 
 `zk-bypass` followed by case names, such as `zk-bypass missing other`, runs only those cases.
-The tool's unit tests, of how `zk-bypass` judges SP1's refusals, need no GPU:
+The tool's unit tests, which check how `zk-bypass` matches SP1's refusals to their causes, need
+no GPU:
 
 ```sh
 cargo test --manifest-path sp1/Cargo.toml --locked --release -p zkvm-tee-sp1-difftest --features groth16
@@ -319,7 +320,7 @@ To move a zkVM to another release:
 
 The enclave's kernel ([the platform](../nitro/README.md#the-platform)) follows one Linux longterm
 series. Move it to the series' latest stable release whenever another input of the EIFs changes,
-since their measurement changes anyway, and at once when a stable release fixes what an enclave
+since their measurement changes anyway, and at once when a stable release fixes code that an enclave
 reaches: virtio and vsock, the NSM's driver, the random number generator, the clock, the x86
 entry and the CPU mitigations, the system calls that the worker's filter allows, and initramfs and
 tmpfs. Move to the next longterm series about a year before the current one's end of life. A new
@@ -332,11 +333,11 @@ To update the kernel:
 2. Write the configuration anew with `make -C nitro kernel-config`, and read the diff of
    `nitro/platform/kernel/config`. A setting that the release adds or changes, a CPU mitigation
    above all, may need a decision in `config.fragment`, which says why each setting is there. The
-   build stops while the fragment makes another configuration than the committed one, while a
-   line of it names a setting that the release does not declare, and while a CPU mitigation that
-   the release declares, even one whose dependencies are off, or a setting such as a hardening that
-   the release turns on by default where the fragment's other settings let it be on, is off without
-   a line of it that turns it off.
+   build stops if the fragment makes a configuration other than the committed one, if one of its
+   lines names a setting that the release does not declare, or if one of these settings is off
+   without a line of the fragment that turns it off: a CPU mitigation that the release declares,
+   even one whose dependencies are off, or a setting, such as a hardening, that the release turns
+   on by default where the fragment's other settings let it be on.
 3. For a new series, or a release that changes the kernel's unpacker of ramdisks
    (`init/initramfs.c`, and `fs/init.c`, through which it creates directories and links), read
    what the unpacker leaves out: it must create every entry of the ramdisks, which hold

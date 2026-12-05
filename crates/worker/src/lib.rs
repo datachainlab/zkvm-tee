@@ -249,7 +249,7 @@ where
 /// The worker binary's `main`. `args` follow the program name, as [`Worker`] passes them.
 ///
 /// The process marks itself for the OOM killer, confines itself, reads one job from stdin,
-/// executes it with `execute` and writes the outcome to stdout. Any other exit code than success
+/// executes it with `execute` and writes the outcome to stdout. Any exit code other than success
 /// means no outcome was written: 2 for bad arguments, 3 when marking itself for the OOM killer or
 /// confining itself failed, 4 for an unreadable job and 5 when the outcome could not be written.
 #[cfg(feature = "runtime")]

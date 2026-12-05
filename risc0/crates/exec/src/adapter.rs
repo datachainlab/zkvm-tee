@@ -317,7 +317,7 @@ mod tests {
         assumptions.iter().cloned().map(Into::into).collect()
     }
 
-    /// Declared and matched by itself.
+    /// Declared and matched exactly.
     fn exact(assumption: &Assumption) -> Executed {
         Executed {
             declared: assumption.clone(),

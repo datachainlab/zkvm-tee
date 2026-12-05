@@ -5,7 +5,7 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest as _, Sha256};
 use std::fmt::{self, Write as _};
 
-/// AWS credentials, from the environment of the signing process.
+/// AWS credentials of the signing process: from its environment or its instance's role.
 #[derive(Clone)]
 pub struct Credentials {
     pub access_key_id: String,

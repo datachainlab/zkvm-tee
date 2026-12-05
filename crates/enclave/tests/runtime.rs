@@ -100,11 +100,11 @@ fn key_generation_requires_matching_init_protocol() {
             .unwrap();
         serve(&Arc::new(enclave), &listener, server)
     });
-    // Before Init the enclave has no key: nothing else is answered.
+    // Before Init the enclave has no key: every other request is refused.
     let mut early = TestClient::connect(address).unwrap();
     assert!(matches!(
         early.status(),
-        Err(ClientError::Enclave(report)) if report.message.contains("waits for Init")
+        Err(ClientError::Enclave(report)) if report.message.contains("waiting for Init")
     ));
     drop(early);
     // An Init of another protocol is refused before the enclave has a key.
@@ -133,7 +133,7 @@ fn key_generation_requires_matching_init_protocol() {
     // Once running, it refuses another Init.
     assert!(matches!(
         again.init(),
-        Err(ClientError::Enclave(report)) if report.message.contains("runs already")
+        Err(ClientError::Enclave(report)) if report.message.contains("already running")
     ));
 }
 

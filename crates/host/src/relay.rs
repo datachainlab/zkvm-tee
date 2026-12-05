@@ -101,7 +101,7 @@ impl Incoming for VsockPort {
     }
 }
 
-/// A TCP listener stands for the enclave's port in tests.
+/// A TCP listener stands in for the enclave's port in tests.
 impl Incoming for TcpListener {
     type Stream = TcpStream;
 
@@ -338,7 +338,7 @@ mod tests {
             assert_eq!(exchange(&mut stream, "open"), "nepo");
             stream
         });
-        // The relay closed the connection, so the stream reads its end.
+        // The relay closed the connection, so a read returns end of file.
         let mut rest = Vec::new();
         open.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         assert_eq!(open.read_to_end(&mut rest).unwrap(), 0);

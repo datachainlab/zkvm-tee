@@ -1,7 +1,7 @@
 //! On this machine: each zkVM's EIF, the image that Nitro runs, as an enclave in QEMU, which
 //! `zkvm-tee-qemu` (`tools/qemu`) runs with a simulated NSM. Their documents verify under the
 //! simulation root only. Each enclave runs in a container of the tools' image, `zkvm-tee-qemu` or
-//! the one that `ZKVM_TEE_QEMU_IMAGE` names, or, with that variable empty, on the tools built here.
+//! the one that `ZKVM_TEE_QEMU_IMAGE` names, or, with that variable empty, on locally built tools.
 //! `make e2e` builds the EIFs and the image and runs these tests; CI runs them after `make test`.
 //!
 //! An enclave of RISC Zero's EIF also meets faults around it (`zkvm-tee-qemu run --fault`): it
@@ -64,7 +64,7 @@ fn risc0_enclave_stops_when_its_nsm_fails() {
 }
 
 /// The kernel has no driver for a second hardware RNG, so the enclave, which makes no key unless
-/// the kernel's RNG is the NSM's, makes its key as without it.
+/// the kernel's RNG is the NSM's, makes its key as it would without one.
 #[test]
 #[ignore = "needs RISC Zero's EIF and the QEMU tools' image: make e2e"]
 fn risc0_enclave_takes_no_rng_but_its_nsm() {
@@ -119,7 +119,7 @@ impl Image {
         (run, image)
     }
 
-    /// A new enclave of the image, in a directory of its own, once it waits for `init`.
+    /// A new enclave of the image, in a directory of its own, once it is waiting for `Init`.
     fn start(&self, run: &Run, label: &str) -> Enclave {
         self.start_with(run, label, None)
     }
@@ -127,12 +127,12 @@ impl Image {
     /// [`Self::start`], with `fault` around the enclave.
     fn start_with(&self, run: &Run, label: &str, fault: Option<&str>) -> Enclave {
         let enclave = Enclave::qemu(self.launch(run, label, fault));
-        // The port takes connections before the enclave has booted.
+        // The port accepts connections before the enclave has booted.
         let deadline = Instant::now() + STARTUP;
         loop {
             let status = run.cli(&["nitro", "status", &enclave.address]);
             let stderr = String::from_utf8_lossy(&status.stderr);
-            if stderr.contains("waits for Init") {
+            if stderr.contains("waiting for Init") {
                 return enclave;
             }
             assert!(
@@ -166,7 +166,7 @@ impl Image {
     }
 
     /// `zkvm-tee-qemu run` of the image in the directory `label`, with `fault` around the
-    /// enclave, once its address takes connections.
+    /// enclave, once its address accepts connections.
     fn launch(&self, run: &Run, label: &str, fault: Option<&str>) -> Process {
         let directory = run.dir.join(label);
         let log = run.dir.join(format!("{label}.log"));
@@ -180,7 +180,7 @@ impl Image {
 }
 
 /// The tools' image that this machine has: `ZKVM_TEE_QEMU_IMAGE`, or `zkvm-tee-qemu` without it.
-/// None if the variable is empty, for the tools built here.
+/// None if the variable is empty, for locally built tools.
 fn tools_image() -> Option<OsString> {
     let image = std::env::var_os("ZKVM_TEE_QEMU_IMAGE").unwrap_or_else(|| "zkvm-tee-qemu".into());
     if image.is_empty() {
@@ -191,7 +191,7 @@ fn tools_image() -> Option<OsString> {
     for variable in ["ZKVM_TEE_QEMU_TOOL", "ZKVM_TEE_QEMU_VSOCK", "ZKVM_TEE_QEMU"] {
         assert!(
             std::env::var_os(variable).is_none(),
-            "{variable} is for the tools built here, not for the image {name}: \
+            "{variable} is for locally built tools, not for the image {name}: \
              set ZKVM_TEE_QEMU_IMAGE empty to run them"
         );
     }
@@ -203,13 +203,13 @@ fn tools_image() -> Option<OsString> {
     assert!(
         inspected.status.success(),
         "{}: build the image with make qemu-image ZKVM_TEE_QEMU_IMAGE={name}, or set \
-         ZKVM_TEE_QEMU_IMAGE empty to run the tools built here",
+         ZKVM_TEE_QEMU_IMAGE empty to run locally built tools",
         String::from_utf8_lossy(&inspected.stderr).trim()
     );
     Some(image)
 }
 
-/// `zkvm-tee-qemu run` of `eif` in `directory`, with the tools built here.
+/// `zkvm-tee-qemu run` of `eif` in `directory`, with locally built tools.
 fn built(eif: &Path, directory: &Path, fault: Option<&str>, log: &Path) -> Process {
     let mut command = Command::new(file(
         "ZKVM_TEE_QEMU_TOOL",
@@ -226,7 +226,7 @@ fn built(eif: &Path, directory: &Path, fault: Option<&str>, log: &Path) -> Proce
             "tools/qemu/target/vsock/vhost-device-vsock",
             "qemu-tools",
         ));
-    // Another QEMU than the one on this machine's path.
+    // A QEMU other than the one on this machine's path.
     if let Some(qemu) = std::env::var_os("ZKVM_TEE_QEMU") {
         command.arg("--qemu").arg(qemu);
     }

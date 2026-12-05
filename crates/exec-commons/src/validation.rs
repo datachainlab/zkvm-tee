@@ -1,4 +1,4 @@
-//! Structural mechanisms; each engine owns its validation order and VM-specific node rules.
+//! Structural mechanisms; each engine owns its validation order and zkVM-specific node rules.
 use sha2::{Digest as _, Sha256};
 use std::{collections::HashSet, fmt};
 use zkvm_tee_protocol::{ChildRef, PeerClaim, Program};
@@ -48,7 +48,7 @@ impl fmt::Display for RequestError {
                 len,
                 max,
             } => {
-                write!(f, "{what} {index} has {len} bytes, more than {max}")
+                write!(f, "{what} {index}: {len} bytes, more than {max}")
             }
             Self::Index { what, at, index } => write!(
                 f,
@@ -153,11 +153,11 @@ pub fn peers(peers: &[PeerClaim], max_bytes: usize) -> Result<(), RequestError> 
 /// children precede parents. Repeated children have no effect on reachability.
 ///
 /// The caller must first check that nodes are nonempty, every index is in range, and node
-/// children refer only to earlier nodes. This helper does not replace those checks.
+/// children refer only to earlier nodes.
 /// # Errors
 /// The highest unused node, then the first unused program, then the first unused peer.
 /// # Panics
-/// Nodes are empty or an index is out of range; callers validate both before this step.
+/// Nodes are empty or an index is out of range.
 pub fn reach<'a>(
     nodes: impl ExactSizeIterator<Item = (u32, &'a [ChildRef])> + DoubleEndedIterator,
     program_count: usize,

@@ -8,7 +8,7 @@ Relying on the receipt for correct execution rests on the
 the receipt and a zkVM proof of the same statement. See
 [two-factor verification](#7-what-the-second-factor-adds).
 
-The execution guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
+The mechanism guide explains how zkvm-tee checks [RISC Zero executions](HOW_IT_WORKS.md#risc-zero)
 and [SP1 executions](HOW_IT_WORKS.md#sp1). This document defines the guarantees, trust assumptions
 and application responsibilities. Current measurements are in the
 [Nitro build documentation](../nitro/README.md).
@@ -22,10 +22,10 @@ Each zkVM identifies a program and its public output differently:
 | RISC Zero | The canonical successful, unconditional claim `ReceiptClaim::ok(image_id, Pruned(SHA256(journal))).digest()` |
 | SP1 | A successful execution's program verifying key and public-values digest, encoded as `keccak256(keccak256("zkvm-tee.sp1.claim.v1") \|\| programVKey \|\| SHA256(publicValues))` |
 
-The RISC Zero claim has exit code `Halted(0)`, zero input digest, the canonical halted post-state,
-and no remaining assumptions. Zero input digest does not mean that the Guest received no stdin,
+The RISC Zero claim has exit code `Halted(0)`, a zero input digest, the canonical halted post-state,
+and no remaining assumptions. A zero input digest does not mean that the Guest received no stdin,
 arguments or environment variables. SP1 requires exit code 0 and uses the public statement
-checked by its verifier: the program key and hash of public values.
+checked by its verifier: the program verifying key and the hash of the public values.
 
 The statement is that a valid execution exists under the supported zkVM's semantics.
 
@@ -35,7 +35,7 @@ The statement is that a valid execution exists under the supported zkVM's semant
 | TEE receipt, the TEE factor | An admitted enclave key authenticated the claim and its oldest peer evidence time. Correct execution depends on the admitted software and TEE |
 | Claim document | Nitro attested that an enclave with an allowed measurement reported the claim and its oldest peer evidence time. Verification is independent of the receipt signature |
 
-Signature verification alone establishes authentication. Neither the signature nor a matching
+Signature verification establishes only authentication. Neither the signature nor a matching
 claim digest establishes that the executor and proving constraints agree for all possible inputs
 ([executor and circuit agreement](#executor-and-circuit-agreement)).
 
@@ -47,10 +47,10 @@ A RISC Zero image ID identifies the Guest's initial machine state, including its
 A proof control root identifies permitted proof and recursion programs. An SP1 program verifying
 key identifies the program for proof verification. An enclave measurement identifies the enclave
 software and boot environment. These identifiers have different purposes; a permitted measurement
-does not cryptographically replace a proof control root or verification key.
+does not cryptographically replace a proof control root or verifying key.
 
 RISC Zero's root-zero assumptions express self-composition under the parent's verification
-domain, and nonzero roots identify other domains; zkvm-tee admits no arbitrary external proof
+domain, and nonzero roots identify other domains; zkvm-tee accepts no arbitrary external proof
 domain. SP1's deferred-proof commitment binds the ordered child statements, including repeated
 children. [Section 4](#4-composition-and-keccak) says how zkvm-tee resolves these dependencies.
 
@@ -89,14 +89,14 @@ does not rely on the kernel to keep a Guest out of machine mode.
 For SP1, the goal assumes a correct Guest built with the standard SDK of the enclave's
 [supported SP1 release](../README.md#supported-zkvm-releases), including its toolchain, runtime,
 libraries and patched crates. The fork uses that release's circuits, verifying keys and verifier.
-Its executor refuses executions reachable by such a Guest that the circuit is known to reject.
-Outside this premise the executor can complete executions the circuit cannot prove. The enclave
-does not check the premise. The execution guide describes the
+Its executor refuses the executions that such a Guest can reach and that the circuit is known
+to reject. Outside this premise the executor can complete executions the circuit cannot prove.
+The enclave does not check the premise. The mechanism guide describes the
 [known differences](HOW_IT_WORKS.md#agreement-with-sp1s-proofs).
 
 It is a goal, not a proven property. Finite tests support it: zkvm-tee's
 [differential tests](DEVELOPMENT.md#differential-tests) against real proofs, and each fork's
-tests of its executor. RISC Zero's fork tests its executor against the circuit. SP1's tests its
+tests of its executor. RISC Zero's fork tests its executor against the circuit. SP1's fork tests its
 executor's refusals, which zkvm-tee's differential tests do not reach. The tests do not cover every
 instruction sequence, call combination or input.
 
@@ -115,18 +115,17 @@ The engine's checks establish these conditions on the executor's observations:
 | Program identity | The recorded pre-state matches the image ID computed from the loaded program | The statement uses the verifying key derived from the loaded ELF |
 | Successful completion | `Halted(0)` and the canonical `ok` claim fields | Exit code 0 |
 | Public output | The final halt commitment matches the captured journal and declared assumptions | All public-values digest words are present, consistent and in range; the digest matches SHA-256 of the captured bytes |
-| Dependencies | Declared and matched assumptions agree, including their control roots; remaining assumptions are backed by direct children | All deferred-proof digest words are present, consistent and in range; the digest matches the ordered child statements |
+| Dependencies | Declared and matched assumptions agree, including their control roots; remaining assumptions are backed by direct children | All deferred-proofs digest words are present, consistent and in range; the digest matches the ordered child statements |
 
 Only a resolved root claim can be signed or placed in a claim document. The shared runtime
-signs what the selected zkVM engine returns. These are consistency and dependency checks;
-they do not independently establish the worker's instruction trace.
+signs what the selected zkVM engine returns.
 
 ## 4. Composition and keccak
 
 ### Local children
 
 A child result becomes available to its parent only after that child passes its checks.
-RISC Zero closes supported assumptions with direct child claims; SP1 checks the commitment to
+RISC Zero resolves supported assumptions with direct child claims; SP1 checks the commitment to
 the direct child statements in order. A child with a different program or public output cannot
 satisfy the expected dependency, assuming the hashes remain secure. A supplied DAG edge alone
 is not evidence that the Guest depended on that child; the Guest must commit its dependencies.
@@ -135,12 +134,12 @@ is not evidence that the Guest depended on that child; the Guest must commit its
 
 RISC Zero's worker computes the supported keccak permutations and their transcript claims, and
 combines batches under the fixed keccak and union/MMR control roots. Only matching claims and
-roots are resolved this way. An arbitrary claim cannot be closed merely by naming a known root;
+roots are resolved this way. An arbitrary claim cannot be resolved merely by naming a known root;
 a root-zero lookup that matches a different root is rejected.
 
 Keccak computation, transcript construction, MMR logic and session processing are trusted worker
 code. The coordinator does not repeat that computation independently. See the
-[execution mechanism](HOW_IT_WORKS.md#risc-zero) and RISC Zero's
+[mechanism guide](HOW_IT_WORKS.md#risc-zero) and RISC Zero's
 [session logic](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/host/server/session.rs).
 
 ### Peer enclaves
@@ -150,17 +149,15 @@ enclave checks the platform signature and certificate chain, issue time against 
 time, and binding to the claim and inherited peer time. The chain must start with the root
 certificate of the enclave's own NSM documents: on Nitro, the AWS Nitro root, which the host
 cannot choose. The image names no root. SP1 additionally checks that the peer's
-program key and public-values digest produce the attested claim. Peers must have the same
+program verifying key and public-values digest produce the attested claim. Peers must have the same
 measurement as the receiving enclave; a registry permitting several measurements does not
 permit composition between them.
 
-The enclave imposes no application age limit on peer documents. Each result carries the oldest
+The enclave imposes no age limit on peer documents. Each result carries the oldest
 issue time of its peers, including inherited dependencies. The final verifier applies its
 freshness policy to that time. Another aggregation layer does not refresh old evidence.
 
-A leaked receipt-signing key alone cannot forge an NSM claim document. Compromise of execution
-or of the document-issuing path can still produce a genuine NSM document for a false claim.
-Peer authentication does not remove the software trust assumptions.
+A leaked receipt-signing key alone cannot forge an NSM claim document.
 
 ## 5. Attestation, registration, and receipt acceptance
 
@@ -172,7 +169,7 @@ connects reviewed source and dependencies to the measurement a relying party per
 measurement establishes identity, not software correctness or freedom from runtime compromise.
 
 During initialization, the enclave generates a receipt-signing key or restores a sealed key with
-its original generation document. The Nitro key document binds the key's address to the
+its original generation document. The generation document binds the key's address to the
 measurement: its report data is the document's kind followed by the 20-byte address. The kind is
 `0x01` for a key that never leaves its enclave and `0x02` for a key the enclave sealed
 with a KMS data key at generation (`kms_sealed`). Restoration checks the
@@ -184,16 +181,16 @@ and encrypts it to that recipient's public key. The KMS key has no earlier polic
 grant or data key. Neither the host nor an AWS account principal can extract the signing key.
 An account principal can still prevent restoration.
 
-If the remote signing service has KMS key creation permission, anyone who can reach it can
-have KMS create a key for an image on its allowlist.
+If the remote service that signs the enclave's KMS requests may create KMS keys, anyone who can
+reach it can have KMS create a key for an image on its allowlist.
 See [KMS permissions and signer access](NITRO.md#permissions).
 
 ### Registration
 
-A registry authenticates a key document and checks its permitted measurement, report-data kind,
-signer address, issue time, expiry, revocation and prior registration. The registry fixes
-whether it accepts KMS-sealed keys at deployment. It stores the measurement with the key
-and rechecks that measurement's permission whenever a receipt is verified.
+A registry authenticates a generation document and checks its report-data kind, signer address,
+issue time, expiry, revocation and prior registration, and that its measurement is allowed. The
+registry fixes at deployment whether it accepts KMS-sealed keys. It stores the measurement with
+the key and rechecks that the measurement is allowed whenever a receipt is verified.
 
 `ZkvmTeeTrustedRegistrarRegistry` takes the document from accounts with `REGISTRAR_ROLE`, which
 verify its signature and certificate chain under the AWS Nitro root offchain before submitting it.
@@ -201,11 +198,11 @@ verify its signature and certificate chain under the AWS Nitro root offchain bef
 onchain through the Nitro validator and its certificate manager.
 See [Registration](../contracts/README.md#registration).
 
-They also judge the certificates at different times. The Rust Nitro verifier, which the registrar
-and the CLI use, authenticates them at the document's issue time, so a document remains
+They also verify the certificates against different times. The Rust Nitro verifier, which the
+registrar and the CLI use, verifies them against the document's issue time, so a document remains
 cryptographically verifiable after its certificates expire. Compromise of an attestation
 signing credential can affect documents claiming issue times within that credential's validity.
-The Nitro validator's certificate manager judges them at the block's time, so a key registers
+The Nitro validator's certificate manager verifies them against the block's time, so a key registers
 there only while its document's certificates are valid. Either registry then checks the
 document's issue time against the block's time and the key lifetime. Freshness and revocation
 policy remain necessary.
@@ -239,7 +236,7 @@ RISC Zero's Groth16 verifiers before 3.1.0 accept forged proofs of arbitrary cla
 ([GHSA-g6qg-9j8p-7j87](https://github.com/risc0/risc0/security/advisories/GHSA-g6qg-9j8p-7j87)).
 
 Use a registry per zkVM, with only the intended measurements of enclaves whose executor is made
-to agree with the circuit that its verifiers' `INNER` verifies
+to agree with the circuit of its verifiers' ZK verifier, `INNER`
 ([executor and circuit agreement](#executor-and-circuit-agreement)); the registry checks neither
 the zkVM nor the circuit. A compromised key of an image that a registry permits can sign
 arbitrary digests, and so forge receipts for every verifier using that registry. Sharing a
@@ -262,9 +259,9 @@ The TEE component's trusted computing base includes:
 - Nitro isolation, the NSM, AWS attestation PKI and platform time, including the hardware and
   firmware assumptions underlying that isolation.
 - For a sealed key, which a registry may refuse: AWS KMS, to enforce the policy that the enclave
-  gave the key's KMS key and to leave it in place, as AWS can restore an account's access to a
-  KMS key that the account cannot manage; and Amazon's TLS certificate authorities, by which an
-  enclave authenticates KMS through its host's relay.
+  set on the signing key's KMS key and to keep that policy in place, since AWS can restore an
+  account's access to a KMS key that the account cannot manage; and Amazon's TLS certificate
+  authorities, by which an enclave authenticates KMS through its host's relay.
 - Every permitted enclave image: its OS, runtime, executor/worker, program loading, commitments
   and dependency processing, coordinator, evidence verification and key handling.
 - Cryptographic primitives, source and build integrity, and the mapping from reviewed source
@@ -281,8 +278,7 @@ unauthenticated documents violates this model.
 
 Each execution runs in a separate worker with resource limits and seccomp restrictions.
 The worker holds no receipt-signing key and is separated from the coordinator and other executions.
-This limits the consequences of a Guest escape, but does not authenticate a compromised worker's
-reported computation.
+This limits the consequences of a Guest escape.
 
 **The worker is trusted for execution soundness in the TEE factor.** For a program whose successful
 executions always output `2`, a compromised worker could report success and consistent commitments
@@ -295,9 +291,9 @@ The production coordinator disables core dumping before obtaining secrets and fa
 that protection cannot be applied. Its panic hook emits only `enclave panic`; ordinary logs and
 errors are not redacted. The coordinator and each worker have the kernel keep their indirect
 branch predictions apart from other processes' (Spectre v2), so that a worker cannot steer the
-coordinator's: the kernel flushes the predictors when it switches between one of them and another
-process, and keeps a sibling hardware thread from steering one while it runs, each where the
-processor gives it the means, as on Nitro. These controls do not protect against arbitrary
+coordinator's: where the processor supports it, as on Nitro, the kernel flushes the predictors
+when it switches between one of these processes and another, and keeps a sibling hardware thread
+from steering one of them while it runs. These controls do not protect against arbitrary
 coordinator/OS compromise and do not guarantee availability.
 
 ## 7. What the second factor adds
@@ -314,18 +310,17 @@ of a false child statement.
 
 The TEE factor does not inspect the proof bytes. A faulty ZK verifier may accept an invalid proof
 object of a **true** public statement, which two-factor verification can accept with a valid TEE
-receipt. The fallback guarantee concerns public-statement soundness, not detection of every
-invalid proof object or proof-generation error.
+receipt.
 
 | Failure | Two-factor verification, correctly enforced |
 | --- | --- |
-| Proof-only constraint, recursion or verifier defect admitting a false statement | The TEE factor blocks acceptance: correct execution does not authenticate that false statement |
+| Proof-only constraint, recursion or verifier defect accepting a false statement | The TEE factor blocks acceptance: correct execution does not authenticate that false statement |
 | Executor/worker compromise or a leaked receipt-signing key | The TEE factor may authenticate false claims; a sound ZK factor blocks them |
 | Incorrect measurement admission or attestation authentication | The TEE trust assumption fails; a sound ZK factor still blocks false statements |
 | Wrong Guest logic or expected statement | Both factors may accept |
 | A shared hash, encoding or semantic defect | No independence guarantee against a common cause |
 
-The first row asks more of the TEE factor than an enclave that is not compromised: it holds for
+The first row needs more than an enclave that is not compromised: it holds for
 a false statement only if the executor completes no execution that states it, as every such
 execution is one the circuit cannot prove
 ([executor and circuit agreement](#executor-and-circuit-agreement)).
@@ -333,8 +328,8 @@ execution is one the circuit cannot prove
 This requires correct configuration of the registry and of the fixed ZK verifier, and a zkvm-tee
 verifier that the application calls directly ([verifiers](../contracts/README.md#verifiers)).
 Both factors share the Guest, public-statement encoding, hashes and parts of the zkVM
-implementation; the guarantee does not imply statistically independent failures or two separate
-vulnerabilities.
+implementation; the guarantee does not imply statistically independent failures, nor that a
+false statement needs two separate vulnerabilities.
 
 ## 8. Expiry, revocation, and updates
 
@@ -373,13 +368,13 @@ it was signed. See [registry policy](../contracts/README.md#registry-policy) for
 
 Registry changes do not update independent offchain policies or undo application state already
 accepted. These controls bound admission and evidence lifetime; a receipt contains no trusted
-time for its particular Guest execution. They do not establish that application inputs are fresh.
+time for its particular Guest execution.
 
 ## 9. Application responsibilities and limits
 
 Applications choose the expected program (RISC Zero image ID or SP1 program verifying key),
 interpret its public output and set the measurement policy. For SP1, the application must choose
-a Guest that meets the [SDK premise](#executor-and-circuit-agreement). The execution guide covers
+a Guest that meets the [SDK premise](#executor-and-circuit-agreement). The mechanism guide covers
 [RISC Zero program support](HOW_IT_WORKS.md#risc-zero), including
 [calls that require the fork's prover](HOW_IT_WORKS.md#calls-that-prove-only-with-the-fork),
 and [SP1 program support](HOW_IT_WORKS.md#program-and-public-values).

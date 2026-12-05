@@ -18,9 +18,9 @@ rec {
     configFragments = [ ./kernel/config.fragment ];
   };
 
-  # The enclave's kernel (kernel/default.nix), of the configuration that the repository keeps,
-  # kernel/config, which the fragment must make: a change to the fragment, the release or the
-  # compiler then shows as a change to the configuration.
+  # The enclave's kernel (kernel/default.nix), built with the configuration that the repository
+  # keeps, kernel/config, which the fragment must make: a change to the fragment, the release or
+  # the compiler then shows as a change to the configuration.
   kernel = pkgs.callPackage ./kernel {
     inherit (source) src version;
     configFile = runCommand "kernel-config" { } ''
@@ -39,8 +39,8 @@ rec {
 
   eifBuild = pkgs.callPackage ./eif-build { };
 
-  # A ramdisk of a directory: its entries in name order, owned by root, at one time, in the newc
-  # format that the kernel unpacks. It is not compressed. cpio drops ./ from the front of a
+  # A ramdisk of a directory: its entries in name order, owned by root, with one timestamp, in the
+  # newc format that the kernel unpacks. It is not compressed. cpio drops ./ from the front of a
   # symbolic link's target without a message, and leaves out a file of 4 GiB or more, which the
   # format cannot hold, with a message but without failing: the build stops at such a link and at
   # any message.
@@ -71,12 +71,12 @@ rec {
     ''
   );
 
-  # The second ramdisk's directory, as AWS's init expects it, of a container image: the image's
-  # file system under rootfs/, with the directories that init mounts on, and the command and
+  # The second ramdisk's directory, made from a container image as AWS's init expects it: the
+  # image's file system under rootfs/, with the directories that init mounts on, and the command and
   # environment that init starts there (image-config.jq). BuildKit writes the image (image), of
   # which this takes the configuration, and its file system with its layers applied (rootfs), each
-  # as a tarball. A file keeps its name and content and, of its mode, as the store keeps it,
-  # whether it is executable; a symbolic link keeps its target. bsdtar writes nothing outside
+  # as a tarball. A file keeps its name, its content and only the executable bit of its mode, as
+  # in the store; a symbolic link keeps its target. bsdtar writes nothing outside
   # rootfs/, and sets neither owners nor the setuid, setgid and sticky bits: the store keeps none
   # of them, and a build may not set the setuid and setgid bits. It reads the tarball in the C
   # locale, and so stops the build at a name or link target that is not ASCII, which BuildKit

@@ -46,7 +46,7 @@ fn seal(key: &SigningKey, vkey: ProgramVKey, public_values: &[u8]) -> Vec<u8> {
     TeeReceipt::sign(key, claim, PeerTimes::NONE).seal(&[])
 }
 
-/// The address a seal recovers for another claim than the one it signs.
+/// The address a seal recovers for a claim other than the one it signs.
 fn recovered(seal: &[u8], vkey: ProgramVKey, public_values: &[u8]) -> [u8; 20] {
     let claim = claim_digest(vkey, public_values_digest(public_values));
     TeeReceipt::from_seal(seal, claim)

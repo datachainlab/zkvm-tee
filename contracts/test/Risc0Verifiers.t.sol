@@ -94,7 +94,7 @@ contract Risc0VerifiersTest is Test {
         zkvmTeeVerifier.verify(abi.encodePacked(tee, zk), IMAGE, JOURNAL_DIGEST);
         zkvmTeeVerifier.verifyIntegrity(RiscZeroReceipt({seal: abi.encodePacked(tee, zk), claimDigest: claim}));
 
-        // Each factor for another claim.
+        // The ZK factor for another claim.
         bytes32 other = ReceiptClaimLib.ok(IMAGE, bytes32(uint256(9))).digest();
         vm.expectRevert(VerificationFailed.selector);
         zkvmTeeVerifier.verify(abi.encodePacked(tee, bytes4(0), other), IMAGE, JOURNAL_DIGEST);

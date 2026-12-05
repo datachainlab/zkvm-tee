@@ -33,8 +33,8 @@ pub const STARTUP: Duration = Duration::from_secs(120);
 const COMMAND: Duration = Duration::from_secs(600);
 /// The clock of an enclave in QEMU is its simulated NSM's, the system clock, which a machine's
 /// NTP client may step back by a second or two, and enclaves and hosts refuse a document issued
-/// after their now, as they must. So a document is admitted, and a peer claim composed on, once
-/// it is older than such a step.
+/// after their current time, as they must. So a document is admitted, and a peer claim composed
+/// on, once it is older than such a step.
 const CLOCK_STEP: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug)]
@@ -514,7 +514,7 @@ impl Run {
 
     /// `zkvm-tee ARGS` in the directory, within `COMMAND`. What it says on its standard error
     /// goes to `commands.log` as it says it: there a command names the KMS key that its enclave
-    /// created, also if the command, or the test, is stopped before its end.
+    /// created, even if the command, or the test, is stopped before its end.
     pub fn cli<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_zkvm-tee"));
         command
@@ -560,7 +560,10 @@ impl Run {
         measurement: Option<&str>,
     ) -> (String, String) {
         let address = enclave.address.as_str();
-        self.refused(&["nitro", "status", address], "the enclave waits for Init");
+        self.refused(
+            &["nitro", "status", address],
+            "the enclave is waiting for Init",
+        );
         let mut init = vec!["nitro", "init", address, "--document", document, "--json"];
         init.extend(self.root());
         if let (true, Some(measurement)) = (self.nitro(), measurement) {
@@ -577,7 +580,7 @@ impl Run {
         }
         self.refused(
             &["nitro", "init", address, "--document", "again.cbor"],
-            "the enclave runs already",
+            "the enclave is already running",
         );
         self.settled(issued);
         let mut identity = vec![
@@ -781,7 +784,7 @@ impl Run {
 
     /// The enclaves' keys register by their generation documents on a new registry of each
     /// scheme (the `NitroValidator`'s only takes Nitro documents), and the seals of the leaf and of
-    /// its composition verify, alone and with the mock's proof.
+    /// its composition verify with the mock's proof; the composition's TEE seal alone does not.
     fn onchain(&self, documents: &[&str], leaf: &Value, compose: &Value) {
         let mut anvil = Command::new("anvil");
         anvil.args(["--port", "0", "--hardfork", "prague"]);

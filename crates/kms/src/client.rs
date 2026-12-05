@@ -1,7 +1,7 @@
 //! The enclave's KMS client. The enclave builds each request and the host signs it (`SigV4`); the
 //! enclave checks the signed headers, then sends the request over its own TLS connection to the
 //! KMS endpoint, through the parent's TCP proxy. The host sees each request, which it signs, but
-//! can neither change it nor change the answer: it could otherwise have the enclave create a key
+//! can neither change it nor change the response: it could otherwise have the enclave create a key
 //! with another policy, take another key for the new one, or replace `CiphertextForRecipient`
 //! with a data key it knows, since the RSA key it is encrypted to is in the public document.
 use crate::{
@@ -73,7 +73,7 @@ pub enum KmsError {
         status: u16,
         message: String,
     },
-    /// An answer that is not what the operation returns.
+    /// A response that is not what the operation returns.
     Response(String),
     /// The one-time RSA key, or the data key it unwraps.
     Recipient(String),
@@ -87,7 +87,7 @@ impl fmt::Display for KmsError {
             Self::Io(error) => write!(f, "KMS connection: {error}"),
             Self::Tls(error) => write!(f, "KMS TLS: {error}"),
             Self::Api { status, message } => write!(f, "KMS refused ({status}): {message}"),
-            Self::Response(error) => write!(f, "KMS answer: {error}"),
+            Self::Response(error) => write!(f, "KMS response: {error}"),
             Self::Recipient(error) => write!(f, "KMS recipient: {error}"),
             Self::Platform(error) => write!(f, "{error}"),
         }
@@ -98,7 +98,7 @@ impl std::error::Error for KmsError {}
 
 impl KmsError {
     /// Whether KMS refused as it may refuse a key that it has just created: a new key takes a
-    /// moment to reach all of KMS, and its tags longer to count for the caller's permissions.
+    /// moment to reach all of KMS, and its tags longer to take effect in permission checks.
     #[must_use]
     pub fn of_a_new_key(&self) -> bool {
         let Self::Api { message, .. } = self else {
@@ -183,11 +183,11 @@ pub struct Kms<S, C> {
     time: Arc<dyn TimeProvider>,
 }
 
-/// The time certificates are judged at: the platform's trusted time when rustls asks for it,
-/// which is when it verifies them, and never the host's clock. A time read earlier would stand
-/// still while the host withholds a signature or the relayed handshake, and a certificate that
-/// has expired since would pass. Where the platform cannot tell the time, there is none, and
-/// the handshake fails.
+/// The time that certificates are verified against: the platform's trusted time when rustls asks
+/// for it, which is when it verifies them, and never the host's clock. A time read earlier would
+/// stand still while the host withholds a signature or the relayed handshake, and a certificate
+/// that has expired since would pass. Where the platform cannot tell the time, there is none,
+/// and the handshake fails.
 struct PlatformTime(Arc<dyn Platform>);
 
 impl fmt::Debug for PlatformTime {
@@ -223,7 +223,7 @@ struct Decrypted {
 }
 
 impl<S: Signer, C: Connect> Kms<S, C> {
-    /// KMS at `location`, whose certificates are judged at `platform`'s trusted time.
+    /// KMS at `location`, whose certificates are verified against `platform`'s trusted time.
     #[must_use]
     pub fn new(location: Location, signer: S, connect: C, platform: Arc<dyn Platform>) -> Self {
         Self {
@@ -277,7 +277,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
             .arn
             .as_deref()
             .ok_or_else(|| KmsError::Response("the new key has no ARN".into()))?;
-        // The key exists, and only this answer names it: so does every refusal of it, for
+        // The key exists, and only this response names it: so does every refusal of it, for
         // whoever deletes it.
         let refused = |why: &dyn fmt::Display| KmsError::Response(format!("{why}: {name:?}"));
         check_metadata(&metadata).map_err(|error| refused(&error))?;
@@ -731,7 +731,7 @@ mod tests {
         .unwrap();
         let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = StreamOwned::new(connection, stream);
-        // The whole request, an empty object, before the answer: none comes from a client that
+        // The whole request, an empty object, before the response: none comes from a client that
         // does not take the certificate.
         let mut request = Vec::new();
         let mut byte = [0_u8];
@@ -777,7 +777,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{failed:?}"))
     }
 
-    /// The time at which a call judged the endpoint's certificate, which it refused as expired.
+    /// The time against which a call verified the certificate that it refused as expired.
     fn expired_at(refused: &Result<Value, KmsError>) -> UnixTime {
         let rustls::Error::InvalidCertificate(rustls::CertificateError::ExpiredContext {
             time,

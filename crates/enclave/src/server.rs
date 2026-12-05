@@ -36,7 +36,7 @@ impl Default for Config {
     }
 }
 
-/// Where host connections come from: vsock on Nitro, TCP on VM TEEs and in simulation.
+/// Where host connections come from: vsock on Nitro, TCP in simulation.
 pub trait Listener: Send + 'static {
     type Stream: Read + Write + Send + 'static;
 
@@ -195,7 +195,7 @@ pub fn await_init<Z: Zkvm, L: Listener>(
                 Ok(Some(_)) => Response::Error(ErrorReport::new(
                     ErrorCode::Protocol,
                     None,
-                    "the enclave waits for Init",
+                    "the enclave is waiting for Init",
                 )),
                 Ok(None) | Err(FrameError::Io(_)) => break,
                 Err(error) => {

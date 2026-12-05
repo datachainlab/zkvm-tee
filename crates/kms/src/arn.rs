@@ -10,7 +10,7 @@ pub struct Location {
 
 impl Location {
     /// # Errors
-    /// `account` is not twelve digits, or `region` has not the form of an AWS region.
+    /// `account` is not twelve digits, or `region` does not have the form of an AWS region.
     pub fn new(account: &str, region: &str) -> Result<Self, ArnError> {
         if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(ArnError(format!(
