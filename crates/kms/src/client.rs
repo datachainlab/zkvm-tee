@@ -180,15 +180,26 @@ pub struct Kms<S, C> {
     signer: S,
     connect: C,
     roots: Arc<RootCertStore>,
+    time: Arc<dyn TimeProvider>,
 }
 
-/// The time certificates are judged at: the platform's trusted time, not the host's clock.
-#[derive(Debug)]
-struct At(UnixTime);
+/// The time certificates are judged at: the platform's trusted time when rustls asks for it,
+/// which is when it verifies them, and never the host's clock. A time read earlier would stand
+/// still while the host withholds a signature or the relayed handshake, and a certificate that
+/// has expired since would pass. Where the platform cannot tell the time, there is none, and
+/// the handshake fails.
+struct PlatformTime(Arc<dyn Platform>);
 
-impl TimeProvider for At {
+impl fmt::Debug for PlatformTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PlatformTime")
+    }
+}
+
+impl TimeProvider for PlatformTime {
     fn current_time(&self) -> Option<UnixTime> {
-        Some(self.0)
+        let now_ms = self.0.trusted_time().ok()?;
+        Some(UnixTime::since_unix_epoch(Duration::from_millis(now_ms)))
     }
 }
 
@@ -212,8 +223,9 @@ struct Decrypted {
 }
 
 impl<S: Signer, C: Connect> Kms<S, C> {
+    /// KMS at `location`, whose certificates are judged at `platform`'s trusted time.
     #[must_use]
-    pub fn new(location: Location, signer: S, connect: C) -> Self {
+    pub fn new(location: Location, signer: S, connect: C, platform: Arc<dyn Platform>) -> Self {
         Self {
             location,
             signer,
@@ -221,15 +233,16 @@ impl<S: Signer, C: Connect> Kms<S, C> {
             roots: Arc::new(RootCertStore {
                 roots: amazon_roots::ROOTS.to_vec(),
             }),
+            time: Arc::new(PlatformTime(platform)),
         }
     }
 
-    /// TLS to the Amazon roots, judging certificates at `now_ms`.
-    fn tls(&self, now_ms: u64) -> Result<Arc<ClientConfig>, KmsError> {
-        let now = At(UnixTime::since_unix_epoch(Duration::from_millis(now_ms)));
+    /// TLS to the Amazon roots. Each connection has a configuration of its own, whose session
+    /// store is empty: none resumes a session, so each verifies KMS's certificates.
+    fn tls(&self) -> Result<Arc<ClientConfig>, KmsError> {
         let config = ClientConfig::builder_with_details(
             Arc::new(rustls::crypto::ring::default_provider()),
-            Arc::new(now),
+            Arc::clone(&self.time),
         )
         .with_safe_default_protocol_versions()?
         .with_root_certificates(Arc::clone(&self.roots))
@@ -244,16 +257,10 @@ impl<S: Signer, C: Connect> Kms<S, C> {
 
     /// A new KMS key with `policy` as its key policy from its creation on, so that the key never
     /// has another: a symmetric key of this account and region whose material KMS generates.
-    /// The policy denies its own change, which KMS takes only with the lockout bypass. Each call
-    /// takes the trusted time (`now_ms`) at which KMS's certificates are judged.
+    /// The policy denies its own change, which KMS takes only with the lockout bypass.
     /// # Errors
     /// See [`KmsError`]; [`KmsError::Response`] if the key is not the one asked for.
-    pub fn create_key(
-        &mut self,
-        policy: &Value,
-        description: &str,
-        now_ms: u64,
-    ) -> Result<KeyArn, KmsError> {
+    pub fn create_key(&mut self, policy: &Value, description: &str) -> Result<KeyArn, KmsError> {
         let request = json!({
             "Policy": policy.to_string(),
             "BypassPolicyLockoutSafetyCheck": true,
@@ -264,7 +271,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
             "Description": description,
             "Tags": [{"TagKey": KEY_TAG.0, "TagValue": KEY_TAG.1}],
         });
-        let created: Created = self.call(Operation::CreateKey, &request, now_ms)?;
+        let created: Created = self.call(Operation::CreateKey, &request)?;
         let metadata = created.key_metadata;
         let name = metadata
             .arn
@@ -289,7 +296,6 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         &mut self,
         key: &KeyArn,
         recipient: &Recipient,
-        now_ms: u64,
     ) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>), KmsError> {
         let request = json!({
             "KeyId": key.as_str(),
@@ -297,7 +303,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
             "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
-        let generated: Generated = self.call(Operation::GenerateDataKey, &request, now_ms)?;
+        let generated: Generated = self.call(Operation::GenerateDataKey, &request)?;
         let data_key = STANDARD
             .decode(&generated.ciphertext_blob)
             .map_err(|error| KmsError::Response(error.to_string()))?;
@@ -317,7 +323,6 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         key: &KeyArn,
         data_key: &[u8],
         recipient: &Recipient,
-        now_ms: u64,
     ) -> Result<Zeroizing<[u8; 32]>, KmsError> {
         let request = json!({
             "KeyId": key.as_str(),
@@ -325,7 +330,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
             "EncryptionContext": data_key_context(),
             "Recipient": recipient.json(),
         });
-        let decrypted: Decrypted = self.call(Operation::Decrypt, &request, now_ms)?;
+        let decrypted: Decrypted = self.call(Operation::Decrypt, &request)?;
         recipient.open(&decrypted.ciphertext_for_recipient)
     }
 
@@ -333,7 +338,6 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         &mut self,
         operation: Operation,
         request: &Value,
-        now_ms: u64,
     ) -> Result<T, KmsError> {
         let body =
             serde_json::to_vec(request).map_err(|error| KmsError::Response(error.to_string()))?;
@@ -345,7 +349,7 @@ impl<S: Signer, C: Connect> Kms<S, C> {
         let headers = checked_headers(&headers, operation, &endpoint)?;
         let server = ServerName::try_from(endpoint)
             .map_err(|error| KmsError::Response(error.to_string()))?;
-        let connection = ClientConnection::new(self.tls(now_ms)?, server)?;
+        let connection = ClientConnection::new(self.tls()?, server)?;
         let mut stream = StreamOwned::new(connection, self.connect.connect()?);
         let mut head = String::from("POST / HTTP/1.1\r\n");
         for (name, value) in &headers {
@@ -483,8 +487,22 @@ fn api_message(body: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use std::{os::unix::net::UnixStream, thread};
+    use zkvm_tee_nitro::sim::{Clock, SimulatedNsm};
+    use zkvm_tee_types::{Evidence, Measurement, PlatformKind};
 
     const ENDPOINT: &str = "kms.us-east-1.amazonaws.com";
+    /// A test authority (`openssl ca -selfsign`, P-256), whose key is gone, and its certificate
+    /// for [`ENDPOINT`] with that certificate's key: `openssl ca -startdate 20260101000000Z
+    /// -enddate 20260102000000Z`, with the name as its `subjectAltName` and `serverAuth` as its
+    /// extended key usage.
+    const AUTHORITY: &[u8] = include_bytes!("../tests/data/tls-ca.der");
+    const CERTIFICATE: &[u8] = include_bytes!("../tests/data/tls-kms.der");
+    const CERTIFICATE_KEY: &[u8] = include_bytes!("../tests/data/tls-kms.pk8");
+    /// Noon of the certificate's one day, in Unix milliseconds.
+    const NOON_MS: u64 = 1_767_268_800_000;
+    const DAY_MS: u64 = 86_400_000;
 
     fn signed() -> Vec<(String, String)> {
         [
@@ -578,5 +596,234 @@ mod tests {
         let cut = api_message(body.to_string().as_bytes());
         assert_eq!(cut.len(), 511);
         assert!(cut.ends_with('a'));
+    }
+
+    fn platform_at_noon() -> Arc<SimulatedNsm> {
+        let pcrs = SimulatedNsm::pcrs("zkvm-tee-kms enclave");
+        Arc::new(SimulatedNsm::new(pcrs, Clock::manual(NOON_MS)))
+    }
+
+    fn unix_ms(ms: u64) -> UnixTime {
+        UnixTime::since_unix_epoch(Duration::from_millis(ms))
+    }
+
+    #[test]
+    fn certificate_time_follows_platform_clock() {
+        let platform = platform_at_noon();
+        let time = PlatformTime(platform.clone());
+        assert_eq!(time.current_time(), Some(unix_ms(NOON_MS)));
+        platform.advance(DAY_MS);
+        assert_eq!(time.current_time(), Some(unix_ms(NOON_MS + DAY_MS)));
+    }
+
+    /// A platform that cannot tell the time.
+    struct Timeless;
+
+    impl Platform for Timeless {
+        fn kind(&self) -> PlatformKind {
+            PlatformKind::Nitro
+        }
+
+        fn measurement(&self) -> Result<Measurement, PlatformError> {
+            Err(PlatformError("no measurement".into()))
+        }
+
+        fn attest(&self, _: &ReportData, _: &[u8]) -> Result<Evidence, PlatformError> {
+            Err(PlatformError("no evidence".into()))
+        }
+
+        fn trusted_time(&self) -> Result<u64, PlatformError> {
+            Err(PlatformError("no time".into()))
+        }
+
+        fn check_entropy(&self) -> Result<(), PlatformError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn certificate_time_is_none_when_platform_cannot_tell() {
+        assert_eq!(PlatformTime(Arc::new(Timeless)).current_time(), None);
+    }
+
+    /// A wait of the host's, in time that passes on the platform's clock.
+    #[derive(Clone)]
+    struct Wait(Arc<SimulatedNsm>, u64);
+
+    impl Wait {
+        fn pass(&self) {
+            self.0.advance(self.1);
+        }
+    }
+
+    /// The host as it signs a request, after its wait.
+    struct Signs(Wait);
+
+    impl Signer for Signs {
+        fn sign(
+            &mut self,
+            _: Operation,
+            _: &str,
+            _: &[u8],
+        ) -> Result<Vec<(String, String)>, String> {
+            self.0.pass();
+            Ok(signed())
+        }
+    }
+
+    /// The host's relay to KMS's endpoint, which has the test certificate and refuses the
+    /// request that reaches it. The host passes on the endpoint's first bytes after its wait.
+    struct Relay(Wait);
+
+    impl Connect for Relay {
+        type Stream = Relayed;
+
+        fn connect(&self) -> io::Result<Relayed> {
+            let (client, server) = UnixStream::pair()?;
+            // A call that stalls fails.
+            let limit = Some(Duration::from_secs(30));
+            for end in [&client, &server] {
+                end.set_read_timeout(limit)?;
+                end.set_write_timeout(limit)?;
+            }
+            thread::spawn(move || refuse(server));
+            Ok(Relayed {
+                stream: client,
+                wait: Some(self.0.clone()),
+            })
+        }
+    }
+
+    /// The enclave's end of the relay.
+    struct Relayed {
+        stream: UnixStream,
+        wait: Option<Wait>,
+    }
+
+    impl Read for Relayed {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if let Some(wait) = self.wait.take() {
+                wait.pass();
+            }
+            self.stream.read(buffer)
+        }
+    }
+
+    impl Write for Relayed {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            self.stream.write(buffer)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.stream.flush()
+        }
+    }
+
+    fn refuse(stream: UnixStream) {
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(CERTIFICATE_KEY));
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from(CERTIFICATE)], key)
+        .unwrap();
+        let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+        let mut stream = StreamOwned::new(connection, stream);
+        // The whole request, an empty object, before the answer: none comes from a client that
+        // does not take the certificate.
+        let mut request = Vec::new();
+        let mut byte = [0_u8];
+        while !request.ends_with(b"\r\n\r\n{}") {
+            if stream.read_exact(&mut byte).is_err() {
+                return;
+            }
+            request.push(byte[0]);
+        }
+        let refusal = br#"{"__type":"ValidationException","message":"a test"}"#;
+        let head = format!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-length: {}\r\n\r\n",
+            refusal.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(refusal);
+        let _ = stream.flush();
+    }
+
+    /// A call of a client on `platform` to the test endpoint, through a host that signs after
+    /// `signature` and relays the endpoint's handshake after `relay`.
+    fn call_through(
+        platform: Arc<dyn Platform>,
+        signature: Wait,
+        relay: Wait,
+    ) -> Result<Value, KmsError> {
+        let location = Location::new("123456789012", "us-east-1").unwrap();
+        let mut kms = Kms::new(location, Signs(signature), Relay(relay), platform);
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(AUTHORITY)).unwrap();
+        kms.roots = Arc::new(roots);
+        kms.call(Operation::Decrypt, &json!({}))
+    }
+
+    /// Why TLS failed in a call.
+    fn tls_error(failed: &Result<Value, KmsError>) -> &rustls::Error {
+        let Err(KmsError::Io(error)) = failed else {
+            panic!("{failed:?}");
+        };
+        error
+            .get_ref()
+            .and_then(|error| error.downcast_ref())
+            .unwrap_or_else(|| panic!("{failed:?}"))
+    }
+
+    /// The time at which a call judged the endpoint's certificate, which it refused as expired.
+    fn expired_at(refused: &Result<Value, KmsError>) -> UnixTime {
+        let rustls::Error::InvalidCertificate(rustls::CertificateError::ExpiredContext {
+            time,
+            ..
+        }) = tls_error(refused)
+        else {
+            panic!("{refused:?}");
+        };
+        *time
+    }
+
+    #[test]
+    fn kms_call_refuses_certificate_expired_during_signature_wait() {
+        let platform = platform_at_noon();
+        let none = Wait(platform.clone(), 0);
+        // Signed and relayed at once, the request reaches the endpoint, whose certificate is
+        // valid.
+        let answered = call_through(platform.clone(), none.clone(), none.clone());
+        assert!(
+            matches!(answered, Err(KmsError::Api { status: 400, .. })),
+            "{answered:?}"
+        );
+        // The host withholds its signature until the certificate has expired.
+        let day = Wait(platform.clone(), DAY_MS);
+        let refused = call_through(platform, day, none);
+        assert_eq!(expired_at(&refused), unix_ms(NOON_MS + DAY_MS));
+    }
+
+    #[test]
+    fn kms_call_refuses_certificate_expired_during_relayed_handshake() {
+        let platform = platform_at_noon();
+        let none = Wait(platform.clone(), 0);
+        // The host signs at once, and withholds the endpoint's part of the handshake.
+        let day = Wait(platform.clone(), DAY_MS);
+        let refused = call_through(platform, none, day);
+        assert_eq!(expired_at(&refused), unix_ms(NOON_MS + DAY_MS));
+    }
+
+    #[test]
+    fn kms_call_fails_when_platform_cannot_tell_time() {
+        let none = Wait(platform_at_noon(), 0);
+        let failed = call_through(Arc::new(Timeless), none.clone(), none);
+        assert_eq!(
+            tls_error(&failed),
+            &rustls::Error::FailedToGetCurrentTime,
+            "{failed:?}"
+        );
     }
 }

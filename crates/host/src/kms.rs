@@ -501,6 +501,7 @@ mod tests {
 
     #[test]
     fn signs_the_requests_that_an_enclaves_kms_client_writes() {
+        use std::sync::Arc;
         use zkvm_tee_kms::{
             Kms, Recipient,
             policy::{key_description, key_policy},
@@ -508,20 +509,19 @@ mod tests {
         use zkvm_tee_nitro::sim::{Clock, SimulatedNsm};
 
         let pcrs = SimulatedNsm::pcrs("zkvm-tee-host enclave");
-        let platform = SimulatedNsm::new(pcrs, Clock::System);
+        let platform = Arc::new(SimulatedNsm::new(pcrs, Clock::System));
         // The three requests as the enclave's client writes them: it is given no signature
         // here, and so sends nothing.
         let (asked, requests) = std::sync::mpsc::channel();
         let location = Location::new("123456789012", "us-east-1").unwrap();
-        let mut kms = Kms::new(location, Asked(asked), Unreachable);
+        let mut kms = Kms::new(location, Asked(asked), Unreachable, platform.clone());
         let key = KeyArn::parse(KEY).unwrap();
         let recipient = Recipient::new(&platform).unwrap();
-        let now_ms = platform.now_ms();
         let policy = key_policy("123456789012", [&pcrs[0], &pcrs[1], &pcrs[2]]);
         let description = key_description(&[0x11; 20]);
-        assert!(kms.create_key(&policy, &description, now_ms).is_err());
-        assert!(kms.generate_data_key(&key, &recipient, now_ms).is_err());
-        assert!(kms.decrypt(&key, b"wrapped", &recipient, now_ms).is_err());
+        assert!(kms.create_key(&policy, &description).is_err());
+        assert!(kms.generate_data_key(&key, &recipient).is_err());
+        assert!(kms.decrypt(&key, b"wrapped", &recipient).is_err());
         let requests: Vec<KmsRequest> = requests.try_iter().collect();
         let operations: Vec<&str> = requests
             .iter()

@@ -114,7 +114,8 @@ pub fn run<E: Engine + 'static>(
 ) -> Result<()> {
     crate::startup::harden()?;
     let options = options(name)?;
-    let platform = NsmPlatform::open()?;
+    // One clock for the runtime and for the KMS client: the platform's.
+    let platform = Arc::new(NsmPlatform::open()?);
     let root = platform.root().clone();
     println!("NSM root {}", hex::encode(root.sha256()));
     let verifiers = Verifiers::default().with(NitroVerifier::new(root));
@@ -146,7 +147,12 @@ pub fn run<E: Engine + 'static>(
                     bail!("{error}");
                 }
             };
-            let kms = Kms::new(location, Parent(&mut pending), Proxy(sealing.proxy_port));
+            let kms = Kms::new(
+                location,
+                Parent(&mut pending),
+                Proxy(sealing.proxy_port),
+                platform.clone(),
+            );
             let mut keys = KmsKeys::new(kms, sealing.sealed);
             let booted = Enclave::boot(platform, verifiers, engine, &mut keys, config);
             (booted, keys.take_generated())

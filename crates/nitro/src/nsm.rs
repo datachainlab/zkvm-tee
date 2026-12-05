@@ -35,7 +35,38 @@ pub struct NsmPlatform {
     nsm: Mutex<Nsm>,
     measurement: Measurement,
     root: Root,
-    clock: Mutex<(u64, Instant)>,
+    clock: Mutex<Clock>,
+}
+
+/// The enclave's clock: the NSM's time as last read, carried on the monotonic clock.
+struct Clock {
+    /// The NSM's time as last read, in Unix milliseconds.
+    nsm_ms: u64,
+    /// When the document that told it arrived.
+    arrived: Instant,
+}
+
+impl Clock {
+    /// The time at `now`: the NSM's time as last read, plus what the monotonic clock has counted
+    /// since that reading arrived. A reading is carried for [`CLOCK_REFRESH`] at most: past it,
+    /// `read_nsm` gives the NSM's time again and when it arrived, and the clock goes on from
+    /// there, even where that is behind what it told before: the NSM's time is the trusted one,
+    /// and nothing compares two answers of this clock.
+    /// # Errors
+    /// `read_nsm`'s. The old reading then stays due, so that the next call reads the NSM again.
+    fn time_ms(
+        &mut self,
+        now: Instant,
+        read_nsm: impl FnOnce() -> Result<(u64, Instant), PlatformError>,
+    ) -> Result<u64, PlatformError> {
+        if now.saturating_duration_since(self.arrived) > CLOCK_REFRESH {
+            (self.nsm_ms, self.arrived) = read_nsm()?;
+        }
+        let carried = now.saturating_duration_since(self.arrived).as_millis();
+        Ok(self
+            .nsm_ms
+            .saturating_add(u64::try_from(carried).unwrap_or(u64::MAX)))
+    }
 }
 
 fn error(message: impl Into<String>) -> PlatformError {
@@ -118,7 +149,10 @@ impl NsmPlatform {
             nsm: Mutex::new(nsm),
             measurement,
             root,
-            clock: Mutex::new((issued_ms, arrived)),
+            clock: Mutex::new(Clock {
+                nsm_ms: issued_ms,
+                arrived,
+            }),
         })
     }
 
@@ -141,12 +175,13 @@ impl NsmPlatform {
             .document(user_data, public_key)
     }
 
-    /// The timestamp of a fresh document. It comes straight from the NSM, so it is read
-    /// without verifying the document.
-    fn nsm_time(&self) -> Result<u64, PlatformError> {
+    /// The timestamp of a fresh document, and when the document arrived. It comes straight from
+    /// the NSM, so it is read without verifying the document.
+    fn nsm_time(&self) -> Result<(u64, Instant), PlatformError> {
         let document = self.document(None, None)?;
+        let arrived = Instant::now();
         document::parse(&document)
-            .map(|document| document.timestamp_ms)
+            .map(|document| (document.timestamp_ms, arrived))
             .map_err(|parse| error(format!("NSM document: {parse}")))
     }
 }
@@ -176,15 +211,10 @@ impl Platform for NsmPlatform {
     }
 
     fn trusted_time(&self) -> Result<u64, PlatformError> {
-        let mut clock = self
-            .clock
+        self.clock
             .lock()
-            .map_err(|_| error("clock lock poisoned"))?;
-        if clock.1.elapsed() > CLOCK_REFRESH {
-            *clock = (self.nsm_time()?, Instant::now());
-        }
-        let elapsed = u64::try_from(clock.1.elapsed().as_millis()).unwrap_or(u64::MAX);
-        Ok(clock.0.saturating_add(elapsed))
+            .map_err(|_| error("clock lock poisoned"))?
+            .time_ms(Instant::now(), || self.nsm_time())
     }
 
     fn check_entropy(&self) -> Result<(), PlatformError> {
@@ -208,6 +238,57 @@ fn check_rng(current: &str) -> Result<(), PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clock whose reading, 1,000 ms, arrived at the instant that comes with it.
+    fn clock() -> (Clock, Instant) {
+        let arrived = Instant::now();
+        let clock = Clock {
+            nsm_ms: 1_000,
+            arrived,
+        };
+        (clock, arrived)
+    }
+
+    fn unread() -> Result<(u64, Instant), PlatformError> {
+        panic!("the NSM is read while its last reading is still carried")
+    }
+
+    #[test]
+    fn clock_carries_nsm_time_within_refresh_interval() {
+        let (mut clock, arrived) = clock();
+        assert_eq!(clock.time_ms(arrived, unread).unwrap(), 1_000);
+        let later = arrived + Duration::from_millis(1_500);
+        assert_eq!(clock.time_ms(later, unread).unwrap(), 2_500);
+        assert_eq!(
+            clock.time_ms(arrived + CLOCK_REFRESH, unread).unwrap(),
+            601_000
+        );
+    }
+
+    #[test]
+    fn clock_reads_nsm_again_past_refresh_interval() {
+        let (mut clock, arrived) = clock();
+        let due = arrived + CLOCK_REFRESH + Duration::from_millis(1);
+        // The NSM's time is behind what the clock had carried, 601,001 ms: the clock follows it.
+        let read = due + Duration::from_millis(20);
+        assert_eq!(clock.time_ms(due, || Ok((600_900, read))).unwrap(), 600_900);
+        // The new reading is carried from its arrival.
+        let later = read + Duration::from_millis(5);
+        assert_eq!(clock.time_ms(later, unread).unwrap(), 600_905);
+    }
+
+    #[test]
+    fn clock_reads_nsm_again_after_failed_reading() {
+        let (mut clock, arrived) = clock();
+        let due = arrived + CLOCK_REFRESH + Duration::from_secs(1);
+        assert!(clock.time_ms(due, || Err(error("no NSM"))).is_err());
+        // The old reading stays due: the next call reads the NSM again.
+        let read = due + Duration::from_secs(1);
+        assert_eq!(
+            clock.time_ms(read, || Ok((700_000, read))).unwrap(),
+            700_000
+        );
+    }
 
     #[test]
     fn rng_check_accepts_only_nsm_rng() {
