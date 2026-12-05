@@ -287,10 +287,10 @@ jobs:
         if: steps.qemu-image.outputs.cache-hit == 'true'
         run: docker load --input qemu-image.tar
 
-      # Each test runs an enclave of 4 GiB, and a private repository's standard runner has 2 CPUs
-      # and about 8 GB: one test at a time.
+      # Two tests at a time, the Makefile's default: a public repository's standard runner, with 4
+      # CPUs and 16 GB, has room for two enclaves of 2 processors and 4 GiB each.
       - name: End to end
-        run: make qemu-e2e E2E_TESTS=qemu::${{ matrix.zkvm }}_ E2E_THREADS=1
+        run: make qemu-e2e E2E_TESTS=qemu::${{ matrix.zkvm }}_
 
       - name: Upload the enclaves' consoles and the commands' logs
         if: failure()
