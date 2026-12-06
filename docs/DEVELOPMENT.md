@@ -137,7 +137,7 @@ Starting with the subject or operation makes related tests easier to find with a
 make test-guests   # the test Guests, each built in a pinned Docker image
 make test          # shared-test (the shared libraries, the QEMU tools), risc0-test and sp1-test
 make e2e           # the command line on each zkVM's EIF in QEMU, with their verifiers on Anvil
-make lint          # formatting and Clippy
+make lint          # formatting, Clippy, and no unused patch in a lockfile
 make -C nitro platform-check   # the platform's checks that build no EIF: nitro/README.md
 
 git submodule update --init

@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := lint
-.PHONY: fmt fmt-check taplo taplo-check lint clippy risc0-prepare clippy-groth16 test \
-	test-guests shared-test risc0-test sp1-test test-binaries risc0-test-binaries sp1-test-binaries \
-	e2e qemu-tools qemu-image qemu-e2e nitro-e2e risc0-test-guests sp1-test-guests enclave eif \
-	contracts lint-contracts test-contracts bind
+.PHONY: fmt fmt-check taplo taplo-check lockfile-check lint clippy risc0-prepare clippy-groth16 \
+	test test-guests shared-test risc0-test sp1-test test-binaries risc0-test-binaries \
+	sp1-test-binaries e2e qemu-tools qemu-image qemu-e2e nitro-e2e risc0-test-guests \
+	sp1-test-guests enclave eif contracts lint-contracts test-contracts bind
 # Keep formatter writes and manifest reads sequential, even with make -j.
 .NOTPARALLEL:
 
@@ -40,7 +40,11 @@ taplo-check: TAPLO_CHECK := --check
 taplo taplo-check:
 	$(TAPLO) fmt $(TAPLO_CHECK) --config taplo.toml $(TOML_FILES)
 
-lint: fmt-check taplo-check clippy
+# Fails if a patch, such as a Guest's precompile, does not apply: its lockfile records it as unused.
+lockfile-check:
+	@if grep -n '^\[\[patch\.unused\]\]' $(WORKSPACES:%=%/Cargo.lock); then exit 1; fi
+
+lint: fmt-check taplo-check lockfile-check clippy
 
 # The prover's Git LFS files, fetched into Cargo's checkout of the fork (`risc0/fetch-zkrs.py`): the
 # RISC Zero workspace's difftest builds the prover, so its Clippy and tests need them.
