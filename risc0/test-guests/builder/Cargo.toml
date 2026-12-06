@@ -9,11 +9,11 @@ publish      = false
 [workspace]
 
 [dependencies]
-anyhow                = { version = "=1.0.104" }
-cargo_metadata        = { version = "=0.19.2" }
+anyhow                = { version = "1.0.104" }
+cargo_metadata        = { version = "0.19.2" }
 risc0-binfmt          = { version = "=3.0.6" }
 risc0-build           = { version = "=3.0.7" }
-serde_json            = { version = "=1.0.151" }
+serde_json            = { version = "1.0.151" }
 zkvm-tee-test-support = { path = "../../../crates/test-support" }
 
 [lints.rust]

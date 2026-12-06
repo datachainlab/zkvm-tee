@@ -9,8 +9,7 @@ repository root.
 
 The [root Cargo workspace](../Cargo.toml) contains the shared libraries in `crates/`, including
 receipt types, the host/enclave protocol, Nitro attestation and KMS sealing. These crates stay
-independent of both zkVMs, including in tests. Each zkVM uses the shared crates by path and
-keeps shared dependency versions and revisions aligned with the root workspace.
+independent of both zkVMs, including in tests. Each zkVM uses the shared crates by path.
 
 [`risc0/`](../risc0/Cargo.toml) and [`sp1/`](../sp1/Cargo.toml) have the same structure. Each
 workspace manifest pins a revision of its zkVM's fork. Both the workspace's `Cargo.lock` and

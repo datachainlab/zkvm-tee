@@ -15,7 +15,6 @@ publish      = false
 rust-version = "1.91.1"
 version      = "0.1.0"
 
-# Dependencies shared with the root workspace use the same versions, revisions and paths.
 [workspace.dependencies]
 zkvm-tee-attest         = { path = "../crates/attest" }
 zkvm-tee-enclave        = { path = "../crates/enclave" }
@@ -45,16 +44,16 @@ sp1-recursion-gnark-ffi  = { git = "https://github.com/bluele/sp1", rev = "8ee2b
 sp1-sdk                  = { git = "https://github.com/bluele/sp1", rev = "8ee2bdc1904c7fd6af2eec1e2ec3c97a38f0640c", version = "=6.10.0" }
 sp1-verifier             = { git = "https://github.com/bluele/sp1", rev = "8ee2bdc1904c7fd6af2eec1e2ec3c97a38f0640c", version = "=6.10.0", default-features = false }
 
-anyhow      = { version = "=1.0.104" }
-bincode     = { version = "=1.3.3" }
-hex         = { version = "=0.4.3", default-features = false, features = ["alloc"] }
-k256        = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
-postcard    = { version = "=1.1.3", default-features = false, features = ["alloc"] }
-serde       = { version = "=1.0.229", default-features = false, features = ["alloc", "derive"] }
-serde_bytes = { version = "=0.11.19", default-features = false, features = ["alloc"] }
-serde_json  = { version = "=1.0.151" }
-sha2        = { version = "=0.10.9", default-features = false }
-tokio       = { version = "=1.54.1", default-features = false }
+anyhow      = { version = "1.0.104" }
+bincode     = { version = "1.3.3" }
+hex         = { version = "0.4.3", default-features = false, features = ["alloc"] }
+k256        = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+postcard    = { version = "1.1.3", default-features = false, features = ["alloc"] }
+serde       = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
+serde_bytes = { version = "0.11.19", default-features = false, features = ["alloc"] }
+serde_json  = { version = "1.0.151" }
+sha2        = { version = "0.10.9", default-features = false }
+tokio       = { version = "1.54.1", default-features = false }
 
 # Keeps the lockfile on one SP1 revision.
 [patch.crates-io]

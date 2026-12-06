@@ -38,15 +38,15 @@ serve = [
 ]
 
 [dependencies]
-alloy               = { version = "=1.8.3", features = ["signer-mnemonic"], optional = true }
-axum                = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
-base64              = { version = "=0.22.1" }
-anyhow              = { version = "=1.0.104" }
-chrono              = { version = "=0.4.45", default-features = false }
-ciborium            = { version = "=0.2.2", optional = true }
-clap                = { version = "=4.6.7", features = ["derive", "env"] }
-hex                 = { version = "=0.4.3" }
-postcard            = { version = "=1.1.3", features = ["alloc"] }
+alloy               = { version = "1.8.3", features = ["signer-mnemonic"], optional = true }
+axum                = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+base64              = { version = "0.22.1" }
+anyhow              = { version = "1.0.104" }
+chrono              = { version = "0.4.45", default-features = false }
+ciborium            = { version = "0.2.2", optional = true }
+clap                = { version = "4.6.7", features = ["derive", "env"] }
+hex                 = { version = "0.4.3" }
+postcard            = { version = "1.1.3", features = ["alloc"] }
 zkvm-tee-attest     = { path = "../crates/attest" }
 zkvm-tee-host       = { path = "../crates/host" }
 zkvm-tee-kms        = { path = "../crates/kms", features = ["signer"] }
@@ -56,16 +56,16 @@ zkvm-tee-protocol   = { path = "../crates/protocol" }
 zkvm-tee-risc0      = { path = "../risc0/crates/risc0" }
 zkvm-tee-sp1        = { path = "../sp1/crates/sp1", features = ["claim"] }
 zkvm-tee-types      = { path = "../crates/types", features = ["crypto"] }
-serde               = { version = "=1.0.229", features = ["derive"] }
-serde_json          = { version = "=1.0.151" }
-sha2                = { version = "=0.10.9", optional = true }
-tokio               = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "time"], optional = true }
-tower-http          = { version = "=0.6.11", features = ["cors", "trace"], optional = true }
-tracing             = { version = "=0.1.44", optional = true }
-tracing-subscriber  = { version = "=0.3.23", features = ["env-filter", "fmt"], optional = true }
+serde               = { version = "1.0.229", features = ["derive"] }
+serde_json          = { version = "1.0.151" }
+sha2                = { version = "0.10.9", optional = true }
+tokio               = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"], optional = true }
+tower-http          = { version = "0.6.11", features = ["cors", "trace"], optional = true }
+tracing             = { version = "0.1.44", optional = true }
+tracing-subscriber  = { version = "0.3.23", features = ["env-filter", "fmt"], optional = true }
 
 [dev-dependencies]
-tower = { version = "=0.5.3", features = ["util"] }
+tower = { version = "0.5.3", features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"
