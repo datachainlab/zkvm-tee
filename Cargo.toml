@@ -34,35 +34,35 @@ zkvm-tee-registry-model = { path = "crates/registry-model" }
 zkvm-tee-types          = { path = "crates/types" }
 zkvm-tee-worker         = { path = "crates/worker" }
 
-aes    = { version = "=0.8.4", default-features = false }
-anyhow = { version = "=1.0.104" }
+aes    = { version = "0.8.4", default-features = false }
+anyhow = { version = "1.0.104" }
 # 0.6.0 at a commit of AWS's repository. It needs Rust 1.92.
 aws-nitro-enclaves-nsm-api = { git = "https://github.com/aws/aws-nitro-enclaves-nsm-api", rev = "5378eca8694deecba7d98ac773cc6acc2bc44ddf", version = "=0.6.0", default-features = false, features = ["nix"] }
-base64                     = { version = "=0.22.1", default-features = false, features = ["alloc"] }
-cbc                        = { version = "=0.1.2", default-features = false, features = ["block-padding"] }
-ciborium                   = { version = "=0.2.2", default-features = false }
-elf                        = { version = "=0.7.4", default-features = false }
-getrandom                  = { version = "=0.2.17" }
-hex                        = { version = "=0.4.3", default-features = false, features = ["alloc"] }
-hmac                       = { version = "=0.12.1", default-features = false }
-k256                       = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
-libc                       = { version = "=0.2.191" }
-p384                       = { version = "=0.14.0", default-features = false, features = ["ecdsa", "pkcs8"] }
-postcard                   = { version = "=1.1.3", default-features = false, features = ["alloc"] }
-os-rng                     = { package = "getrandom", version = "=0.4.3", features = ["sys_rng"] }
-ring                       = { version = "=0.17.14", default-features = false }
-rsa                        = { version = "=0.10.0", default-features = false, features = ["encoding", "getrandom", "std"] }
-rustix                     = { version = "=1.1.6", features = ["process"] }
-rustls                     = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-seccompiler                = { version = "=0.5.0" }
-serde                      = { version = "=1.0.229", default-features = false, features = ["alloc", "derive"] }
-serde_bytes                = { version = "=0.11.19", default-features = false, features = ["alloc"] }
-serde_json                 = { version = "=1.0.151" }
-sha2                       = { version = "=0.10.9", default-features = false }
-tiny-keccak                = { version = "=2.0.2", features = ["keccak"] }
-vsock                      = { version = "=0.5.4" }
-webpki-roots               = { version = "=1.0.11" }
-x509-cert                  = { version = "=0.2.5", default-features = false }
+base64                     = { version = "0.22.1", default-features = false, features = ["alloc"] }
+cbc                        = { version = "0.1.2", default-features = false, features = ["block-padding"] }
+ciborium                   = { version = "0.2.2", default-features = false }
+elf                        = { version = "0.7.4", default-features = false }
+getrandom                  = { version = "0.2.17" }
+hex                        = { version = "0.4.3", default-features = false, features = ["alloc"] }
+hmac                       = { version = "0.12.1", default-features = false }
+k256                       = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+libc                       = { version = "0.2.191" }
+p384                       = { version = "0.14.0", default-features = false, features = ["ecdsa", "pkcs8"] }
+postcard                   = { version = "1.1.3", default-features = false, features = ["alloc"] }
+os-rng                     = { package = "getrandom", version = "0.4.3", features = ["sys_rng"] }
+ring                       = { version = "0.17.14", default-features = false }
+rsa                        = { version = "0.10.0", default-features = false, features = ["encoding", "getrandom", "std"] }
+rustix                     = { version = "1.1.6", features = ["process"] }
+rustls                     = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+seccompiler                = { version = "0.5.0" }
+serde                      = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
+serde_bytes                = { version = "0.11.19", default-features = false, features = ["alloc"] }
+serde_json                 = { version = "1.0.151" }
+sha2                       = { version = "0.10.9", default-features = false }
+tiny-keccak                = { version = "2.0.2", features = ["keccak"] }
+vsock                      = { version = "0.5.4" }
+webpki-roots               = { version = "1.0.11" }
+x509-cert                  = { version = "0.2.5", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

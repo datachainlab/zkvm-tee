@@ -9,8 +9,8 @@ publish      = false
 [workspace]
 
 [dependencies]
-anyhow                = { version = "=1.0.104" }
-serde_json            = { version = "=1.0.151" }
+anyhow                = { version = "1.0.104" }
+serde_json            = { version = "1.0.151" }
 sp1-build             = { version = "=6.10.0" }
 zkvm-tee-test-support = { path = "../../../crates/test-support" }
 

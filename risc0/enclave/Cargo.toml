@@ -13,7 +13,7 @@ zkvm-tee-coordinator = { path = "../../crates/coordinator" }
 zkvm-tee-risc0-core  = { path = "../crates/core" }
 zkvm-tee-risc0-exec  = { path = "../crates/exec" }
 
-anyhow = { version = "=1.0.104" }
+anyhow = { version = "1.0.104" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

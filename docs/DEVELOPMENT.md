@@ -9,8 +9,7 @@ repository root.
 
 The [root Cargo workspace](../Cargo.toml) contains the shared libraries in `crates/`, including
 receipt types, the host/enclave protocol, Nitro attestation and KMS sealing. These crates stay
-independent of both zkVMs, including in tests. Each zkVM uses the shared crates by path and
-keeps shared dependency versions and revisions aligned with the root workspace.
+independent of both zkVMs, including in tests. Each zkVM uses the shared crates by path.
 
 [`risc0/`](../risc0/Cargo.toml) and [`sp1/`](../sp1/Cargo.toml) have the same structure. Each
 workspace manifest pins a revision of its zkVM's fork. Both the workspace's `Cargo.lock` and
@@ -138,7 +137,7 @@ Starting with the subject or operation makes related tests easier to find with a
 make test-guests   # the test Guests, each built in a pinned Docker image
 make test          # shared-test (the shared libraries, the QEMU tools), risc0-test and sp1-test
 make e2e           # the command line on each zkVM's EIF in QEMU, with their verifiers on Anvil
-make lint          # formatting and Clippy
+make lint          # formatting, Clippy, and no unused patch in a lockfile
 make -C nitro platform-check   # the platform's checks that build no EIF: nitro/README.md
 
 git submodule update --init
