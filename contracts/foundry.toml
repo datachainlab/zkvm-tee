@@ -14,14 +14,22 @@ remappings = [
 src = "src"
 test = "test"
 
-# The compiler settings of Kura's v3 contracts, which deploy these verifiers.
-bytecode_hash  = "none"
-cbor_metadata  = false
-evm_version    = "prague"
+# The compiler and its EVM target are fixed, so that Foundry's defaults change neither the bytecode
+# that the command line deploys nor the gas that the tests measure. No metadata: its hash covers
+# the sources' text, so any edit, even of a comment, would change the bytecode.
+bytecode_hash = "none"
+cbor_metadata = false
+evm_version   = "prague"
+solc_version  = "0.8.34"
+
+# The tests compile only via the IR (stack too deep otherwise), and the contracts build the same
+# way, so that the tests run the deployed bytecode.
+via_ir = true
+
+# The verifiers, and the registry's `isActive` that they call, run for every receipt, and each
+# contract deploys once: the optimizer favors the cost of calls over that of deployment.
 optimizer      = true
-optimizer_runs = 200
-solc_version   = "0.8.34"
-via_ir         = true
+optimizer_runs = 10000
 
 # nitro-validator's CertManager and NitroValidator (and its test helpers) compile only without
 # via-IR. They build so, with nitro-validator's 10,000 optimizer runs under the compiler above:

@@ -308,13 +308,13 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 
 | Call | Gas |
 | --- | --- |
-| `Risc0ZkvmTeeVerifier.verify`, accepted with the mock ZK verifier | 23,594 |
-| `Risc0ZkvmTeeVerifier.verify`, accepted with RISC Zero's `RiscZeroGroth16Verifier` (3.1.0) | 243,332; RISC Zero's verifier alone takes 220,632 of it |
-| `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,694 |
-| `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 238,208 with 13 bytes of public values, 238,244 with 36; SP1's verifier alone takes 220,007 and 220,022 of them |
-| `ZkvmTeeRegistry.isActive` | 9,554 on either registry |
-| `ZkvmTeeTrustedRegistrarRegistry.register`, a generation document (4.5 KB) | 242,060 as a transaction, 155,326 for the call |
-| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,252,450 as a transaction, 12,634,166 for the call, plus certificate-cache transactions |
+| `Risc0ZkvmTeeVerifier.verify`, accepted with the mock ZK verifier | 23,255 |
+| `Risc0ZkvmTeeVerifier.verify`, accepted with RISC Zero's `RiscZeroGroth16Verifier` (3.1.0) | 242,939; RISC Zero's verifier alone takes 220,551 of it |
+| `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,427 |
+| `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 237,914 with 13 bytes of public values, 237,950 with 36; SP1's verifier alone takes 219,959 and 219,974 of them |
+| `ZkvmTeeRegistry.isActive` | 9,434 on either registry |
+| `ZkvmTeeTrustedRegistrarRegistry.register`, a generation document (4.5 KB) | 241,259 as a transaction, 154,525 for the call |
+| `ZkvmTeeNitroValidatorRegistry.register`, a generation document with its chain cached | 13,251,391 as a transaction, 12,633,107 for the call, plus certificate-cache transactions |
 
 These are input-dependent estimates, not transaction limits or guarantees. Check the target
 chain's gas schedule and per-transaction limits, especially for certificate caching and
