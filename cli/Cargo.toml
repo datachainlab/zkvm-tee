@@ -46,7 +46,7 @@ chrono              = { version = "0.4.45", default-features = false }
 ciborium            = { version = "0.2.2", optional = true }
 clap                = { version = "4.6.7", features = ["derive", "env"] }
 hex                 = { version = "0.4.3" }
-postcard            = { version = "1.1.3", features = ["alloc"] }
+postcard            = { version = "1.1.3", default-features = false, features = ["alloc"] }
 zkvm-tee-attest     = { path = "../crates/attest" }
 zkvm-tee-host       = { path = "../crates/host" }
 zkvm-tee-kms        = { path = "../crates/kms", features = ["signer"] }
