@@ -57,7 +57,7 @@ tests and for development; it has a workspace of its own, and an image that incl
   ([`tools/qemu`](../tools/qemu/README.md#on-locally-built-tools)), and Git, with which
   `make qemu-tools` fetches rust-vmm's vhost-device at a pinned revision.
 - For RISC Zero's differential tests on a GPU, an NVIDIA GPU (8 GB of memory suffices), the CUDA
-  toolkit, and `rzup install risc0-groth16 0.2.0` for the Groth16 step of `zk-compare`.
+  toolkit, and `rzup install risc0-groth16 0.3.0` for the Groth16 step of `zk-compare`.
 - For SP1's differential tests, Go 1.24 or later and libclang, to build SP1's Groth16 prover
   into the tool (its `groth16` feature), and an NVIDIA GPU for SP1's CUDA prover, unless the
   tool runs with `--cpu`.

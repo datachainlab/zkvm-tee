@@ -263,8 +263,8 @@ fn fixture(name: &str, image_id: Digest, journal: &[u8], seal: &[u8]) -> Result<
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{name}.json"));
     let json = format!(
-        "{{\n  \"source\": \"zkvm-tee-risc0-difftest zk-compare: RISC Zero 3.1.0, RiscZeroGroth16Verifier \
-         3.1.0\",\n  \"imageId\": \"0x{}\",\n  \"journal\": \"0x{}\",\n  \"seal\": \"0x{}\"\n}}\n",
+        "{{\n  \"source\": \"zkvm-tee-risc0-difftest zk-compare: RISC Zero 3.2.0, RiscZeroGroth16Verifier \
+         3.2.0\",\n  \"imageId\": \"0x{}\",\n  \"journal\": \"0x{}\",\n  \"seal\": \"0x{}\"\n}}\n",
         hex::encode(image_id.as_bytes()),
         hex::encode(journal),
         hex::encode(seal),

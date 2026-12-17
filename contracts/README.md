@@ -146,12 +146,12 @@ address. Before deploying, the CLI reads the getters below and checks their retu
 
 | `--zkvm` | Contract for `--zk-verifier` | Expected return values |
 | --- | --- | --- |
-| `risc0` | `RiscZeroGroth16Verifier` 3.1.0 | `SELECTOR()` = `0xe71e6620` |
+| `risc0` | `RiscZeroGroth16Verifier` 3.2.0 | `SELECTOR()` = `0x2f34b762` |
 | `sp1` | `SP1VerifierGroth16` v6.1.0 (the circuit used by SP1 v6.10.0) | `VERIFIER_HASH()` = `0x4388a21c687fdd5f218d7e3d13190cac4c5355818d3605fd5fb811df468ee696` (selector `0x4388a21c`), `VK_ROOT()` = `0x002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f25352` |
 
 Review the implementation at the chosen address. Any contract can return the expected values,
 and earlier RISC Zero Groth16 verifiers accept forged proofs of arbitrary claims.
-[RISC Zero advisory](https://github.com/risc0/risc0-ethereum/security/advisories/GHSA-mm6c-35cm-g4x2).
+[RISC Zero advisory](https://github.com/risc0/risc0-ethereum/security/advisories/GHSA-q269-jqj2-29mg).
 
 Set `SCHEME` to the [registration scheme](#registration) for this registry.
 With `nitro-validator`, deployment also creates `P384Verifier`, `CertManager` and
@@ -309,7 +309,7 @@ Rows with the mock ZK verifier are not estimates of complete ZK verification.
 | Call | Gas |
 | --- | --- |
 | `Risc0ZkvmTeeVerifier.verify`, accepted with the mock ZK verifier | 23,255 |
-| `Risc0ZkvmTeeVerifier.verify`, accepted with RISC Zero's `RiscZeroGroth16Verifier` (3.1.0) | 242,939; RISC Zero's verifier alone takes 220,551 of it |
+| `Risc0ZkvmTeeVerifier.verify`, accepted with RISC Zero's `RiscZeroGroth16Verifier` (3.2.0) | 242,939; RISC Zero's verifier alone takes 220,551 of it |
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with the mock ZK verifier | 21,427 |
 | `Sp1ZkvmTeeVerifier.verifyProof`, accepted with SP1's `SP1VerifierGroth16` (v6.1.0) | 237,914 with 13 bytes of public values, 237,950 with 36; SP1's verifier alone takes 219,959 and 219,974 of them |
 | `ZkvmTeeRegistry.isActive` | 9,434 on either registry |

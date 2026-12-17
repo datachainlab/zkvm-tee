@@ -101,7 +101,7 @@ claim = ReceiptClaim::ok(image_id, Pruned(SHA256(journal))).digest()
 This includes the canonical halted post-state and no remaining assumptions. The TEE receipt signs
 the same claim digest used by [RISC Zero's receipt interface][risc0-claim].
 
-[risc0-claim]: https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/claim/receipt.rs
+[risc0-claim]: https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkvm/src/claim/receipt.rs
 
 ### Composition
 
@@ -109,7 +109,7 @@ A Guest's `env::verify` call declares an **assumption** about another execution.
 a ZK verifier inside the Guest. In the proof pipeline, child receipts or recursive proofs must
 [resolve those assumptions][risc0-composite] before the result is accepted as unconditional.
 
-[risc0-composite]: https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/receipt/composite.rs
+[risc0-composite]: https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkvm/src/receipt/composite.rs
 
 zkvm-tee resolves them with checked direct child executions or authenticated peer claims. It checks
 that each assumption recorded by the Guest is exactly the one the executor matched, and that
@@ -124,27 +124,27 @@ Host-answered `env::send_recv_slice` callbacks are also unsupported.
 ### The RISC Zero fork
 
 zkvm-tee executes with a
-[fork of RISC Zero v3.1.0](https://github.com/bluele/risc0/compare/v3.1.0...07e2617e06da251674234ad606d61859183387ba).
+[fork of RISC Zero v3.2.0](https://github.com/bluele/risc0/compare/v3.2.0...d0150dba543510eeacecce3aeecbcc94a8bfed3f).
 The fork changes the executor, whose code its prover shares, and one call of its Guest library
 (`sys_poseidon2`, below); the circuits, the control IDs, the verifier and the v1compat kernel are
-v3.1.0's. An image ID covers the kernel, and zkvm-tee loads a Guest only with v3.1.0's: it
+v3.2.0's. An image ID covers the kernel, and zkvm-tee loads a Guest only with v3.2.0's: it
 packages a bare ELF with that kernel and refuses a program packaged with another. A Guest built
-with the upstream Guest library and packaged with that kernel, as v3.1.0's `risc0-build` does,
+with the upstream Guest library and packaged with that kernel, as v3.2.0's `risc0-build` does,
 therefore has the image ID that upstream computes for it, and the same image serves zkvm-tee and
-v3.1.0's prover, except for the
+v3.2.0's prover, except for the
 [calls that prove only with the fork](#calls-that-prove-only-with-the-fork).
 
 ### Agreement with RISC Zero's proofs
 
-The fork is there so that the enclave completes only executions that the v3.1.0 circuit can
-prove ([executor and circuit agreement](SECURITY.md#executor-and-circuit-agreement)). v3.1.0's
+The fork is there so that the enclave completes only executions that the v3.2.0 circuit can
+prove ([executor and circuit agreement](SECURITY.md#executor-and-circuit-agreement)). v3.2.0's
 executor completes some that the circuit cannot prove, and the fork's executor refuses those it
 knows of:
 
 - a bigint2 call whose values do not satisfy its verify program, such as `modsub_256` with
   `rhs > lhs + modulus`;
 - a `JALR` to an odd address;
-- a word that the ISA reserves and the circuit refuses, which v3.1.0's executor runs as an
+- a word that the ISA reserves and the circuit refuses, which v3.2.0's executor runs as an
   instruction: a `JALR` whose funct3 is not zero, and an `ECALL` or an `MRET` whose other fields
   are not zero;
 - a host write whose file descriptor does not fit in 16 bits (in machine mode);
@@ -157,7 +157,7 @@ knows of:
 Such an execution fails in the enclave, just as proving it fails.
 
 In RISC Zero, a bigint2 call names two programs of the Guest: a host program that computes
-values, and a verify program that says which calls are valid and what they write. v3.1.0's executor
+values, and a verify program that says which calls are valid and what they write. v3.2.0's executor
 runs the first only, and the fork's runs both. It does so to execute the call as the Guest
 defines it, not to check its own arithmetic: the host program returns a value even for a call
 that the verify program refuses.
@@ -167,19 +167,19 @@ that the verify program refuses.
 Two calls prove only with a prover built from the fork. They concern a developer who uses them,
 and no one else:
 
-- **The Poseidon2 ecall (`sys_poseidon2`).** v3.1.0's executor reads the call's three addresses
-  as word addresses and its circuit as byte addresses, so a v3.1.0 prover proves no program that
+- **The Poseidon2 ecall (`sys_poseidon2`).** v3.2.0's executor reads the call's three addresses
+  as word addresses and its circuit as byte addresses, so a v3.2.0 prover proves no program that
   makes the call. The fork reads them as byte addresses, in the executor and in its Guest library,
-  as RISC Zero does after v3.1.0. Such a program has to pass byte addresses, which the fork's
-  Guest library does, giving the program an image ID other than the one that the upstream library
-  would give it, and it has to be proven with a prover built from the fork. A program that makes
-  the call through the upstream v3.1.0 Guest library is unsupported: zkvm-tee reads its addresses
-  as the circuit does, not as that library meant them. RISC Zero's Guest library itself never
-  makes this call. The fork's executor refuses a call with a count of zero.
+  as RISC Zero's 5.0 release candidate does. Such a program has to pass byte addresses, which the
+  fork's Guest library does, giving the program an image ID other than the one that the upstream
+  library would give it, and it has to be proven with a prover built from the fork. A program
+  that makes the call through the upstream v3.2.0 Guest library is unsupported: zkvm-tee reads its
+  addresses as the circuit does, not as that library meant them. RISC Zero's Guest library itself
+  never makes this call. The fork's executor refuses a call with a count of zero.
 - **The bigint2 ecall with a blob that is not one of the `risc0-bigint2` library's.** Such a
   blob is supported: the fork's executor runs the verify program of every bigint2 call by the
   rules of the circuit, whatever the blob, and completes the call only if its values satisfy that
-  verify program. v3.1.0's executor does not run a blob's verify program, but its prover does. For
+  verify program. v3.2.0's executor does not run a blob's verify program, but its prover does. For
   some blobs the two read and write different memory, and the call proves only with a prover built
   from the fork, where both run the verify program. The library's own blobs are not affected.
 
@@ -187,7 +187,7 @@ and no one else:
   circuit could prove: for example a verify program that runs past the size its blob declares,
   an equation that holds in the circuit's field and not over the integers, or a call beyond the
   work limits, which the library's largest program stays far below. Every rule is in its
-  [`verify.rs`](https://github.com/bluele/risc0/blob/07e2617e06da251674234ad606d61859183387ba/risc0/circuit/rv32im/src/execute/bigint/verify.rs).
+  [`verify.rs`](https://github.com/bluele/risc0/blob/d0150dba543510eeacecce3aeecbcc94a8bfed3f/risc0/circuit/rv32im/src/execute/bigint/verify.rs).
 
 ## SP1
 

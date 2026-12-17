@@ -204,7 +204,7 @@ fn machine_cases(guest: &Artifact) -> Vec<Case> {
     }
     // The library's modular subtraction makes one bigint2 call. The circuit proves the call only
     // if its values satisfy the blob's verify program, which `rhs > lhs + modulus` does not.
-    // RISC Zero v3.1.0's executor completes that call with a wrong difference; the pinned fork's
+    // RISC Zero v3.2.0's executor completes that call with a wrong difference; the pinned fork's
     // executor refuses it, as proving does.
     let modsub = |name: &str, [lhs, rhs, modulus]: [u32; 3], difference: Option<u32>| {
         let wide = |value: u32| words(&[value, 0, 0, 0, 0, 0, 0, 0]);
@@ -217,7 +217,7 @@ fn machine_cases(guest: &Artifact) -> Vec<Case> {
     case.proof = Proof::Reject(Stage::Execution, "bad carry");
     cases.push(case);
     // The Poseidon2 ecall on the field elements 0..16, with its addresses in bytes, as the
-    // circuit reads them. RISC Zero v3.1.0's executor reads them in words, so that no proof of
+    // circuit reads them. RISC Zero v3.2.0's executor reads them in words, so that no proof of
     // a call exists there; the pinned fork's executor reads bytes. It refuses a count of zero,
     // which the circuit takes for no call at all, and what the circuit does not prove: a
     // reserved bit in the count register and an address that is not word aligned.
