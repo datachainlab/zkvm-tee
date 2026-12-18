@@ -6,7 +6,7 @@
 //! - SP1's zkvm-tee verifier, deployed with a registry of its own, takes the seals of SP1's
 //!   simulated enclave and not of RISC Zero's, whose verifier does not take SP1's; it takes only
 //!   SP1's Groth16 verifier as its ZK verifier, and then the difftest's real Groth16 proofs;
-//! - RISC Zero's zkvm-tee verifier takes only RISC Zero's Groth16 verifier 3.1.0 as its ZK
+//! - RISC Zero's zkvm-tee verifier takes only RISC Zero's Groth16 verifier 3.2.0 as its ZK
 //!   verifier, and then the difftest's real Groth16 proof;
 //! - zkvm-tee's own generation document registers in a `ZkvmTeeNitroValidatorRegistry` over
 //!   base/nitro-validator's contracts, and in a `ZkvmTeeTrustedRegistrarRegistry`. In the
@@ -735,7 +735,7 @@ async fn sp1s_zkvm_tee_verifier_takes_only_sp1s_groth16_verifier_and_its_proofs(
     );
 }
 
-/// RISC Zero's `RiscZeroGroth16Verifier` 3.1.0 from the Foundry build, deployed with this control
+/// RISC Zero's `RiscZeroGroth16Verifier` 3.2.0 from the Foundry build, deployed with this control
 /// root and BN254 control ID.
 async fn risc0_groth16(
     anvil: &AnvilInstance,
@@ -791,18 +791,18 @@ async fn verify_risc0(
 #[tokio::test]
 async fn risc0s_zkvm_tee_verifier_takes_only_risc_zeros_groth16_verifier_and_its_proofs() {
     let anvil = anvil(None);
-    // With `ControlID.sol` of risc0-ethereum v3.1.0, and with 3.0's control root and BN254
+    // With `ControlID.sol` of risc0-ethereum v3.2.0, and with 3.1.0's control root and BN254
     // control ID, which give another selector.
     let groth16 = risc0_groth16(
         &anvil,
-        b256!("e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"),
-        b256!("0ac2eaf9d5ae64ffb75c4747fde32456e9ee6db3b32350cb2a0614ba91d081de"),
+        b256!("361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775"),
+        b256!("069736019ab50c2bf9a78b88153699c17a334997fa665f1cfd9fc8853dcf901b"),
     )
     .await;
     let other = risc0_groth16(
         &anvil,
-        b256!("a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56"),
-        b256!("04446e66d300eb7fb45c9726bb53c793dda407a62e9601618bb43c5c14657ac0"),
+        b256!("e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"),
+        b256!("0ac2eaf9d5ae64ffb75c4747fde32456e9ee6db3b32350cb2a0614ba91d081de"),
     )
     .await;
 

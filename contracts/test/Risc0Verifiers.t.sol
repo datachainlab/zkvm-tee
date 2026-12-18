@@ -107,7 +107,7 @@ contract Risc0VerifiersTest is Test {
         );
     }
 
-    /// @dev A Groth16 proof of RISC Zero 3.1.0 for its Solidity verifier, from
+    /// @dev A Groth16 proof of RISC Zero 3.2.0 for its Solidity verifier, from
     /// `zkvm-tee-risc0-difftest zk-compare`: the root of a composition. The zkvm-tee verifier takes
     /// it with the TEE seal of its claim, and the proof verifies no other claim.
     function test_ZkvmTeeVerifierTakesRiscZeroGroth16Proofs() public {

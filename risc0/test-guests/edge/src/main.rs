@@ -251,7 +251,7 @@ fn modsub(tail: &[u8]) -> Vec<u8> {
     words(&result)
 }
 
-/// The ecall itself, not `sys_poseidon2`: the Guest library of RISC Zero v3.1.0 passes the
+/// The ecall itself, not `sys_poseidon2`: the Guest library of RISC Zero v3.2.0 passes the
 /// addresses in words, which that version's circuit does not read.
 #[cfg(target_arch = "riscv32")]
 #[allow(unsafe_code)]

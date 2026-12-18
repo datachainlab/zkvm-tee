@@ -57,7 +57,7 @@ tests and for development; it has a workspace of its own, and an image that incl
   ([`tools/qemu`](../tools/qemu/README.md#on-locally-built-tools)), and Git, with which
   `make qemu-tools` fetches rust-vmm's vhost-device at a pinned revision.
 - For RISC Zero's differential tests on a GPU, an NVIDIA GPU (8 GB of memory suffices), the CUDA
-  toolkit, and `rzup install risc0-groth16 0.2.0` for the Groth16 step of `zk-compare`.
+  toolkit, and `rzup install risc0-groth16 0.3.0` for the Groth16 step of `zk-compare`.
 - For SP1's differential tests, Go 1.24 or later and libclang, to build SP1's Groth16 prover
   into the tool (its `groth16` feature), and an NVIDIA GPU for SP1's CUDA prover, unless the
   tool runs with `--cpu`.
@@ -290,12 +290,33 @@ the fork's patches. Once `main` pins a commit of such a branch, the branch only 
 that every revision pinned along `main`'s first-parent history stays available to rebuild from.
 A new release's branch may be rewritten until then.
 
+zkvm-tee need not move to a release that changes only the prover, the host's tools or the Rust
+verifier. Each of a release's other changes requires:
+
+| The release changes | EIF | CLI's constants | `INNER` | Registry |
+| --- | --- | --- | --- | --- |
+| The executor, the Guest libraries' syscalls or RISC Zero's kernel | New code | Same | Same | Same |
+| RISC Zero's RISC-V or recursion circuits (`ALLOWED_CONTROL_ROOT` changes) | New code | New | New | New |
+| Only RISC Zero's keccak circuit (`KECCAK_CONTROL_ROOT` changes) | New code | Same | Same | New |
+| Only RISC Zero's BN254 identity program, Groth16 circuit or its setup (neither control root changes) | Same code | New | New | Same |
+| SP1's core circuits or precompiles | New code | New | New | New |
+| Only SP1's recursion circuits or programs (`VK_ROOT` changes) | Same code, unless the agreement fails or the deferred-proofs digest changes | New | New | New |
+| Only SP1's wrap program, Groth16 circuit or its setup (`VERIFIER_HASH` alone changes) | Same code | New | New | Same |
+
+The enclave runs the executor and derives a Guest's identity. RISC Zero's enclave also uses
+`ALLOWED_CONTROL_ROOT` and `KECCAK_CONTROL_ROOT` for accelerated keccak, and SP1's enclave
+computes the deferred-proofs digest that SP1's recursion checks. No enclave uses a Groth16
+verifying key or SP1's `VK_ROOT`. New code needs the
+[executor and circuit agreement](SECURITY.md#executor-and-circuit-agreement) checked again. The
+enclave and the tests of the CLI's constants use the one revision of the fork that the zkVM's
+`Cargo.toml` pins, so any move changes the EIF's inputs, even where its code stays the same.
+
 To move a zkVM to another release:
 
 1. Compare the release with the current one: its circuits and what identifies its Groth16
    verifier (RISC Zero's selector; SP1's `VERIFIER_HASH` and `VK_ROOT`), how it derives a
    Guest's identity (RISC Zero's kernel, SP1's verifying keys), its syscalls and claims, and its
-   security advisories.
+   security advisories. The table above says what each difference requires.
 2. Start `zkvm-tee/TAG` at the release's tag, and move the previous branch's patches onto it.
    Check the [executor and circuit agreement](SECURITY.md#executor-and-circuit-agreement) again
    through the release's changes to the executor, the circuits and the Guest libraries: the known
@@ -312,8 +333,9 @@ To move a zkVM to another release:
    them with the release's crates.
 4. If the release proves with another Groth16 verifier, of another circuit or verifying key,
    update the Solidity library of the verifier.
-5. Rebuild the EIF ([EIF builds](../nitro/README.md)), and update its measurement, the supported
-   releases and the documents that name the release. For running deployments, follow the
+5. Rebuild the EIF ([EIF builds](../nitro/README.md)); if its PCRs changed, update its
+   measurement. Update the supported releases and the documents that name the release. For
+   running deployments, follow the
    [image and verifier migration procedure](NITRO.md#when-the-image-changes).
 
 ## Kernel updates

@@ -3292,7 +3292,7 @@ checksum = "3df6368f71f205ff9c33c076d170dd56ebf68e8161c733c0caa07a7a5509ed53"
 [[package]]
 name = "risc0-binfmt"
 version = "3.0.6"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "borsh",
@@ -3312,8 +3312,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-build"
-version = "3.0.7"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "3.0.8"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -3336,7 +3336,7 @@ dependencies = [
 [[package]]
 name = "risc0-build-kernel"
 version = "2.0.1"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "cc",
  "directories",
@@ -3348,8 +3348,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-keccak"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3369,8 +3369,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-keccak-sys"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "cc",
  "cust",
@@ -3384,8 +3384,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3410,8 +3410,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-control-zkrs"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "liblzma",
  "phf",
@@ -3420,8 +3420,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-sys"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "glob",
  "risc0-build-kernel",
@@ -3432,8 +3432,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-zkrs"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "liblzma",
  "phf",
@@ -3442,8 +3442,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-rv32im"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "bit-vec",
@@ -3475,8 +3475,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-rv32im-sys"
-version = "4.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "4.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "cc",
  "cust",
@@ -3491,7 +3491,7 @@ dependencies = [
 [[package]]
 name = "risc0-core"
 version = "3.0.2"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "bytemuck",
  "nvtx",
@@ -3501,8 +3501,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-groth16"
-version = "3.0.6"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "3.0.7"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "ark-bn254",
@@ -3531,7 +3531,7 @@ dependencies = [
 [[package]]
 name = "risc0-groth16-sys"
 version = "0.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "blst",
@@ -3542,7 +3542,7 @@ dependencies = [
 [[package]]
 name = "risc0-sys"
 version = "1.5.1"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "blst",
@@ -3554,7 +3554,7 @@ dependencies = [
 [[package]]
 name = "risc0-zkos-v1compat"
 version = "2.2.3"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "include_bytes_aligned",
  "no_std_strings",
@@ -3564,7 +3564,7 @@ dependencies = [
 [[package]]
 name = "risc0-zkp"
 version = "3.0.6"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "anyhow",
  "blake2",
@@ -3594,8 +3594,8 @@ dependencies = [
 
 [[package]]
 name = "risc0-zkvm"
-version = "3.1.0"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "3.2.0"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "addr2line",
  "anyhow",
@@ -3643,7 +3643,7 @@ dependencies = [
 [[package]]
 name = "risc0-zkvm-platform"
 version = "2.2.3"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "bytemuck",
  "cfg-if",
@@ -3817,8 +3817,8 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "rzup"
-version = "0.5.2"
-source = "git+https://github.com/bluele/risc0?rev=07e2617e06da251674234ad606d61859183387ba#07e2617e06da251674234ad606d61859183387ba"
+version = "0.6.1"
+source = "git+https://github.com/bluele/risc0?rev=d0150dba543510eeacecce3aeecbcc94a8bfed3f#d0150dba543510eeacecce3aeecbcc94a8bfed3f"
 dependencies = [
  "hex",
  "rsa",

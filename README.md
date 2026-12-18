@@ -24,6 +24,7 @@ Both projects have disclosed and fixed vulnerabilities of this kind. For example
 
 | Advisory | Affected part | Effect |
 | --- | --- | --- |
+| [GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4) | RISC Zero's RISC-V circuit, 2.0.0 to 3.1.0, and its recursion circuit and Groth16 wrapper, before 3.2.0 | Each of three missing constraints let a malicious prover make receipts of a false statement, with any image ID, journal and exit code |
 | [GHSA-g6qg-9j8p-7j87](https://github.com/risc0/risc0/security/advisories/GHSA-g6qg-9j8p-7j87) | RISC Zero's recursion circuit and Groth16 wrapper, before 3.1.0 | The Groth16 verifier accepted a receipt for a claim of the attacker's choice, with any image ID and journal |
 | [GHSA-g3qg-6746-3mg9](https://github.com/risc0/risc0/security/advisories/GHSA-g3qg-6746-3mg9) | RISC Zero's RISC-V circuit, 2.0.0 to 2.0.2 | A missing constraint let a malicious prover have an instruction read one source register's value as the other's |
 | [GHSA-p7v2-jjv3-8p8f](https://github.com/succinctlabs/sp1/security/advisories/GHSA-p7v2-jjv3-8p8f) | SP1's Rust verifier, 6.0.0 to 6.8.0 | It could accept a core or compressed proof of an invalid execution |
@@ -81,11 +82,11 @@ receipts into an application.
 
 zkvm-tee supports these zkVM releases:
 
-| | RISC Zero 3.1.0 | SP1 6.10.0 |
+| | RISC Zero 3.2.0 | SP1 6.10.0 |
 | --- | --- | --- |
-| Guest | Built with `risc0-zkvm` 3.1.0 | Built with the [standard SP1 SDK](docs/SECURITY.md#executor-and-circuit-agreement) 6.10.0 |
-| ZK proof | Groth16, verified by `RiscZeroGroth16Verifier` 3.1.0 (selector `0xe71e6620`). [When the forked prover is required](docs/HOW_IT_WORKS.md#calls-that-prove-only-with-the-fork) | Groth16 of circuit v6.1.0, from the 6.10.0 prover, verified by `SP1VerifierGroth16` v6.1.0 (selector `0x4388a21c`) |
-| Enclave | Runs the [fork of 3.1.0](docs/HOW_IT_WORKS.md#the-risc-zero-fork) ([image measurement](nitro/README.md#current-measurements)) | Runs the [fork of 6.10.0](docs/HOW_IT_WORKS.md#the-sp1-fork) ([image measurement](nitro/README.md#current-measurements)) |
+| Guest | Built with `risc0-zkvm` 3.2.0 | Built with the [standard SP1 SDK](docs/SECURITY.md#executor-and-circuit-agreement) 6.10.0 |
+| ZK proof | Groth16, verified by `RiscZeroGroth16Verifier` 3.2.0 (selector `0x2f34b762`). [When the forked prover is required](docs/HOW_IT_WORKS.md#calls-that-prove-only-with-the-fork) | Groth16 of circuit v6.1.0, from the 6.10.0 prover, verified by `SP1VerifierGroth16` v6.1.0 (selector `0x4388a21c`) |
+| Enclave | Runs the [fork of 3.2.0](docs/HOW_IT_WORKS.md#the-risc-zero-fork) ([image measurement](nitro/README.md#current-measurements)) | Runs the [fork of 6.10.0](docs/HOW_IT_WORKS.md#the-sp1-fork) ([image measurement](nitro/README.md#current-measurements)) |
 
 Guests and proofs of other releases may work, but are untested and unsupported.
 

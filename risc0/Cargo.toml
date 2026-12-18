@@ -30,9 +30,9 @@ zkvm-tee-types          = { path = "../crates/types" }
 zkvm-tee-worker         = { path = "../crates/worker" }
 
 # Every risc0 crate comes from this one revision of the fork.
-risc0-binfmt        = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=3.0.6", default-features = false }
-risc0-zkos-v1compat = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=2.2.3" }
-risc0-zkvm          = { git = "https://github.com/bluele/risc0", rev = "07e2617e06da251674234ad606d61859183387ba", version = "=3.1.0", default-features = false }
+risc0-binfmt        = { git = "https://github.com/bluele/risc0", rev = "d0150dba543510eeacecce3aeecbcc94a8bfed3f", version = "=3.0.6", default-features = false }
+risc0-zkos-v1compat = { git = "https://github.com/bluele/risc0", rev = "d0150dba543510eeacecce3aeecbcc94a8bfed3f", version = "=2.2.3" }
+risc0-zkvm          = { git = "https://github.com/bluele/risc0", rev = "d0150dba543510eeacecce3aeecbcc94a8bfed3f", version = "=3.2.0", default-features = false }
 
 anyhow      = { version = "1.0.104" }
 hex         = { version = "0.4.3", default-features = false, features = ["alloc"] }

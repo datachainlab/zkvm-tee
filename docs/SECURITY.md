@@ -140,7 +140,7 @@ a root-zero lookup that matches a different root is rejected.
 Keccak computation, transcript construction, MMR logic and session processing are trusted worker
 code. The coordinator does not repeat that computation independently. See the
 [mechanism guide](HOW_IT_WORKS.md#risc-zero) and RISC Zero's
-[session logic](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkvm/src/host/server/session.rs).
+[session logic](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkvm/src/host/server/session.rs).
 
 ### Peer enclaves
 
@@ -232,8 +232,8 @@ public-values digest ([program and public values](HOW_IT_WORKS.md#program-and-pu
 The ZK verifier must be the Groth16 verifier configured to verify the proofs of the
 enclaves' [zkVM release](../README.md#supported-zkvm-releases): SP1's `SP1VerifierGroth16`, not an
 `SP1VerifierGateway`, and RISC Zero's `RiscZeroGroth16Verifier`, not a `RiscZeroVerifierRouter`.
-RISC Zero's Groth16 verifiers before 3.1.0 accept forged proofs of arbitrary claims
-([GHSA-g6qg-9j8p-7j87](https://github.com/risc0/risc0/security/advisories/GHSA-g6qg-9j8p-7j87)).
+RISC Zero's Groth16 verifiers before 3.2.0 accept forged proofs of arbitrary claims
+([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4)).
 
 Use a registry per zkVM, with only the intended measurements of enclaves whose executor is made
 to agree with the circuit of its verifiers' ZK verifier, `INNER`
